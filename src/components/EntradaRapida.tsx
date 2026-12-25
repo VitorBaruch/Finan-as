@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { interpretarEntradaRapida } from '../domain/entradaRapida'
-import { descricoesRecentes, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
+import { atalhosFrequentes, descricoesRecentes, padroesMaisUsados, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
+import { formatBRL } from '../domain/format'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { Button, Input, Select } from './ui'
 
@@ -28,8 +29,32 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
   const [erroRapido, setErroRapido] = useState<string | null>(null)
   const [ultimaSugestao, setUltimaSugestao] = useState<{ contaId: number; categoriaId: number } | null>(null)
   const [dicaUltimoUso, setDicaUltimoUso] = useState<string | null>(null)
+  const [sucesso, setSucesso] = useState<string | null>(null)
+  const [padroesAplicados, setPadroesAplicados] = useState(false)
 
   const descricoes = lancamentos ? descricoesRecentes(lancamentos) : []
+  const atalhos = lancamentos ? atalhosFrequentes(lancamentos) : []
+
+  // Padrão inteligente: última conta/categoria usadas (localStorage) ou as mais frequentes no histórico.
+  // Assim o lançamento do dia a dia é digitar "Uber 25,90" e tocar em Adicionar, sem escolher nada.
+  useEffect(() => {
+    if (padroesAplicados || !lancamentos || !contas) return
+    const salvo = (() => {
+      try {
+        return JSON.parse(localStorage.getItem('entrada-rapida-padroes') ?? 'null') as { contaId?: number; categoriaId?: number } | null
+      } catch {
+        return null
+      }
+    })()
+    const frequentes = padroesMaisUsados(lancamentos)
+    const contaId = salvo?.contaId && contas.some((c) => c.id === salvo.contaId) ? salvo.contaId : frequentes.contaId
+    const categoriaId =
+      salvo?.categoriaId && categoriasDespesa.some((c) => c.id === salvo.categoriaId) ? salvo.categoriaId : frequentes.categoriaId
+    if (contaId) setContaRapida(contaId)
+    if (categoriaId) setCategoriaRapida(categoriaId)
+    setPadroesAplicados(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lancamentos, contas, categorias])
 
   useEffect(() => {
     const { descricao } = interpretarEntradaRapida(textoRapido)
@@ -58,6 +83,7 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
 
   async function adicionarRapido() {
     setErroRapido(null)
+    setSucesso(null)
     const { valor, descricao } = interpretarEntradaRapida(textoRapido)
     if (!valor || valor <= 0) return setErroRapido('Digite um valor (ex: "Uber 25,90").')
     if (!descricao) return setErroRapido('Digite uma descrição junto com o valor.')
@@ -75,11 +101,15 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
         status: 'realizado',
       }),
     )
+    try {
+      localStorage.setItem('entrada-rapida-padroes', JSON.stringify({ contaId: contaRapida, categoriaId: categoriaRapida }))
+    } catch {
+      // sem localStorage o padrão volta a ser o mais frequente; não bloqueia o lançamento
+    }
     setTextoRapido('')
-    setContaRapida(0)
-    setCategoriaRapida(0)
     setUltimaSugestao(null)
     setDicaUltimoUso(null)
+    setSucesso(`Lançado: ${descricao} · ${formatBRL(valor)}`)
     onSucesso?.()
   }
 
@@ -95,6 +125,8 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
             placeholder='Ex: "Uber 25,90"'
             list="entrada-rapida-descricoes"
             autoFocus
+            enterKeyHint="done"
+            onKeyDown={(e) => e.key === 'Enter' && adicionarRapido()}
           />
           <datalist id="entrada-rapida-descricoes">
             {descricoes.map((d) => (
@@ -120,6 +152,26 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
         </Select>
         <Button onClick={adicionarRapido}>Adicionar</Button>
       </div>
+      {atalhos.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {atalhos.map((a) => (
+            <button
+              key={a.descricao}
+              type="button"
+              onClick={() => {
+                setTextoRapido(`${a.descricao} ${a.valor.toFixed(2).replace('.', ',')}`)
+                setContaRapida(a.contaId)
+                if (a.categoriaId) setCategoriaRapida(a.categoriaId)
+                setSucesso(null)
+              }}
+              className="rounded-full border border-hairline-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink active:bg-hairline-strong/40"
+            >
+              {a.descricao} · {formatBRL(a.valor)}
+            </button>
+          ))}
+        </div>
+      )}
+      {sucesso && <p className="mt-2 text-xs font-medium text-[#0ca30c]">{sucesso}</p>}
       {dicaUltimoUso && <p className="mt-2 text-xs text-ink-muted">{dicaUltimoUso}</p>}
       {erroRapido && <p className="mt-2 text-xs font-medium text-[#d03b3b]">{erroRapido}</p>}
       <p className="mt-2 text-xs text-ink-muted">Lança como despesa realizada hoje. Para receitas ou transferências, use "Lançamentos".</p>

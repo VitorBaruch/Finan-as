@@ -138,3 +138,31 @@ export function proximosVencimentos(lancamentos: Lancamento[], dias: number, hoj
     .map((l) => ({ lancamento: l, diasRestantes: diasEntre(hojeIso, l.data) }))
     .sort((a, b) => a.lancamento.data.localeCompare(b.lancamento.data))
 }
+
+export interface ContasAPagar {
+  /** Despesas previstas com vencimento antes de hoje (diasRestantes negativo), mais antigas primeiro. */
+  vencidas: VencimentoProximo[]
+  /** Despesas previstas vencendo de hoje até o horizonte, mais urgentes primeiro. */
+  proximas: VencimentoProximo[]
+  totalVencidas: number
+  totalProximas: number
+  total: number
+}
+
+/**
+ * Painel de contas a pagar: o que já venceu e continua previsto (não pode sumir da tela) + o que vence
+ * no horizonte. Só despesas previstas; receita prevista não é conta a pagar.
+ */
+export function contasAPagar(lancamentos: Lancamento[], horizonteDias: number, hoje = new Date()): ContasAPagar {
+  const hojeIso = hojeISO(hoje)
+  const limite = adicionarDias(hojeIso, horizonteDias)
+  const previstas = lancamentos
+    .filter((l) => l.tipo === 'despesa' && l.status === 'previsto' && l.data <= limite)
+    .map((l) => ({ lancamento: l, diasRestantes: diasEntre(hojeIso, l.data) }))
+    .sort((a, b) => a.lancamento.data.localeCompare(b.lancamento.data))
+  const vencidas = previstas.filter((v) => v.diasRestantes < 0)
+  const proximas = previstas.filter((v) => v.diasRestantes >= 0)
+  const totalVencidas = vencidas.reduce((a, v) => a + v.lancamento.valor, 0)
+  const totalProximas = proximas.reduce((a, v) => a + v.lancamento.valor, 0)
+  return { vencidas, proximas, totalVencidas, totalProximas, total: totalVencidas + totalProximas }
+}

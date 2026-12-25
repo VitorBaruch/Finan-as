@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { db } from '../db/db'
@@ -18,6 +18,8 @@ interface LinhaPreview extends TransacaoImportada {
   origemCategoria: 'regra' | 'historico' | null
   /** Quando definido, esta linha não vira um lançamento novo — ela confirma o pagamento deste lançamento previsto. */
   lancamentoConciliado?: Lancamento
+  /** Lançamento já existente que fez a linha ser marcada como possível duplicata. */
+  duplicataDe?: Lancamento
 }
 
 export default function Importar() {
@@ -58,10 +60,6 @@ export default function Importar() {
     })
   }
 
-  function nomeCategoria(id: number) {
-    return categorias?.find((c) => c.id === id)?.nome ?? '—'
-  }
-
   /**
    * Cruza as transações importadas com o que já existe naquela conta: se já foi lançada como "realizado"
    * (mesma data/valor), marca como possível duplicata; senão, tenta casar com um lançamento "previsto"
@@ -75,9 +73,9 @@ export default function Importar() {
     const previstosUsados = new Set<number>()
 
     return transacoes.map((t) => {
-      const duplicata = realizados.some((l) => l.data === t.data && Math.abs(l.valor - Math.abs(t.valor)) < 0.005)
-      if (duplicata) {
-        return { ...t, possivelDuplicata: true, incluir: false, lancamentoConciliado: undefined }
+      const duplicataDe = realizados.find((l) => l.data === t.data && Math.abs(l.valor - Math.abs(t.valor)) < 0.005)
+      if (duplicataDe) {
+        return { ...t, possivelDuplicata: true, incluir: false, lancamentoConciliado: undefined, duplicataDe }
       }
 
       const match = encontrarLancamentoPrevisto(t, previstos, previstosUsados)
@@ -93,7 +91,7 @@ export default function Importar() {
         }
       }
 
-      return { ...t, possivelDuplicata: false, incluir: true, lancamentoConciliado: undefined }
+      return { ...t, possivelDuplicata: false, incluir: true, lancamentoConciliado: undefined, duplicataDe: undefined }
     })
   }
 
@@ -145,6 +143,17 @@ export default function Importar() {
 
   function alternarLinha(i: number) {
     setLinhas(linhas.map((l, idx) => (idx === i ? { ...l, incluir: !l.incluir } : l)))
+  }
+
+  function definirCategoriaLinha(i: number, categoriaId: number) {
+    setLinhas(linhas.map((l, idx) => (idx === i ? { ...l, categoriaId: categoriaId || null, origemCategoria: null } : l)))
+  }
+
+  const resumoPreview = {
+    novas: linhas.filter((l) => !l.possivelDuplicata && !l.lancamentoConciliado).length,
+    duplicatas: linhas.filter((l) => l.possivelDuplicata).length,
+    conciliadas: linhas.filter((l) => l.lancamentoConciliado).length,
+    semCategoria: linhas.filter((l) => l.incluir && !l.categoriaId && !l.lancamentoConciliado).length,
   }
 
   const selecionadas = linhas.filter((l) => l.incluir)
@@ -289,80 +298,97 @@ export default function Importar() {
           )}
 
           {linhas.length > 0 && (
-            <Card className="overflow-x-auto p-0">
-              <div className="flex items-center justify-between px-5 py-3">
-                <h3 className="text-sm font-semibold text-ink">3. Confira e importe</h3>
-                <p className="text-xs text-ink-secondary">
-                  {selecionadas.length} de {linhas.length} selecionadas ·{' '}
-                  <Link to="/regras" className="text-accent hover:underline">
-                    Gerenciar regras
-                  </Link>
-                </p>
+            <Card className="p-0">
+              <div className="px-5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-ink">3. Confira e importe</h3>
+                  <p className="text-xs text-ink-secondary">
+                    {selecionadas.length} de {linhas.length} selecionadas ·{' '}
+                    <Link to="/regras" className="text-accent hover:underline">
+                      Gerenciar regras
+                    </Link>
+                  </p>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 font-medium text-ink-secondary">{resumoPreview.novas} nova(s)</span>
+                  {resumoPreview.conciliadas > 0 && (
+                    <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
+                      {resumoPreview.conciliadas} concilia(m) com previsto
+                    </span>
+                  )}
+                  {resumoPreview.duplicatas > 0 && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                      {resumoPreview.duplicatas} possível(is) duplicata(s) — fora da seleção
+                    </span>
+                  )}
+                  {resumoPreview.semCategoria > 0 && (
+                    <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                      {resumoPreview.semCategoria} sem categoria (usa a padrão)
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex gap-3 text-xs">
+                  <button className="font-medium text-accent hover:underline" onClick={() => setLinhas(linhas.map((l) => ({ ...l, incluir: true })))}>
+                    Selecionar tudo
+                  </button>
+                  <button className="font-medium text-accent hover:underline" onClick={() => setLinhas(linhas.map((l) => ({ ...l, incluir: false })))}>
+                    Limpar seleção
+                  </button>
+                </div>
               </div>
-              <table className="w-full min-w-[620px] text-sm">
-                <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-ink-secondary">
-                  <tr>
-                    <th className="px-3 py-2"></th>
-                    <th className="px-3 py-2">Data</th>
-                    <th className="px-3 py-2">Descrição</th>
-                    <th className="px-3 py-2">Categoria</th>
-                    <th className="px-3 py-2 text-right">Valor</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {linhas.map((l, i) => (
-                    <tr key={i} className={clsx(!l.incluir && 'opacity-50')}>
-                      <td className="px-3 py-2">
-                        <input type="checkbox" checked={l.incluir} onChange={() => alternarLinha(i)} />
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-ink-secondary">
-                        {new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR')}
-                      </td>
-                      <td className="px-3 py-2 text-ink">
-                        {l.descricao}
-                        {l.possivelDuplicata && (
-                          <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                            Possível duplicata
-                          </span>
-                        )}
-                        {l.lancamentoConciliado && (
-                          <span
-                            className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
-                            title={`Confirma o pagamento de "${l.lancamentoConciliado.descricao}", já cadastrado como previsto`}
+              <ul className="divide-y divide-hairline border-t border-hairline">
+                {linhas.map((l, i) => (
+                  <li key={i} className={clsx('px-4 py-3', !l.incluir && 'opacity-50')}>
+                    <div className="flex items-start gap-3">
+                      <input type="checkbox" checked={l.incluir} onChange={() => alternarLinha(i)} className="mt-1 h-4 w-4 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-ink">{l.descricao}</p>
+                        <p className="text-xs text-ink-secondary">{new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR')}</p>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {l.possivelDuplicata && (
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                              Possível duplicata{l.duplicataDe ? ` de "${l.duplicataDe.descricao}"` : ''}
+                            </span>
+                          )}
+                          {l.lancamentoConciliado && (
+                            <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
+                              Concilia com previsto "{l.lancamentoConciliado.descricao}"
+                            </span>
+                          )}
+                          {l.origemCategoria === 'historico' && (
+                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                              Categoria sugerida
+                            </span>
+                          )}
+                        </div>
+                        {!l.lancamentoConciliado && (
+                          <Select
+                            value={l.categoriaId ?? ''}
+                            onChange={(e) => definirCategoriaLinha(i, Number(e.target.value))}
+                            className="mt-2 w-full max-w-xs py-1.5 text-xs"
+                            aria-label={`Categoria de ${l.descricao}`}
                           >
-                            Concilia com previsto
-                          </span>
+                            <option value="">Categoria padrão</option>
+                            {(l.valor < 0 ? categoriasDespesa : categoriasReceita).map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.grupo} · {c.nome}
+                              </option>
+                            ))}
+                          </Select>
                         )}
-                      </td>
-                      <td className="px-3 py-2 text-ink-secondary">
-                        {l.categoriaId ? (
-                          <>
-                            {nomeCategoria(l.categoriaId)}
-                            {l.origemCategoria === 'historico' && (
-                              <span
-                                className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
-                                title="Nenhuma regra bateu — sugestão baseada em lançamentos parecidos que você já categorizou antes"
-                              >
-                                Sugestão
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-ink-muted">(padrão)</span>
-                        )}
-                      </td>
-                      <td
+                      </div>
+                      <span
                         className={clsx(
-                          'whitespace-nowrap px-3 py-2 text-right tabular-nums font-medium',
+                          'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums',
                           l.valor < 0 ? 'text-[#d03b3b]' : 'text-[#0ca30c]',
                         )}
                       >
                         {formatMoeda(l.valor, moedaDestino)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
         </div>

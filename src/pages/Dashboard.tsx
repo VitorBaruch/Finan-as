@@ -7,7 +7,7 @@ import { calcularDRE, calcularFluxoCaixa, filtrarPorVisao, gastosPorCategoria, s
 import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
 import { formatBRL, formatBRLTooltip, formatMesAno } from '../domain/format'
 import { comCorCategorica, paletaGrafico } from '../domain/palette'
-import { alertaCaixaSemana, calcularSaldoRealDisponivel, proximosVencimentos } from '../domain/projecao'
+import { alertaCaixaSemana, calcularSaldoRealDisponivel, contasAPagar } from '../domain/projecao'
 import { calcularSaudeFinanceira } from '../domain/saudeFinanceira'
 import { apenasContasBRL, contaTemMoedaEstrangeira, contasBRL, formatMoeda, moedaDaConta } from '../domain/moeda'
 import { compararGastosPorCategoria } from '../domain/sazonalidade'
@@ -93,7 +93,8 @@ export default function Dashboard() {
 
   // --- Próximos vencimentos ---
   const [horizonteVencimentos, setHorizonteVencimentos] = useState(7)
-  const vencimentos = lancamentos ? proximosVencimentos(lancamentos, horizonteVencimentos) : []
+  const aPagar = lancamentos ? contasAPagar(lancamentos, horizonteVencimentos) : null
+  const vencimentos = aPagar ? [...aPagar.vencidas, ...aPagar.proximas] : []
 
   function nomeConta(id?: number) {
     return contas?.find((c) => c.id === id)?.nome ?? '—'
@@ -247,18 +248,30 @@ export default function Dashboard() {
 
       {vencimentos.length > 0 && (
         <Card className="mb-6">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-ink">Próximos Vencimentos</h3>
+          <div className="mb-1 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-ink">Contas a Pagar</h3>
             <Select
               value={horizonteVencimentos}
               onChange={(e) => setHorizonteVencimentos(Number(e.target.value))}
               className="w-32"
             >
-              <option value={3}>3 dias</option>
-              <option value={5}>5 dias</option>
               <option value={7}>7 dias</option>
+              <option value={15}>15 dias</option>
+              <option value={30}>30 dias</option>
             </Select>
           </div>
+          {aPagar && (
+            <p className="mb-3 text-xs text-ink-secondary">
+              Total a pagar: <strong className="text-ink">{formatBRL(aPagar.total)}</strong>
+              {aPagar.vencidas.length > 0 && (
+                <>
+                  {' '}· <span className="font-medium text-[#d03b3b]">{formatBRL(aPagar.totalVencidas)} vencido</span> em{' '}
+                  {aPagar.vencidas.length} conta(s)
+                </>
+              )}
+              {aPagar.proximas.length > 0 && <> · {formatBRL(aPagar.totalProximas)} nos próximos {horizonteVencimentos} dias</>}
+            </p>
+          )}
           <ul className="divide-y divide-hairline">
             {vencimentos.map((v) => (
               <li key={v.lancamento.id} className="flex items-center justify-between gap-3 py-2">
@@ -279,7 +292,13 @@ export default function Dashboard() {
                           : 'bg-surface-2 text-ink-secondary',
                     )}
                   >
-                    {v.diasRestantes === 0 ? 'Vence hoje' : v.diasRestantes === 1 ? 'Vence amanhã' : `Em ${v.diasRestantes} dias`}
+                    {v.diasRestantes < 0
+                      ? `Venceu há ${-v.diasRestantes} dia(s)`
+                      : v.diasRestantes === 0
+                        ? 'Vence hoje'
+                        : v.diasRestantes === 1
+                          ? 'Vence amanhã'
+                          : `Em ${v.diasRestantes} dias`}
                   </span>
                   <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {formatMoeda(v.lancamento.valor, moedaDaConta(contas?.find((c) => c.id === v.lancamento.contaId)))}

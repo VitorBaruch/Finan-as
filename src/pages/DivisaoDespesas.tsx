@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { chaveMes, formatMesAno } from '../domain/format'
@@ -6,6 +6,7 @@ import { TITULAR_CASAL, titularEfetivo, titularesDisponiveis } from '../domain/r
 import { formatBRL } from '../domain/format'
 import { apenasContasBRL, contaTemMoedaEstrangeira } from '../domain/moeda'
 import { dividirProporcional } from '../domain/dinheiro'
+import { calcularAcerto } from '../domain/divisaoCasal'
 import { exportarDivisaoPdf } from '../domain/exportarPdf'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import clsx from 'clsx'
@@ -18,7 +19,13 @@ export default function DivisaoDespesas() {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
   const [mes, setMes] = useState(hoje().slice(0, 7))
-  const [percentuais, setPercentuais] = useState<Record<string, number>>({})
+  const [percentuais, setPercentuais] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('divisao-percentuais') ?? '{}') as Record<string, number>
+    } catch {
+      return {}
+    }
+  })
 
   const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [])
 
@@ -59,7 +66,13 @@ export default function DivisaoDespesas() {
     return percentuais[t] ?? percentualPadrao
   }
   function definirPercentual(t: string, valor: number) {
-    setPercentuais({ ...percentuais, [t]: valor })
+    const novos = { ...percentuais, [t]: valor }
+    setPercentuais(novos)
+    try {
+      localStorage.setItem('divisao-percentuais', JSON.stringify(novos))
+    } catch {
+      // sem localStorage o percentual vale só nesta visita
+    }
   }
 
   const somaPercentuais = titulares.reduce((a, t) => a + percentualDe(t), 0)
@@ -75,6 +88,8 @@ export default function DivisaoDespesas() {
     return new Map(titulares.map((t, i) => [t, partes[i]]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [titulares, totalGeral, percentuais, percentualPadrao])
+
+  const acerto = calcularAcerto(titulares, gastoPorTitular, percentualDe, totalGeral, gastoCasal)
 
   async function exportarPdf() {
     const linhas = titulares.map((t) => {
@@ -127,6 +142,23 @@ export default function DivisaoDespesas() {
               </Card>
             )}
           </div>
+
+          {titulares.length === 2 && totalGeral > 0 && (
+            <Card className="mb-6 border-blue-200 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20">
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                Acerto do mês
+              </p>
+              <p className="mt-1 text-xl font-semibold text-ink">
+                {acerto.devedor
+                  ? `${acerto.devedor} deve ${formatBRL(acerto.valor)} para ${acerto.credor}`
+                  : 'Está tudo acertado entre vocês neste mês'}
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Considerando o que cada um pagou, as despesas da conta compartilhada e a divisão{' '}
+                {titulares.map((t) => `${t} ${percentualDe(t).toFixed(0)}%`).join(' · ')}.
+              </p>
+            </Card>
+          )}
 
           <div className="mb-3 flex justify-end">
             <Button variant="secondary" onClick={exportarPdf}>

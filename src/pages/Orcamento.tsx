@@ -2,7 +2,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { OrcamentoCategoria } from '../domain/types'
-import { calcularProgressoOrcamentos } from '../domain/orcamento'
+import { calcularProgressoOrcamentos, resumirOrcamentos } from '../domain/orcamento'
 import { formatBRL, formatMesAno } from '../domain/format'
 import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
 import { STATUS } from '../domain/palette'
@@ -30,6 +30,7 @@ export default function Orcamento() {
 
   const progresso =
     orcamentos && categorias && lancamentos ? calcularProgressoOrcamentos(orcamentos, categorias, lancamentos, mes) : []
+  const resumo = resumirOrcamentos(progresso)
 
   async function salvar() {
     setErro(null)
@@ -67,6 +68,39 @@ export default function Orcamento() {
           </div>
         }
       />
+
+      {progresso.length > 0 && (
+        <Card className="mb-6">
+          <h3 className="mb-2 text-sm font-semibold text-ink">Resumo de {formatMesAno(mes)}</h3>
+          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div>
+              <p className="text-xs text-ink-secondary">Limite total</p>
+              <p className="font-semibold tabular-nums text-ink">{formatBRL(resumo.limiteTotal)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-ink-secondary">Já gasto</p>
+              <p className="font-semibold tabular-nums text-ink">{formatBRL(resumo.gastoTotal)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-ink-secondary">Previsto no mês</p>
+              <p className="font-semibold tabular-nums text-ink">{formatBRL(resumo.previstoTotal)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-ink-secondary">Folga projetada</p>
+              <p className={`font-semibold tabular-nums ${resumo.folgaProjetada >= 0 ? 'text-[#0ca30c]' : 'text-[#d03b3b]'}`}>
+                {formatBRL(resumo.folgaProjetada)}
+              </p>
+            </div>
+          </div>
+          {(resumo.categoriasEstouradas > 0 || resumo.categoriasEmRisco > 0) && (
+            <p className="mt-3 text-xs font-medium text-[#d03b3b]">
+              {resumo.categoriasEstouradas > 0 && `${resumo.categoriasEstouradas} categoria(s) já estourada(s). `}
+              {resumo.categoriasEmRisco > 0 &&
+                `${resumo.categoriasEmRisco} categoria(s) estoura(m) até o fim do mês com o que já está previsto.`}
+            </p>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">
@@ -112,6 +146,12 @@ export default function Orcamento() {
                       ? `Estourou o orçamento em ${formatBRL(-p.restante)}`
                       : `Faltam ${formatBRL(p.restante)} (${(100 - p.percentual).toFixed(0)}% do limite)`}
                   </p>
+                  {p.previsto > 0 && p.status !== 'estourado' && (
+                    <p className={`mt-1 text-xs ${p.statusProjetado === 'estourado' ? 'font-medium text-[#d03b3b]' : 'text-ink-secondary'}`}>
+                      + {formatBRL(p.previsto)} previsto no mês → fecha em {formatBRL(p.projetado)}
+                      {p.statusProjetado === 'estourado' && `, ${formatBRL(p.projetado - p.orcamento.valorLimite)} acima do limite`}
+                    </p>
+                  )}
                 </Card>
               )
             })

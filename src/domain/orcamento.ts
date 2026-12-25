@@ -10,6 +10,12 @@ export interface ProgressoOrcamento {
   restante: number
   percentual: number
   status: StatusOrcamento
+  /** Despesas previstas do mês na categoria (ainda não pagas) — o que já está comprometido. */
+  previsto: number
+  /** gasto + previsto: onde o mês fecha se nada mudar. */
+  projetado: number
+  percentualProjetado: number
+  statusProjetado: StatusOrcamento
 }
 
 export function statusPorPercentual(percentual: number): StatusOrcamento {
@@ -33,7 +39,14 @@ export function calcularProgressoOrcamento(
     )
     .reduce((a, l) => a + l.valor, 0)
 
+  const previsto = lancamentos
+    .filter(
+      (l) => l.status === 'previsto' && l.tipo === 'despesa' && l.categoriaId === orcamento.categoriaId && chaveMes(l.data) === mesChave,
+    )
+    .reduce((a, l) => a + l.valor, 0)
+  const projetado = gasto + previsto
   const percentual = orcamento.valorLimite > 0 ? (gasto / orcamento.valorLimite) * 100 : 0
+  const percentualProjetado = orcamento.valorLimite > 0 ? (projetado / orcamento.valorLimite) * 100 : 0
 
   return {
     orcamento,
@@ -42,6 +55,10 @@ export function calcularProgressoOrcamento(
     restante: orcamento.valorLimite - gasto,
     percentual,
     status: statusPorPercentual(percentual),
+    previsto,
+    projetado,
+    percentualProjetado,
+    statusProjetado: statusPorPercentual(percentualProjetado),
   }
 }
 
@@ -55,4 +72,32 @@ export function calcularProgressoOrcamentos(
   return orcamentos
     .map((o) => calcularProgressoOrcamento(o, categorias, lancamentos, mesChave, status))
     .sort((a, b) => b.percentual - a.percentual)
+}
+
+export interface ResumoOrcamentos {
+  limiteTotal: number
+  gastoTotal: number
+  previstoTotal: number
+  projetadoTotal: number
+  /** Limite menos o projetado: negativo = o mês fecha estourado se nada mudar. */
+  folgaProjetada: number
+  categoriasEstouradas: number
+  categoriasEmRisco: number
+}
+
+/** Totais do orçamento do mês: realizado, comprometido (previsto) e onde fecha. */
+export function resumirOrcamentos(progressos: ProgressoOrcamento[]): ResumoOrcamentos {
+  const limiteTotal = progressos.reduce((a, p) => a + p.orcamento.valorLimite, 0)
+  const gastoTotal = progressos.reduce((a, p) => a + p.gasto, 0)
+  const previstoTotal = progressos.reduce((a, p) => a + p.previsto, 0)
+  const projetadoTotal = gastoTotal + previstoTotal
+  return {
+    limiteTotal,
+    gastoTotal,
+    previstoTotal,
+    projetadoTotal,
+    folgaProjetada: limiteTotal - projetadoTotal,
+    categoriasEstouradas: progressos.filter((p) => p.status === 'estourado').length,
+    categoriasEmRisco: progressos.filter((p) => p.status !== 'estourado' && p.statusProjetado === 'estourado').length,
+  }
 }
