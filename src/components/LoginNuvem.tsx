@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuthNuvem } from '../cloud/AuthContext'
-import { assinarEstadoSync, lerEstadoSync } from '../cloud/sync'
+import { assinarEstadoSync, lerAjustesSync, lerEstadoSync } from '../cloud/sync'
 import { Button, Input } from './ui'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
 
@@ -42,6 +42,11 @@ export function LoginNuvem() {
       <div className="space-y-1 px-3 py-2">
         <p className="truncate text-xs font-medium text-ink" title={usuario.email}>{usuario.email}</p>
         <p className={estado === 'erro' ? 'text-xs text-red-600 dark:text-red-300' : 'text-xs text-ink-muted'}>{rotuloEstado}</p>
+        {estado !== 'erro' && lerAjustesSync().length > 0 && (
+          <p className="text-xs text-ink-muted" title={lerAjustesSync().join('\n')}>
+            Ajuste automático feito para sincronizar ({lerAjustesSync().length})
+          </p>
+        )}
         <Button
           variant="secondary"
           className="w-full"

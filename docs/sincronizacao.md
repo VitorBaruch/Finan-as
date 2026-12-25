@@ -80,3 +80,17 @@ importação.
 5. Se for abrir para outros usuários: resolver a colisão de ids acima,
    política de privacidade/LGPD, exclusão de conta e plano pago do Supabase
    (o gratuito pausa por inatividade).
+
+## Referência órfã (23503) — reparo autocurativo
+
+Desde 25/12/2026 (erro `regras_categorizacao_categoria_id_fkey` no
+aparelho do Vitor): antes de cada upsert, `src/cloud/reparo.ts` valida
+as FKs da linha. Alvo que existe no aparelho sobe antes (sem sobrescrever
+se já existe na nuvem); cópia seed religa para o equivalente já na nuvem;
+alvo sumido: regra seed religa/recria a categoria padrão da palavra-chave,
+regra desconhecida órfã é descartada só localmente, lançamento e demais
+ganham categoria/conta de fallback visível ("A classificar"/"Conta a
+classificar"), referência opcional é anulada. Se mesmo assim vier 23503,
+o reparo roda forçado e tenta de novo — não fica erro vermelho permanente
+nem exige limpar dados. Cada ajuste fica registrado (`lerAjustesSync`,
+console e rodapé da conta).

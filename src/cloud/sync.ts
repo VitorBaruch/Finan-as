@@ -4,6 +4,13 @@ import { supabase } from './supabaseClient'
 import { ORDEM_TABELAS, TABELA_LOCAL, paraLocal, paraRemoto, type TabelaNuvem } from './mapping'
 import { ehErroColisao, novoIdSeguro, processarIsolado } from './remap'
 import {
+  ehErroReferenciaOrfa,
+  planejarReparo,
+  type AcaoReparo,
+  type ContextoReparo,
+} from './reparo'
+import { CATEGORIAS_PADRAO, REGRAS_PADRAO } from '../db/seed'
+import {
   buscarMinhaFamilia,
   donoDosDados,
   linhasDivergem,
@@ -92,6 +99,19 @@ let fila: Promise<void> = Promise.resolve()
 let pendentes = 0
 /** Falhas por chave (`tabela:id`); sucesso da mesma chave limpa a falha. */
 const falhas = new Map<string, string>()
+/** Ajustes automáticos de referência órfã feitos nesta sessão (registro). */
+const ajustesSync: string[] = []
+
+export function lerAjustesSync(): string[] {
+  return [...ajustesSync]
+}
+
+function registrarAjuste(mensagem: string) {
+  ajustesSync.push(mensagem)
+  if (ajustesSync.length > 50) ajustesSync.shift()
+  console.info('[sync] ajuste automático:', mensagem)
+  ouvintes.forEach((fn) => fn())
+}
 
 function tabelaLocal(tabela: TabelaNuvem): Table<Record<string, unknown>, number> {
   return (db as unknown as Record<string, Table<Record<string, unknown>, number>>)[TABELA_LOCAL[tabela]]
@@ -212,16 +232,143 @@ async function remapLinha(
   return novo
 }
 
-async function enviarLinha(tabela: TabelaNuvem, id: number) {
+/**
+ * Executa o reparo de referências órfãs de uma linha (ver reparo.ts):
+ * sobe o alvo antes, religa para equivalente, cria fallback visível,
+ * anula opcional ou descarta só a regra órfã. Retorna 'descartada' se a
+ * linha local foi removida (nada a subir, sem erro).
+ */
+async function executarReparo(
+  tabela: TabelaNuvem,
+  id: number,
+  opcoes: { forcar?: boolean; profundidade?: number } = {},
+): Promise<'ok' | 'descartada'> {
+  const dono = donoEfetivo()
+  if (!supabase || !dono) return 'ok'
+  const linha = await tabelaLocal(tabela).get(id)
+  if (!linha) return 'descartada'
+  const ctx: ContextoReparo = {
+    locais: {
+      categorias: await tabelaLocal('categorias').toArray(),
+      contas: await tabelaLocal('contas').toArray(),
+      recorrentes: await tabelaLocal('recorrentes').toArray(),
+    },
+    idsNaNuvem: {
+      categorias: idsConhecidos.get('categorias') ?? new Set(),
+      contas: idsConhecidos.get('contas') ?? new Set(),
+      recorrentes: idsConhecidos.get('recorrentes') ?? new Set(),
+    },
+    seedRegras: REGRAS_PADRAO,
+    seedCategorias: CATEGORIAS_PADRAO,
+    forcar: opcoes.forcar,
+  }
+  const acoes = planejarReparo(tabela, linha, ctx)
+  if (acoes.length === 0) return 'ok'
+
+  const aplicarLocal = async (mudancas: Record<string, unknown>) => {
+    const atual = await tabelaLocal(tabela).get(id)
+    if (!atual) return
+    aplicandoRemoto = true
+    try {
+      await tabelaLocal(tabela).put({ ...atual, ...mudancas })
+    } finally {
+      aplicandoRemoto = false
+    }
+  }
+
+  for (const acao of acoes as AcaoReparo[]) {
+    if (acao.tipo === 'descartar-linha') {
+      aplicandoRemoto = true
+      try {
+        await tabelaLocal(tabela).delete(id)
+      } finally {
+        aplicandoRemoto = false
+      }
+      registrarAjuste(acao.motivo)
+      return 'descartada'
+    }
+    if (acao.tipo === 'subir-alvo') {
+      // Já existe na nuvem (outro aparelho)? Não sobrescreve com a cópia local.
+      const { data } = await supabase
+        .from(acao.alvo)
+        .select('id')
+        .eq('user_id', dono)
+        .eq('id', acao.id)
+        .maybeSingle()
+      if (data) {
+        idsConhecidos.get(acao.alvo)?.add(acao.id)
+      } else if ((opcoes.profundidade ?? 0) < 3) {
+        await enviarLinha(acao.alvo, acao.id, (opcoes.profundidade ?? 0) + 1)
+      }
+      continue
+    }
+    if (acao.tipo === 'religar') {
+      await aplicarLocal({ [acao.campo]: acao.para })
+      registrarAjuste(acao.motivo)
+      continue
+    }
+    if (acao.tipo === 'anular') {
+      await aplicarLocal({ [acao.campo]: undefined })
+      registrarAjuste(acao.motivo)
+      continue
+    }
+    if (acao.tipo === 'filtrar-array') {
+      await aplicarLocal({ [acao.campo]: acao.manter.length ? acao.manter : undefined })
+      registrarAjuste(acao.motivo)
+      continue
+    }
+    // criar-categoria / criar-conta: fallback visível, reaproveitando se já existe.
+    const alvo: TabelaNuvem = acao.tipo === 'criar-categoria' ? 'categorias' : 'contas'
+    const existentes = await tabelaLocal(alvo).toArray()
+    const linhaAtual = await tabelaLocal(tabela).get(id)
+    const idRecusado = linhaAtual?.[acao.campo]
+    const jaExiste = existentes.find(
+      (l) =>
+        Number(l.id) !== Number(idRecusado) &&
+        String(l.nome ?? '').trim().toLowerCase() === acao.nome.trim().toLowerCase() &&
+        (acao.tipo !== 'criar-categoria' || l.tipo === acao.tipoCategoria),
+    )
+    let idFallback: number
+    if (jaExiste) {
+      idFallback = Number(jaExiste.id)
+    } else {
+      idFallback = novoIdSeguro(existentes.map((l) => Number(l.id)))
+      const nova: Record<string, unknown> =
+        acao.tipo === 'criar-categoria'
+          ? {
+              id: idFallback,
+              nome: acao.nome,
+              tipo: acao.tipoCategoria,
+              grupo: acao.grupo ?? 'A classificar',
+              cor: acao.cor ?? '#94a3b8',
+              ordem: acao.ordem ?? 99,
+            }
+          : { id: idFallback, nome: acao.nome, tipo: 'carteira', saldoInicial: 0, cor: '#94a3b8' }
+      aplicandoRemoto = true
+      try {
+        await tabelaLocal(alvo).put(nova)
+      } finally {
+        aplicandoRemoto = false
+      }
+      registrarAjuste(`${acao.motivo}; criado "${acao.nome}" para não perder o lançamento`)
+    }
+    await enviarLinha(alvo, idFallback, (opcoes.profundidade ?? 0) + 1)
+    await aplicarLocal({ [acao.campo]: idFallback })
+  }
+  return 'ok'
+}
+
+async function enviarLinha(tabela: TabelaNuvem, id: number, profundidade = 0) {
   const dono = donoEfetivo()
   if (!supabase || !dono) return
   if (!podeEscrever(familiaAtual)) return // 'só vê': o banco barraria; nem tenta
   let idAtual = id
-  // Até 5 tentativas: cada colisão de id gera um remap e tenta de novo.
-  // (Com a PK (user_id, id) a colisão entre donos acabou; o remap fica
-  // como reserva para aparelhos com app antigo. Em família não remapeia:
-  // erro de permissão ali é acesso mudado, não colisão.)
+  let forcarReparo = false
+  // Até 5 tentativas: colisão de id gera remap; referência órfã (23503)
+  // dispara reparo forçado e retry — nenhum dos dois fica vermelho para sempre.
   for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const reparo = await executarReparo(tabela, idAtual, { forcar: forcarReparo, profundidade })
+    if (reparo === 'descartada') return
     const linha = await tabelaLocal(tabela).get(idAtual)
     if (!linha) return // foi excluída antes de enviar; o delete enfileirado cuida
     const { error } = await supabase
@@ -230,6 +377,10 @@ async function enviarLinha(tabela: TabelaNuvem, id: number) {
     if (!error) {
       idsConhecidos.get(tabela)?.add(idAtual)
       return
+    }
+    if (ehErroReferenciaOrfa(error) && !forcarReparo) {
+      forcarReparo = true
+      continue
     }
     if (!ehErroColisao(error) || familiaAtual) throw new Error(`${tabela}: ${error.message}`)
     idAtual = await remapLinha(tabela, idAtual)
@@ -292,6 +443,10 @@ async function fundirSeed(
   remotas: Record<string, unknown>[],
 ): Promise<Record<string, unknown>[]> {
   if (remotas.length === 0 || soLocais.length === 0) return soLocais
+  // Regra só funde se a categoria_id dela é a mesma de uma regra remota —
+  // ou seja, categoria que existe para o dono na nuvem. Regra órfã que não
+  // funde sobe pelo enviarLinha, que repara a referência antes (reparo.ts);
+  // a fusão nunca recria regra apontando para categoria inexistente.
   const chaveRemota = (r: Record<string, unknown>) =>
     tabela === 'regras_categorizacao'
       ? `${normalizar(r.palavra_chave)}|${Number(r.categoria_id)}`

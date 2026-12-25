@@ -2,7 +2,7 @@ import { db } from './db'
 import type { Categoria, ContaFinanceira } from '../domain/types'
 import { CONFIGURACAO_IMPOSTOS_PADRAO } from '../domain/clt'
 
-const CATEGORIAS_PADRAO: Omit<Categoria, 'id'>[] = [
+export const CATEGORIAS_PADRAO: Omit<Categoria, 'id'>[] = [
   // Receitas
   { nome: 'Salário', tipo: 'receita', grupo: 'Receitas Fixas', cor: '#2563eb', ordem: 1 },
   { nome: 'Freelance / Renda Extra', tipo: 'receita', grupo: 'Receitas Variáveis', cor: '#3b82f6', ordem: 2 },
@@ -34,7 +34,7 @@ const CONTAS_PADRAO: Omit<ContaFinanceira, 'id'>[] = [
 ]
 
 /** Palavra-chave -> nome da categoria padrão (resolvido para o id real depois que as categorias são criadas). */
-const REGRAS_PADRAO: { palavraChave: string; categoriaNome: string }[] = [
+export const REGRAS_PADRAO: { palavraChave: string; categoriaNome: string }[] = [
   { palavraChave: 'uber', categoriaNome: 'Transporte' },
   { palavraChave: '99', categoriaNome: 'Transporte' },
   { palavraChave: 'posto', categoriaNome: 'Transporte' },
