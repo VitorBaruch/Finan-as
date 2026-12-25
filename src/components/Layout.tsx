@@ -26,6 +26,17 @@ const LINKS_PRINCIPAIS: (LinkNav & { icone: string })[] = [
 
 const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
   {
+    titulo: 'Relatórios',
+    links: [
+      { to: '/dre', label: 'DRE' },
+      { to: '/fluxo-de-caixa', label: 'Fluxo de Caixa' },
+      { to: '/projecao', label: 'Projeção de Caixa' },
+      { to: '/comparativo', label: 'Comparativo de Gastos' },
+      { to: '/indicadores', label: 'Indicadores' },
+      { to: '/balanco', label: 'Balanço Patrimonial' },
+    ],
+  },
+  {
     titulo: null,
     links: [{ to: '/dashboard', label: 'Dashboard clássico' }],
   },
@@ -46,16 +57,6 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
       { to: '/plano-de-contas', label: 'Plano de Contas' },
       { to: '/contas', label: 'Contas' },
       { to: '/orcamento-detalhado', label: 'Orçamento detalhado' },
-    ],
-  },
-  {
-    titulo: 'Relatórios',
-    links: [
-      { to: '/dre', label: 'DRE' },
-      { to: '/fluxo-de-caixa', label: 'Fluxo de Caixa' },
-      { to: '/projecao', label: 'Projeção de Caixa' },
-      { to: '/comparativo', label: 'Comparativo de Gastos' },
-      { to: '/indicadores', label: 'Indicadores' },
     ],
   },
   {

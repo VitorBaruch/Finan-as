@@ -1,6 +1,7 @@
-﻿import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import clsx from 'clsx'
 import { db } from '../db/db'
 import { calcularDRE, filtrarPorVisao } from '../domain/reports'
 import { formatBRL, formatBRLTooltip, formatMesAno } from '../domain/format'
@@ -9,8 +10,8 @@ import { paletaGrafico } from '../domain/palette'
 import { useTema } from '../contexts/ThemeContext'
 import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
 import { exportarDrePdf } from '../domain/exportarPdf'
-import { Button, Card, Input, PageHeader, StatCard } from '../components/ui'
-import clsx from 'clsx'
+import { Button, Card, Input, Label } from '../components/ui'
+import { AvisoMoeda, Barra, EstadoVazio, HeroRelatorio, Selo, TituloPergunta } from './nova/comum'
 
 export default function DRE() {
   const { resolvido } = useTema()
@@ -43,122 +44,174 @@ export default function DRE() {
   }, [dre])
 
   const margem = dre && dre.totalReceitas > 0 ? (dre.resultado / dre.totalReceitas) * 100 : 0
+  const semLancamentos = !!dre && dre.grupos.length === 0
+  const mesLabel = formatMesAno(mes)
 
   async function exportarPdf() {
     if (!dre) return
     await exportarDrePdf(dre, formatMesAno(mes))
   }
 
+  const frase =
+    dre && dre.totalReceitas === 0 && dre.totalDespesas > 0
+      ? `Saiu ${formatBRL(dre.totalDespesas)} e não entrou nada em ${mesLabel} — por isso não há margem pra calcular.`
+      : dre && dre.resultado > 0
+        ? `Sobrou ${formatBRL(dre.resultado)} em ${mesLabel}: de cada R$ 100 que entraram, ficaram ${margem.toFixed(0)}.`
+        : dre && dre.resultado < 0
+          ? `Faltou ${formatBRL(Math.abs(dre.resultado))} em ${mesLabel}: saiu mais do que entrou (margem de ${margem.toFixed(0)}%).`
+          : `Empatou em ${mesLabel}: entrou exatamente o que saiu, margem de 0%.`
+
   return (
     <div>
-      <PageHeader
-        title="DRE"
-        subtitle={
+      <TituloPergunta
+        pergunta="A casa deu lucro esse mês?"
+        apoio={
           visao === VISAO_CASAL
-            ? 'Demonstração do Resultado — receitas menos despesas da família no período.'
-            : `Demonstração do Resultado — só os lançamentos de ${visao} (mude a visão na barra lateral).`
+            ? `DRE (Demonstração do Resultado) de ${mesLabel}: receitas menos despesas da família, só com lançamentos realizados.`
+            : `DRE (Demonstração do Resultado) de ${mesLabel}: só os lançamentos de ${visao}, já realizados. Mude a visão na barra lateral.`
         }
-        action={<Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-40" />}
       />
 
-      {temMoedaEstrangeira && (
-        <div className="mb-6 rounded-md border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200">
-          Este DRE não inclui lançamentos de contas em moeda estrangeira (ainda não convertidas pra Reais aqui).
+      <div className="animar-subir mb-6 flex flex-wrap items-end gap-3">
+        <div>
+          <Label>Mês</Label>
+          <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-44" />
         </div>
+        {dre && !semLancamentos && (
+          <Button variant="secondary" onClick={exportarPdf} className="ml-auto">
+            Exportar PDF
+          </Button>
+        )}
+      </div>
+
+      {temMoedaEstrangeira && (
+        <AvisoMoeda texto="Este DRE não inclui lançamentos de contas em moeda estrangeira (ainda não convertidas pra Reais aqui)." />
       )}
 
-      {dre && (
-        <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-3">
-            <StatCard label="Receitas" value={formatBRL(dre.totalReceitas)} tone="good" />
-            <StatCard label="Despesas" value={formatBRL(dre.totalDespesas)} tone="critical" />
-            <StatCard
-              label="Resultado (margem)"
-              value={`${formatBRL(dre.resultado)}  ·  ${margem.toFixed(0)}%`}
-              tone={dre.resultado >= 0 ? 'good' : 'critical'}
-            />
-          </div>
+      {dre && semLancamentos && (
+        <EstadoVazio
+          titulo={`Nada lançado em ${mesLabel}`}
+          texto="Sem receitas nem despesas realizadas neste mês, não há resultado pra mostrar. Escolha outro mês acima ou lance o que entrou e saiu."
+        />
+      )}
 
-          <Card className="mb-6">
-            <h3 className="mb-4 text-sm font-semibold text-ink">Receitas x Despesas por grupo — {formatMesAno(mes)}</h3>
-            {dadosGrafico.length === 0 ? (
-              <p className="text-sm text-ink-muted">Sem lançamentos realizados neste mês.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height={Math.max(160, dadosGrafico.length * 44)}>
-                <BarChart data={dadosGrafico} layout="vertical" margin={{ left: 24, right: 24 }}>
-                  <XAxis type="number" tickFormatter={(v) => formatBRL(v)} stroke={paleta.ink.muted} fontSize={12} tickLine={false} axisLine={{ stroke: paleta.ink.baseline }} />
-                  <YAxis type="category" dataKey="grupo" stroke={paleta.ink.secondary} fontSize={12} tickLine={false} axisLine={false} width={160} />
-                  <Tooltip
-                    formatter={(v) => formatBRLTooltip(Math.abs(Number(v)))}
-                    contentStyle={{ borderRadius: 8, borderColor: paleta.ink.grid, fontSize: 12, backgroundColor: paleta.surface, color: paleta.ink.primary }}
-                  />
-                  <Bar dataKey="total" radius={4} maxBarSize={28}>
-                    {dadosGrafico.map((d, i) => (
-                      <Cell key={i} fill={d.tipo === 'receita' ? paleta.categorical[0] : paleta.categorical[7]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+      {dre && !semLancamentos && (
+        <>
+          <HeroRelatorio
+            tom={dre.resultado >= 0 ? 'good' : 'bad'}
+            rotulo={`Resultado de ${mesLabel}`}
+            valor={formatBRL(dre.resultado)}
+            frase={frase}
+            selo={dre.totalReceitas > 0 ? `margem de ${margem.toFixed(0)}%` : 'sem receita no mês'}
+            contas={[
+              { rotulo: 'Receitas (entrou)', valor: formatBRL(dre.totalReceitas) },
+              { rotulo: 'Despesas (saiu)', valor: formatBRL(dre.totalDespesas) },
+              { rotulo: 'Margem sobre a receita', valor: dre.totalReceitas > 0 ? `${margem.toFixed(0)}%` : '—' },
+            ]}
+          />
+
+          <Card className="animar-subir animar-subir-2 mb-6">
+            <h3 className="font-display text-base font-semibold text-ink">Receitas x despesas por grupo</h3>
+            <p className="mb-4 mt-0.5 text-sm text-ink-secondary">
+              Barras pra direita são o que entrou; pra esquerda, o que saiu em {mesLabel}.
+            </p>
+            <ResponsiveContainer width="100%" height={Math.max(160, dadosGrafico.length * 44)}>
+              <BarChart data={dadosGrafico} layout="vertical" margin={{ left: 0, right: 16 }}>
+                <XAxis
+                  type="number"
+                  tickFormatter={(v) => formatBRL(v)}
+                  stroke={paleta.ink.muted}
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={{ stroke: paleta.ink.baseline }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="grupo"
+                  stroke={paleta.ink.secondary}
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  width={112}
+                />
+                <Tooltip
+                  formatter={(v) => formatBRLTooltip(Math.abs(Number(v)))}
+                  contentStyle={{
+                    borderRadius: 8,
+                    borderColor: paleta.ink.grid,
+                    fontSize: 12,
+                    backgroundColor: paleta.surface,
+                    color: paleta.ink.primary,
+                  }}
+                />
+                <Bar dataKey="total" radius={4} maxBarSize={28}>
+                  {dadosGrafico.map((d, i) => (
+                    <Cell key={i} fill={d.tipo === 'receita' ? paleta.categorical[0] : paleta.categorical[7]} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </Card>
 
-          <div className="mb-3 flex justify-end">
-            <Button variant="secondary" onClick={exportarPdf}>
-              Exportar PDF
-            </Button>
-          </div>
-
-          <Card className="overflow-x-auto p-0">
-            <table className="w-full min-w-[520px] text-sm">
-              <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-ink-secondary">
-                <tr>
-                  <th className="px-4 py-2">Grupo / Categoria</th>
-                  <th className="px-4 py-2 text-right">Valor</th>
-                  <th className="px-4 py-2 text-right">% da Receita</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline">
-                {dre.grupos.map((g) => (
-                  <Fragment key={g.grupo}>
-                    <tr className="bg-surface-2/60">
-                      <td className="px-4 py-2 font-semibold text-ink">{g.grupo}</td>
-                      <td
+          <Card className="animar-subir animar-subir-3">
+            <h3 className="font-display text-base font-semibold text-ink">Grupo a grupo</h3>
+            <p className="mb-2 mt-0.5 text-sm text-ink-secondary">
+              A barra e o percentual mostram o peso de cada grupo sobre a receita do mês.
+            </p>
+            <div className="divide-y divide-hairline">
+              {dre.grupos.map((g) => {
+                const percentual = dre.totalReceitas > 0 ? (g.total / dre.totalReceitas) * 100 : null
+                return (
+                  <section key={`${g.tipo}:${g.grupo}`} className="py-4 first:pt-2">
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <h4 className="min-w-0 flex-1 truncate font-semibold text-ink">{g.grupo}</h4>
+                      <Selo tom={g.tipo === 'receita' ? 'good' : 'bad'}>
+                        {g.tipo === 'receita' ? 'Receita' : 'Despesa'}
+                      </Selo>
+                      <p
                         className={clsx(
-                          'px-4 py-2 text-right font-semibold tabular-nums',
-                          g.tipo === 'receita' ? 'text-[#0ca30c]' : 'text-[#d03b3b]',
+                          'numero-grande text-lg font-bold tabular-nums',
+                          g.tipo === 'receita' ? 'text-[var(--c-good)]' : 'text-[var(--c-bad)]',
                         )}
                       >
                         {formatBRL(g.total)}
-                      </td>
-                      <td className="px-4 py-2 text-right tabular-nums text-ink-secondary">
-                        {dre.totalReceitas > 0 ? `${((g.total / dre.totalReceitas) * 100).toFixed(0)}%` : '—'}
-                      </td>
-                    </tr>
-                    {g.linhas.map((l) => (
-                      <tr key={l.categoriaId}>
-                        <td className="px-4 py-2 pl-8 text-ink-secondary">{l.nome}</td>
-                        <td className="px-4 py-2 text-right tabular-nums text-ink-secondary">{formatBRL(l.total)}</td>
-                        <td className="px-4 py-2 text-right tabular-nums text-ink-muted">
-                          {dre.totalReceitas > 0 ? `${((l.total / dre.totalReceitas) * 100).toFixed(0)}%` : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-                <tr className="border-t-2 border-hairline">
-                  <td className="px-4 py-3 font-semibold text-ink">Resultado do período</td>
-                  <td
-                    className={clsx(
-                      'px-4 py-3 text-right font-semibold tabular-nums',
-                      dre.resultado >= 0 ? 'text-[#0ca30c]' : 'text-[#d03b3b]',
-                    )}
-                  >
-                    {formatBRL(dre.resultado)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-ink-secondary">{margem.toFixed(0)}%</td>
-                </tr>
-              </tbody>
-            </table>
+                      </p>
+                      <p className="w-14 text-right text-sm tabular-nums text-ink-secondary">
+                        {percentual !== null ? `${percentual.toFixed(0)}%` : '—'}
+                      </p>
+                    </div>
+                    <div className="mt-2">
+                      <Barra percentual={percentual ?? 0} tom={g.tipo === 'receita' ? 'good' : 'bad'} />
+                    </div>
+                    <ul className="mt-3 space-y-1.5">
+                      {g.linhas.map((l) => (
+                        <li key={l.categoriaId} className="flex items-baseline gap-3 pl-3 text-sm">
+                          <span className="min-w-0 flex-1 truncate text-ink-secondary">{l.nome}</span>
+                          <span className="tabular-nums text-ink-secondary">{formatBRL(l.total)}</span>
+                          <span className="w-14 text-right tabular-nums text-ink-muted">
+                            {dre.totalReceitas > 0 ? `${((l.total / dre.totalReceitas) * 100).toFixed(0)}%` : '—'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )
+              })}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t-2 border-hairline pt-4">
+              <p className="min-w-0 flex-1 font-semibold text-ink">Resultado do período</p>
+              <p
+                className={clsx(
+                  'numero-grande text-lg font-bold tabular-nums',
+                  dre.resultado >= 0 ? 'text-[var(--c-good)]' : 'text-[var(--c-bad)]',
+                )}
+              >
+                {formatBRL(dre.resultado)}
+              </p>
+              <p className="w-14 text-right text-sm tabular-nums text-ink-secondary">
+                {dre.totalReceitas > 0 ? `${margem.toFixed(0)}%` : '—'}
+              </p>
+            </div>
           </Card>
         </>
       )}

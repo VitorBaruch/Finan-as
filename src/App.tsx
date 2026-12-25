@@ -45,6 +45,7 @@ const Vencimentos = lazy(() => import('./pages/nova/Vencimentos'))
 const OrcamentoVivo = lazy(() => import('./pages/nova/OrcamentoVivo'))
 const Casal = lazy(() => import('./pages/nova/Casal'))
 const Fechamento = lazy(() => import('./pages/nova/Fechamento'))
+const Balanco = lazy(() => import('./pages/nova/Balanco'))
 
 export default function App() {
   const [pronto, setPronto] = useState(false)
@@ -89,6 +90,7 @@ export default function App() {
               <Route path="metas" element={<Metas />} />
               <Route path="patrimonio" element={<Patrimonio />} />
               <Route path="indicadores" element={<Indicadores />} />
+              <Route path="balanco" element={<Balanco />} />
               <Route path="divisao-despesas" element={<DivisaoDespesas />} />
               <Route path="simulador" element={<Simulador />} />
               <Route path="planejador-dividas" element={<PlanejadorDividas />} />
