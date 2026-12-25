@@ -23,6 +23,16 @@ import {
   type PagamentoTrabalho,
 } from '../../components/useReceitasTrabalho'
 import { Barra, HeroRelatorio, Selo, TituloPergunta, useDados } from './comum'
+import {
+  FREELANCES_DEZEMBRO_2026,
+  cenariosDeCorte,
+  diasDeAtraso,
+  ficaParaMesSeguinte,
+  montarBackupPonto,
+  montarResumoTrabalho,
+  tetoRealistaMeta,
+} from '../../domain/pontoParidade'
+import { exportarFechamentoTrabalhoPdf } from '../../domain/exportarPdf'
 
 /* ---------- ajudantes de formato ---------- */
 
@@ -111,6 +121,48 @@ const BATIDAS: { campo: CampoBatida; rotulo: string }[] = [
   { campo: 'voltaAlmoco', rotulo: 'Retorno' },
   { campo: 'saida', rotulo: 'Saída' },
 ]
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** Status + previsão de saída de hoje (relógio do app antigo). */
+function textoStatusHoje(
+  ajustes: AjustesTrabalho,
+  registro: RegistroPonto | undefined,
+  calculo: ReturnType<typeof diaCalculado> | null,
+): string {
+  if (registro && registro.tipo !== 'trabalho') {
+    return `Hoje: ${TIPOS_DIA.find((t) => t.valor === registro.tipo)?.rotulo}.`
+  }
+  if (!registro?.entrada) {
+    return calculo && calculo.esperadoMin > 0
+      ? `Ainda não bateu a entrada. Jornada prevista ${ajustes.horaEntrada}–${ajustes.horaSaida}; com 2h extras, até ${somarHorasNaHora(ajustes.horaSaida, 2)}.`
+      : 'Dia sem jornada prevista: o que trabalhar conta como extra.'
+  }
+  if (registro.saida) {
+    return calculo && calculo.extraMin > 0
+      ? `Dia encerrado. Extras de hoje: ${formatarHoras(calculo.extraMin)} = ${formatBRL(calculo.valorExtra)}.`
+      : 'Dia encerrado, sem hora extra.'
+  }
+  if (registro.saidaAlmoco && !registro.voltaAlmoco) return 'No almoço agora.'
+  const saidaNormal = somarHorasNaHora(ajustes.horaSaida, 0)
+  return calculo && calculo.esperadoMin > 0
+    ? `Trabalhando. Saída normal às ${saidaNormal}; com 2h extras, às ${somarHorasNaHora(ajustes.horaSaida, 2)}.`
+    : 'Trabalhando: hoje tudo conta como extra.'
+}
+
+function baixarArquivo(conteudo: string, nome: string, tipo: string) {
+  const blob = new Blob([conteudo], { type: tipo })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nome
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
 
 /* ---------- folha inferior (celular) / janela (computador) ---------- */
 
@@ -204,10 +256,20 @@ export default function MeuTrabalho() {
   const [confirmando, setConfirmando] = useState<PagamentoTrabalho | null>(null)
   const [mostrarAjustes, setMostrarAjustes] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [simExtras, setSimExtras] = useState('2')
+  const [simSabado, setSimSabado] = useState(false)
+  const [apagandoPonto, setApagandoPonto] = useState(false)
+  const [agora, setAgora] = useState(() => new Date())
   const [erro, setErro] = useState<string | null>(null)
   const criandoAjustes = useRef(false)
 
   const { ajustes, registros, freelances, confirmacoes } = trabalho
+
+  // Relógio ao vivo (app antigo): trabalhado hoje e previsão de saída.
+  useEffect(() => {
+    const timer = setInterval(() => setAgora(new Date()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
 
   // Primeira vez: cria os ajustes padrão (LTA) para a tela já nascer útil.
   useEffect(() => {
@@ -251,6 +313,35 @@ export default function MeuTrabalho() {
   const freelanceAReceberTotal = freelances
     .filter((f) => !f.pago)
     .reduce((acc, f) => acc + freelanceAReceber(f), 0)
+
+  const opcoesSimulacao = {
+    extrasPorDiaUtil: Math.min(6, Math.max(0, parseNumero(simExtras))),
+    incluirSabado: simSabado,
+  }
+  const cenarios = useMemo(
+    () => (ajustes ? cenariosDeCorte(ajustes, registros, competencia, hoje, opcoesSimulacao) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ajustes, registros, competencia, hoje, simExtras, simSabado],
+  )
+  const ficaSeguinte = useMemo(
+    () => (ajustes ? ficaParaMesSeguinte(ajustes, registros, competencia) : null),
+    [ajustes, registros, competencia],
+  )
+  const tetoMeta = useMemo(
+    () => (ajustes ? tetoRealistaMeta(ajustes, registros, freelances, competencia, hoje) : null),
+    [ajustes, registros, freelances, competencia, hoje],
+  )
+  const historicoConferencias = useMemo(
+    () => [...confirmacoes].sort((a, b) => b.dataPagamento.localeCompare(a.dataPagamento)),
+    [confirmacoes],
+  )
+  const diasLancadosMes = useMemo(
+    () =>
+      registros
+        .filter((r) => r.data.slice(0, 7) === competencia)
+        .sort((a, b) => a.data.localeCompare(b.data)),
+    [registros, competencia],
+  )
 
   const registroHoje = registroPorData.get(hoje)
   const proximaBatida = BATIDAS.find((b) => !registroHoje?.[b.campo])
@@ -341,7 +432,10 @@ export default function MeuTrabalho() {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="font-display text-lg font-semibold text-ink">Bater ponto hoje</h3>
           <span className="text-sm text-ink-secondary">
-            {formatDataCurta(hoje)}
+            <span className="numero-grande font-extrabold tabular-nums text-ink">
+              {pad2(agora.getHours())}:{pad2(agora.getMinutes())}
+            </span>{' '}
+            · {formatDataCurta(hoje)}
             {calculoHoje && calculoHoje.trabalhadoMin > 0
               ? ` · trabalhado ${formatarHoras(calculoHoje.trabalhadoMin)}${calculoHoje.extraMin > 0 ? ` · extra ${formatarHoras(calculoHoje.extraMin)} (${formatBRL(calculoHoje.valorExtra)})` : ''}`
               : ''}
@@ -381,6 +475,12 @@ export default function MeuTrabalho() {
             })}
           </div>
         )}
+        <p className="mt-3 text-sm text-ink-secondary" aria-live="polite">
+          {textoStatusHoje(ajustes, registroHoje, calculoHoje)}
+          {calculoHoje && calculoHoje.atrasoMin > 0
+            ? ` Atraso de ${formatarHoras(calculoHoje.atrasoMin)} hoje.`
+            : ''}
+        </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {ultimaBatida && registroHoje?.tipo === 'trabalho' && (
             <Button variant="secondary" onClick={desfazerBatida}>
@@ -440,6 +540,33 @@ export default function MeuTrabalho() {
             <li><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-surface-2 ring-1 ring-hairline-strong" />jornada normal</li>
           </ul>
           <p className="mt-2 text-xs text-ink-muted">Toque num dia para lançar ou corrigir os horários.</p>
+          {diasLancadosMes.length > 0 && (
+            <ul className="mt-3 divide-y divide-hairline" aria-label="Dias lançados no mês">
+              {diasLancadosMes.map((registro) => {
+                const dia = diaCalculado(ajustes, registro, registro.data)
+                return (
+                  <li key={registro.data}>
+                    <button
+                      type="button"
+                      onClick={() => setDiaEditando(registro.data)}
+                      className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2 text-left text-sm hover:bg-surface-2/60"
+                    >
+                      <span className="font-semibold text-ink">{dataBR(registro.data)}</span>
+                      <span className="text-ink-secondary">
+                        {TIPOS_DIA.find((t) => t.valor === registro.tipo)?.rotulo}
+                        {registro.entrada ? ` · ${registro.entrada}–${registro.saida ?? '…'}` : ''}
+                      </span>
+                      <span className="ml-auto tabular-nums text-ink-secondary">
+                        {dia.trabalhadoMin > 0 ? formatarHoras(dia.trabalhadoMin) : ''}
+                        {dia.extraMin > 0 ? ` · +${formatarHoras(dia.extraMin)} (${formatBRL(dia.valorExtra)})` : ''}
+                        {dia.atrasoMin > 0 ? ` · atraso ${formatarHoras(dia.atrasoMin)}` : ''}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </Card>
 
         <Card className="animar-subir animar-subir-2">
@@ -540,6 +667,171 @@ export default function MeuTrabalho() {
         )}
       </Card>
 
+      {/* Simulação do fechamento (cortes do RH) + fica para o seguinte */}
+      <Card className="animar-subir animar-subir-3 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">Simulação do fechamento</h3>
+        <p className="mt-1 text-sm text-ink-secondary">
+          E se o RH fechar o ponto em outro dia? E se você fizer mais extras? O total do mês é o
+          mesmo em qualquer corte — só muda quando o dinheiro cai.
+        </p>
+        <div className="mt-3 grid grid-cols-2 items-end gap-3 sm:max-w-md">
+          <CampoNumero
+            rotulo="Extras por dia útil futuro"
+            sufixo="h"
+            valor={simExtras}
+            aoMudar={setSimExtras}
+            placeholder="2"
+          />
+          <label className="flex cursor-pointer items-center gap-2 rounded-2xl bg-surface-2 px-3 py-2.5 text-sm font-medium text-ink">
+            <input
+              type="checkbox"
+              checked={simSabado}
+              onChange={(e) => setSimSabado(e.target.checked)}
+              className="h-5 w-5 accent-[var(--c-accent)]"
+            />
+            Sábado futuro de 8h
+          </label>
+        </div>
+        <ul className="mt-3 divide-y divide-hairline">
+          {cenarios.map((cenario) => (
+            <li key={cenario.corte} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                  Corte dia {cenario.corte}
+                  {cenario.corte === ajustes.corteSalario && <Selo tom="good">seu corte atual</Selo>}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Extras até o corte {formatarHoras(cenario.ateCorte.extraMin)} (
+                  {formatBRL(cenario.ateCorte.valorExtra)}) · depois{' '}
+                  {formatarHoras(cenario.depoisDoCorte.extraMin)} (
+                  {formatBRL(cenario.depoisDoCorte.valorExtra)})
+                </p>
+              </div>
+              <div className="text-right text-sm">
+                <p className="tabular-nums text-ink">
+                  cai <strong>{formatBRL(cenario.caiNoSalario)}</strong> no salário
+                </p>
+                <p className="tabular-nums text-ink-secondary">
+                  ficam {formatBRL(cenario.ficaParaSeguinte)} p/ o seguinte · total{' '}
+                  {formatBRL(cenario.totalLiquido)}
+                </p>
+              </div>
+              {cenario.corte !== ajustes.corteSalario && (
+                <Button
+                  variant="secondary"
+                  onClick={async () => {
+                    if (ajustes.id != null) {
+                      await db.ajustesTrabalho.update(ajustes.id, { corteSalario: cenario.corte })
+                      setAviso(`Corte do salário ajustado para o dia ${cenario.corte}. Confirme com o RH quando puder.`)
+                    }
+                  }}
+                >
+                  Usar este corte
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+          Conta da simulação: dias já batidos usam a batida real; dia passado sem batida conta zero
+          extra; dia futuro de jornada conta a suposição acima; sábado futuro só se marcado (folga
+          e feriado nunca). Impostos estimados sobre o total projetado.
+        </p>
+        {ficaSeguinte && (
+          <p className="mt-3 rounded-2xl bg-surface-2/70 px-4 py-3 text-sm text-ink-secondary">
+            <strong className="text-ink">Fica para o mês seguinte:</strong>{' '}
+            {ficaSeguinte.total > 0 ? (
+              <>
+                {formatBRL(ficaSeguinte.total)} de extras de {dataBR(ficaSeguinte.de)} a{' '}
+                {dataBR(ficaSeguinte.ate)}, depois do corte do dia {ajustes.corteSalario} (
+                {formatarHoras(ficaSeguinte.extraMin)} + DSR {formatBRL(ficaSeguinte.dsr)}).
+              </>
+            ) : (
+              <>nada registrado depois do corte do dia {ajustes.corteSalario} neste mês.</>
+            )}
+          </p>
+        )}
+      </Card>
+
+      {/* Histórico de conferências de holerite */}
+      <Card className="animar-subir animar-subir-3 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">Histórico de conferências</h3>
+        {historicoConferencias.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-secondary">
+            Nenhuma conferência ainda. Quando o primeiro pagamento cair, toque em “Caiu? Conferir”
+            aqui em cima e o histórico aparece aqui, com atraso ou adiantamento.
+          </p>
+        ) : (
+          <ul className="mt-2 divide-y divide-hairline">
+            {historicoConferencias.map((confirmacao) => {
+              const diferenca = confirmacao.valorReal - confirmacao.valorPrevisto
+              const atraso = diasDeAtraso(
+                confirmacao.dataPagamento,
+                (confirmacao as { dataRecebimento?: string }).dataRecebimento,
+              )
+              return (
+                <li
+                  key={confirmacao.id ?? `${confirmacao.dataPagamento}-${confirmacao.tipo}`}
+                  className="flex flex-wrap items-center gap-3 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-ink">
+                      {confirmacao.tipo === 'adiantamento'
+                        ? 'Adiantamento'
+                        : confirmacao.tipo === 'salario'
+                          ? 'Salário'
+                          : 'Primeiro pagamento'}{' '}
+                      de {formatMesAno(confirmacao.competencia).toLowerCase()}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      Previsto {dataCompletaBR(confirmacao.dataPagamento)} · estimativa{' '}
+                      {formatBRL(confirmacao.valorPrevisto)}
+                      {atraso != null
+                        ? atraso === 0
+                          ? ' · caiu no dia'
+                          : atraso > 0
+                            ? ` · atrasou ${atraso} dia(s)`
+                            : ` · adiantou ${Math.abs(atraso)} dia(s)`
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="numero-grande text-lg font-extrabold tabular-nums text-ink">
+                      {formatBRL(confirmacao.valorReal)}
+                    </p>
+                    <p
+                      className={clsx(
+                        'text-xs font-semibold tabular-nums',
+                        diferenca >= 0 ? 'text-[var(--c-good)]' : 'text-[var(--c-bad)]',
+                      )}
+                    >
+                      {diferenca >= 0 ? '+' : ''}
+                      {formatBRL(diferenca)} vs. previsto
+                    </p>
+                  </div>
+                  {confirmacao.id != null && (
+                    <Button
+                      variant="secondary"
+                      onClick={async () => {
+                        const lancamentoId = (confirmacao as { lancamentoId?: number }).lancamentoId
+                        await db.transaction('rw', [db.pontoPagamentos, db.lancamentos], async () => {
+                          await db.pontoPagamentos.delete(confirmacao.id!)
+                          if (lancamentoId != null) await db.lancamentos.delete(lancamentoId)
+                        })
+                        setAviso('Conferência apagada; a estimativa volta a aparecer como prevista.')
+                      }}
+                    >
+                      Apagar
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Card>
+
+
       {/* Meta */}
       {meta && (
         <Card className="animar-subir animar-subir-3 mt-4">
@@ -564,9 +856,25 @@ export default function MeuTrabalho() {
             )}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            Alcançado = líquido estimado do salário no mês + freelance líquido do mês. Sem meta definida nos ajustes,
-            ela é a sugestão realista: líquido projetado com 2h extras por dia útil, arredondado para baixo.
+            Alcançado = líquido estimado do salário no mês + freelance líquido do mês. Sem meta definida,
+            ela é a sugestão realista: líquido projetado com 2h extras por dia útil, arredondado para baixo
+            {tetoMeta ? ` (sugestão ${formatBRL(tetoMeta.sugestao)} · teto realista ${formatBRL(tetoMeta.teto)} com sábados e freelance)` : ''}.
           </p>
+          {tetoMeta?.metaAcimaDoTeto && (
+            <p className="mt-2 rounded-2xl bg-[var(--c-warn-soft)] px-3 py-2 text-sm font-medium text-[var(--c-warn)]">
+              Essa meta passa do teto realista do período ({formatBRL(tetoMeta.teto)}). Meta possível
+              motiva; meta impossível só frustra — considere a sugestão de {formatBRL(tetoMeta.sugestao)}.
+            </p>
+          )}
+          <EditarMeta
+            key={`${competencia}-${ajustes.metaMes ?? 'sugestao'}`}
+            metaAtual={ajustes.metaMes}
+            sugestao={tetoMeta?.sugestao ?? meta.meta}
+            aoSalvar={async (valor) => {
+              if (ajustes.id != null) await db.ajustesTrabalho.update(ajustes.id, { metaMes: valor })
+              setAviso(valor ? `Meta salva: ${formatBRL(valor)}.` : 'Meta voltou para a sugestão realista.')
+            }}
+          />
         </Card>
       )}
 
@@ -631,6 +939,100 @@ export default function MeuTrabalho() {
           </ul>
         )}
       </Card>
+
+      {/* Ferramentas: resumo, CSV, PDF, cópia de segurança, apagar */}
+      <Card className="animar-subir animar-subir-3 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">Levar daqui</h3>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Tudo do ponto vive aqui dentro do Finanças da Família. Para guardar ou mostrar para
+          alguém: copie o resumo, baixe a planilha, o PDF do fechamento ou a cópia de segurança
+          só do ponto (dá para restaurar por aqui mesmo, em “Trazer dados”).
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              const { texto } = montarResumoTrabalho(
+                ajustes, registros, freelances, competencia, hoje, opcoesSimulacao,
+              )
+              try {
+                await navigator.clipboard.writeText(texto)
+                setAviso('Resumo do mês copiado.')
+              } catch {
+                baixarArquivo(texto, `meu-trabalho-${competencia}.txt`, 'text/plain;charset=utf-8')
+                setAviso('Não consegui copiar neste aparelho; baixei o resumo em texto.')
+              }
+            }}
+          >
+            Copiar resumo
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const { csv } = montarResumoTrabalho(
+                ajustes, registros, freelances, competencia, hoje, opcoesSimulacao,
+              )
+              baixarArquivo(csv, `meu-trabalho-${competencia}.csv`, 'text/csv;charset=utf-8')
+              setAviso('Planilha do mês baixada (CSV).')
+            }}
+          >
+            Exportar CSV
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              if (!fechamento) return
+              await exportarFechamentoTrabalhoPdf(
+                formatMesAno(competencia),
+                [
+                  ['Salário-base', formatBRL(fechamento.base)],
+                  [`Horas extras (${formatarHoras(fechamento.extraMin)})`, formatBRL(fechamento.valorExtra)],
+                  ['DSR', formatBRL(fechamento.dsr)],
+                  ['Bruto', formatBRL(fechamento.bruto)],
+                  ['INSS', formatBRL(-fechamento.inss)],
+                  ['IRRF', formatBRL(-fechamento.irrf)],
+                  ['Líquido estimado', formatBRL(fechamento.liquido)],
+                  ...pagamentosMes.map(
+                    (pagamento) =>
+                      [`${pagamento.rotulo} em ${dataCompletaBR(pagamento.data)}`, formatBRL(pagamento.valor)] as [string, string],
+                  ),
+                  ['Meta do mês', meta ? formatBRL(meta.meta) : '—'],
+                ],
+                diasLancadosMes.map((registro) => {
+                  const dia = diaCalculado(ajustes, registro, registro.data)
+                  return [
+                    dataCompletaBR(registro.data),
+                    TIPOS_DIA.find((t) => t.valor === registro.tipo)?.rotulo ?? registro.tipo,
+                    registro.entrada ? `${registro.entrada}–${registro.saida ?? '…'}` : '—',
+                    dia.extraMin > 0 ? `${formatarHoras(dia.extraMin)} (${formatBRL(dia.valorExtra)})` : '—',
+                  ] as [string, string, string, string]
+                }),
+              )
+              setAviso('PDF do fechamento baixado.')
+            }}
+          >
+            PDF do fechamento
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const backup = montarBackupPonto(ajustes, registros, freelances, confirmacoes)
+              baixarArquivo(
+                JSON.stringify(backup, null, 2),
+                `copia-ponto-${hoje}.json`,
+                'application/json',
+              )
+              setAviso('Cópia de segurança do ponto baixada.')
+            }}
+          >
+            Baixar cópia de segurança
+          </Button>
+          <Button variant="danger" onClick={() => setApagandoPonto(true)}>
+            Apagar dados do ponto
+          </Button>
+        </div>
+      </Card>
+
 
       {/* Ajustes + trazer dados */}
       <Card className="animar-subir animar-subir-3 mt-4">
@@ -726,6 +1128,40 @@ export default function MeuTrabalho() {
         </Folha>
       )}
 
+      {apagandoPonto && (
+        <Folha titulo="Apagar dados do ponto?" fechar={() => setApagandoPonto(false)}>
+          <p className="text-sm leading-relaxed text-ink-secondary">
+            Apaga <strong className="text-ink">só o controle de ponto</strong>: dias batidos,
+            freelances, conferências de holerite e ajustes do trabalho, aqui e na nuvem da
+            família. Suas finanças (contas, lançamentos, orçamento) ficam intactas — inclusive a
+            receita já lançada de pagamento confirmado. Não tem volta: baixe a cópia de segurança
+            antes se quiser guardar.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button
+              variant="danger"
+              onClick={async () => {
+                await db.transaction(
+                  'rw',
+                  [db.pontoRegistros, db.freelances, db.pontoPagamentos, db.ajustesTrabalho],
+                  async () => {
+                    await db.pontoRegistros.clear()
+                    await db.freelances.clear()
+                    await db.pontoPagamentos.clear()
+                    await db.ajustesTrabalho.clear()
+                  },
+                )
+                criandoAjustes.current = false
+                setApagandoPonto(false)
+                setAviso('Dados do ponto apagados. Os ajustes padrão serão recriados para você começar de novo.')
+              }}
+            >
+              Apagar tudo do ponto
+            </Button>
+          </div>
+        </Folha>
+      )}
+
       {confirmando && (
         <Folha titulo={`Conferir: ${confirmando.rotulo}`} fechar={() => setConfirmando(null)}>
           <FormularioConfirmacao
@@ -743,6 +1179,37 @@ export default function MeuTrabalho() {
           />
         </Folha>
       )}
+    </div>
+  )
+}
+
+function EditarMeta({
+  metaAtual,
+  sugestao,
+  aoSalvar,
+}: {
+  metaAtual: number | undefined
+  sugestao: number
+  aoSalvar: (valor: number | undefined) => Promise<void>
+}) {
+  const [valor, setValor] = useState(textoNumero(metaAtual))
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2">
+      <div className="w-44">
+        <CampoNumero rotulo="Meta líquida do mês" sufixo="R$" valor={valor} aoMudar={setValor} placeholder={String(Math.round(sugestao))} />
+      </div>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          const numero = parseNumero(valor)
+          if (numero > 0) void aoSalvar(numero)
+        }}
+      >
+        Salvar meta
+      </Button>
+      <Button variant="secondary" onClick={() => void aoSalvar(undefined)}>
+        Usar sugestão ({formatBRL(sugestao)})
+      </Button>
     </div>
   )
 }
@@ -974,12 +1441,26 @@ function FormularioFreelance({
   const [transporte, setTransporte] = useState(textoNumero(freelance?.transporte))
   const [alimentacao, setAlimentacao] = useState(textoNumero(freelance?.alimentacao))
   const [pago, setPago] = useState(freelance?.pago ?? false)
+  const [inicio, setInicio] = useState(freelance?.inicio ?? '')
+  const [fim, setFim] = useState(freelance?.fim ?? '')
+  const [horas, setHoras] = useState(textoNumero(freelance?.horas))
   const [salvando, setSalvando] = useState(false)
 
+  const horasCalculadas = (() => {
+    if (!inicio || !fim) return parseNumero(horas) || undefined
+    const [hi, mi] = inicio.split(':').map(Number)
+    const [hf, mf] = fim.split(':').map(Number)
+    let minutos = hf * 60 + mf - (hi * 60 + mi)
+    if (minutos < 0) minutos += 24 * 60
+    return Math.round((minutos / 60) * 100) / 100
+  })()
   const rascunho: Freelance = {
     data,
     cliente: cliente.trim(),
     descricao: descricao.trim() || undefined,
+    horas: horasCalculadas,
+    inicio: inicio || undefined,
+    fim: fim || undefined,
     valor: parseNumero(valor),
     recebido: parseNumero(recebido),
     transporte: parseNumero(transporte),
@@ -1005,6 +1486,23 @@ function FormularioFreelance({
         <Label>Descrição (opcional)</Label>
         <Input value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex.: turno da noite" aria-label="Descrição do freelance" />
       </div>
+      <div className="mt-3 grid grid-cols-3 gap-3">
+        <div>
+          <Label>Início</Label>
+          <Input type="time" value={inicio} onChange={(e) => setInicio(e.target.value)} aria-label="Hora de início do freelance" />
+        </div>
+        <div>
+          <Label>Fim</Label>
+          <Input type="time" value={fim} onChange={(e) => setFim(e.target.value)} aria-label="Hora de fim do freelance" />
+        </div>
+        <CampoNumero
+          rotulo="Horas"
+          valor={inicio && fim ? textoNumero(horasCalculadas) : horas}
+          aoMudar={setHoras}
+          placeholder="auto"
+        />
+      </div>
+      <p className="mt-1 text-xs text-ink-muted">Com início e fim, as horas são calculadas sozinhas.</p>
       <div className="mt-3 grid grid-cols-2 gap-3">
         <CampoNumero rotulo="Valor combinado" sufixo="R$" valor={valor} aoMudar={setValor} placeholder="Ex.: 150" />
         <CampoNumero rotulo="Já recebido" sufixo="R$" valor={recebido} aoMudar={setRecebido} placeholder="0" />
@@ -1030,12 +1528,7 @@ function FormularioFreelance({
           onClick={async () => {
             setSalvando(true)
             try {
-              await aoSalvar({
-                ...rascunho,
-                horas: freelance?.horas,
-                inicio: freelance?.inicio,
-                fim: freelance?.fim,
-              })
+              await aoSalvar(rascunho)
             } finally {
               setSalvando(false)
             }
@@ -1476,7 +1969,7 @@ function TrazerDados({
   return (
     <div className="mt-5 border-t border-hairline pt-4">
       <h4 className="font-display text-base font-semibold text-ink">Trazer dados</h4>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl bg-surface-2/70 p-4">
           <p className="text-sm font-semibold text-ink">Lançar dezembro rápido</p>
           <p className="mt-1 text-sm text-ink-secondary">
@@ -1490,6 +1983,39 @@ function TrazerDados({
             </div>
             <Button disabled={ocupado} onClick={lancarDezembro}>
               Lançar dezembro
+            </Button>
+          </div>
+        </div>
+        <div className="rounded-2xl bg-surface-2/70 p-4">
+          <p className="text-sm font-semibold text-ink">Freelances de dezembro</p>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Maria Filó (14/12, R$ 80) e Millone's (16 e 18/12, R$ 100; 19/12, R$ 120), já pagos e
+            sem duplicar. Depois edite cada um para preencher transporte e alimentação.
+          </p>
+          <div className="mt-3">
+            <Button
+              variant="secondary"
+              disabled={ocupado}
+              onClick={async () => {
+                setOcupado(true)
+                try {
+                  const chave = (f: Freelance) => `${f.data}|${f.cliente}|${f.valor}`
+                  const existentes = new Set(freelances.map(chave))
+                  const novos = FREELANCES_DEZEMBRO_2026.filter((f) => !existentes.has(chave(f)))
+                  if (novos.length) await db.freelances.bulkAdd(novos)
+                  aoAvisar(
+                    novos.length
+                      ? `${novos.length} freelance(s) de dezembro carregado(s).`
+                      : 'Os freelances de dezembro já estão aqui. Nada foi duplicado.',
+                  )
+                } catch {
+                  aoErrar('Não consegui carregar os freelances de dezembro.')
+                } finally {
+                  setOcupado(false)
+                }
+              }}
+            >
+              Carregar freelances de dezembro
             </Button>
           </div>
         </div>

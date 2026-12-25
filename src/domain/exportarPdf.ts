@@ -77,3 +77,36 @@ export async function exportarDivisaoPdf(linhas: LinhaDivisaoPdf[], mesLabel: st
 
   doc.save(`divisao-despesas-${mesLabel.replace(/\s+/g, '-').toLowerCase()}.pdf`)
 }
+
+/** Fechamento do controle de ponto (Meu trabalho) em PDF para imprimir/guardar. */
+export async function exportarFechamentoTrabalhoPdf(
+  mesLabel: string,
+  linhas: [string, string][],
+  dias: [string, string, string, string][],
+) {
+  const { jsPDF } = await import('jspdf')
+  const { autoTable } = await import('jspdf-autotable')
+  const doc = new jsPDF()
+  doc.setFontSize(16)
+  doc.text(TITULO, 14, 18)
+  doc.setFontSize(12)
+  doc.text(`Meu trabalho — fechamento de ${mesLabel}`, 14, 26)
+  doc.setFontSize(9)
+  doc.text('Estimativa do controle de ponto para conferir com o holerite; não é folha oficial.', 14, 32)
+  autoTable(doc, {
+    startY: 38,
+    head: [['Item', 'Valor']],
+    body: linhas,
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [42, 120, 214] },
+  })
+  const fimResumo = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90
+  autoTable(doc, {
+    startY: fimResumo + 8,
+    head: [['Data', 'Tipo', 'Batidas', 'Extra']],
+    body: dias,
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [42, 120, 214] },
+  })
+  doc.save(`meu-trabalho-${mesLabel.replace(/\s+/g, '-').toLowerCase()}.pdf`)
+}

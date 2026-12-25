@@ -244,6 +244,7 @@ describe('proximosPagamentos', () => {
     const proximos = proximosPagamentos(ajustes, registrosDezembro, '2027-01-20', [
       {
         dataPagamento: '2027-01-08',
+        dataRecebimento: '2027-01-08',
         competencia: '2026-12',
         tipo: 'excepcional',
         valorPrevisto: 946.07,
@@ -400,6 +401,7 @@ describe('importarBackupPontoAntigo', () => {
     expect(importado!.confirmacoes).toEqual([
       {
         dataPagamento: '2027-01-08',
+        dataRecebimento: '2027-01-08',
         competencia: '2026-12',
         tipo: 'excepcional',
         valorPrevisto: 946.07,

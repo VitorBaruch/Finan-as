@@ -76,6 +76,8 @@ export interface PagamentoConfirmado {
   tipo: 'adiantamento' | 'salario' | 'excepcional'
   valorPrevisto: number
   valorReal: number
+  /** Data em que caiu de verdade (dataPagamento é a prevista). */
+  dataRecebimento?: string
 }
 
 /** Configuração inicial do Vitor na LTA (seg–sex 8h–17h, almoço 60min). */
@@ -841,7 +843,9 @@ export function importarBackupPontoAntigo(json: unknown): {
       }
       const dia = Number(dataPrevista.slice(8, 10))
       confirmacoes.push({
-        dataPagamento: texto(bruto.actualDate, '') || dataPrevista,
+        // A chave é a data prevista; actualDate é quando caiu de verdade.
+        dataPagamento: dataPrevista,
+        dataRecebimento: texto(bruto.actualDate, '') || undefined,
         competencia: casado?.competencia ?? dataPrevista.slice(0, 7),
         tipo:
           casado?.tipo ??
