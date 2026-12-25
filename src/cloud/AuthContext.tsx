@@ -57,6 +57,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!supabase) return
+    if (/type=recovery/.test(window.location.hash) || /type=recovery/.test(window.location.search)) setRecuperandoSenha(true)
     supabase.auth.getSession().then(({ data }) => {
       setCarregando(false)
       if (data.session?.user) void aoLogar(data.session.user)
