@@ -34,6 +34,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
       { to: '/comparativo', label: 'Comparativo de Gastos' },
       { to: '/indicadores', label: 'Indicadores' },
       { to: '/balanco', label: 'Balanço Patrimonial' },
+      { to: '/folego', label: 'Fôlego do mês' },
     ],
   },
   {

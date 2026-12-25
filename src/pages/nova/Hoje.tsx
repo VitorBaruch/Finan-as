@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../../db/db'
+import { calcularFolego } from '../../domain/folego'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Card, Input, Label } from '../../components/ui'
@@ -64,13 +67,18 @@ function GraficoSaldo({ pontos }: { pontos: { data: string; saldoProjetado: numb
 }
 
 export default function Hoje() {
-  const { contas, lancamentos, carregando } = useDados()
+  const { contas, categorias, lancamentos, orcamentos, carregando } = useDados()
+  const recorrentes = useLiveQuery(() => db.recorrentes.toArray(), [])
   const [valorCompra, setValorCompra] = useState('')
   const [diasAtraso, setDiasAtraso] = useState(5)
   const [reducao, setReducao] = useState(0)
   const [limites, setLimites] = useState<Record<number, number>>(lerLimites)
 
   const resumo = useMemo(() => calcularLivrePorDia(contas, lancamentos), [contas, lancamentos])
+  const folego = useMemo(
+    () => calcularFolego(contas, categorias, lancamentos, recorrentes ?? [], orcamentos),
+    [contas, categorias, lancamentos, recorrentes, orcamentos],
+  )
   const projecao = useMemo(() => projetarSaldoDiario(contas, lancamentos, 30), [contas, lancamentos])
   const pagar = useMemo(() => contasAPagar(lancamentos, 7), [lancamentos])
   const cartoes = useMemo(() => limitesCartoes(contas, lancamentos, limites), [contas, lancamentos, limites])
@@ -281,6 +289,23 @@ export default function Hoje() {
               </div>
             </Card>
           </div>
+
+{folego.custoMes > 0 && (
+            <Link to="/folego" className="animar-subir animar-subir-2 mt-4 block">
+              <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">
+                <div>
+                  <p className="text-sm font-medium text-ink-secondary">Fôlego do mês</p>
+                  <p className="mt-0.5 text-base font-semibold text-ink">
+                    Seu fôlego: {folego.diasFolego} dia(s) de custo essencial
+                    {folego.faltaHoje > 0
+                      ? ` — faltam ${formatBRL(folego.faltaHoje)} guardados para passar o mês sem faltar.`
+                      : ' — você passa o mês sem faltar.'}
+                  </p>
+                </div>
+                <span className="text-sm font-semibold text-accent">Ver quanto guardar →</span>
+              </Card>
+            </Link>
+          )}
 
           <Card className="animar-subir animar-subir-3 mt-4">
             <h3 className="font-display text-lg font-semibold text-ink">Lançar em um toque</h3>
