@@ -1,94 +1,98 @@
-# Notificações e PWA — o que existe e o que não existe
+# Avisos de vencimento e PWA — como funciona e os limites
 
 O app é um **PWA** (tem `public/manifest.webmanifest`, pode ser instalado na
-tela inicial do celular) e ganhou **notificações locais**: um service worker
-(SW) registrado pelo app + a **Notification API** do navegador para avisar de
-vencimentos e contas a pagar, a partir dos dados que já estão no aparelho.
+tela inicial do celular) e tem **dois caminhos de aviso**, que nunca rodam
+juntos no mesmo aparelho:
 
-Este documento existe para deixar os limites claros, porque "notificação"
-passa a impressão de que funciona igual a um app de banco — e não funciona,
-por um motivo simples: **não há servidor de push**. Ninguém acorda o app por
-fora.
+1. **Aviso com o app fechado (Web Push)** — para quem tocou em "Ativar
+   avisos neste aparelho" estando logado. É o caminho principal.
+2. **Aviso local (reserva)** — para quem não ativou ou está sem login: o
+   app avisa ao abrir e enquanto estiver aberto. Não acorda o celular
+   fechado.
 
-## Como funciona hoje (notificação local)
+## Aviso com o app fechado
 
-1. O usuário concede permissão de notificação no navegador.
-2. Com o app aberto (ou em segundo plano recente, conforme o navegador), o
-   app verifica os vencimentos próximos nos dados locais (Dexie) e dispara
-   notificações pelo service worker (`registration.showNotification`), que
-   aparecem na bandeja do sistema como qualquer notificação.
-3. Tocar na notificação abre/foca o app.
+1. Em **Vencimentos** (no fim da tela), **Hoje** ou **Configurações**, a
+   pessoa toca em **"Ativar avisos neste aparelho"** e aceita a permissão
+   do navegador. Precisa estar **logada**: o aparelho fica guardado na
+   conta (tabela `push_subscriptions`, RLS dono-apenas — cada usuário só
+   vê os próprios aparelhos).
+2. Todo dia às **08:00 (São Paulo)**, o agendamento no banco
+   (`pg_cron` + `pg_net`, job `avisos-vencimento-diario`) chama a Edge
+   Function **`avisos-vencimento`**.
+3. A função lê, por usuário com aparelho ativado, as despesas previstas
+   **vencidas** (últimos 30 dias — vencida antiga não apita para sempre),
+   **vencendo hoje** e **vencendo amanhã**, monta **uma mensagem** em
+   pt-BR e manda para cada aparelho. Sem nada para avisar, nenhum aviso
+   sai.
+4. O conteúdo vai **criptografado** (RFC 8291, aes128gcm): só aquele
+   aparelho consegue ler. A identidade do app perante o serviço de push
+   é a chave **VAPID** (RFC 8292): a pública vai no build
+   (`VITE_VAPID_PUBLIC_KEY` no `.env.production`); a privada vive **só**
+   como secret no Supabase (`VAPID_PRIVATE_KEY`), nunca no repositório.
+5. O service worker (`public/sw.js`, evento `push`) mostra a notificação;
+   tocar nela abre a tela de **Vencimentos** (`/#/vencimentos`).
+   Aparelho que responde 404/410 (app desinstalado, permissão revogada)
+   é apagado da tabela na hora.
 
-Tudo acontece **no aparelho**: nenhum dado sai para servidor nenhum para
-gerar o aviso, e funciona offline, coerente com o desenho local-first.
+Proteção da função: ela não usa JWT de usuário (o cron não tem um); exige
+o cabeçalho `x-avisos-secret` igual ao secret `AVISOS_CRON_SECRET`, que
+também está no Vault para o cron ler. Sem o segredo: 401. Com
+`{"dryRun": true}` ela monta e conta sem enviar (a resposta só traz
+contagens, nunca descrição de conta).
+
+Para desativar: o mesmo card tem **"Desativar avisos neste aparelho"**
+(apaga da conta e cancela a assinatura local). Outros aparelhos da mesma
+conta não são afetados.
+
+## Aviso local (reserva)
+
+Sem ativar o push (ou sem login), vale o comportamento antigo: ao abrir o
+app, a cada 6h com ele aberto e ao voltar para a aba, contas vencidas /
+vencendo hoje / vencendo amanhã viram no máximo 3 notificações locais,
+sem repetir o mesmo grupo no mesmo dia (`src/pwa/notificacoes.ts`).
+Com o push ativo no aparelho, essa vigia não liga — senão avisaria duas
+vezes.
 
 ## Limites reais (leia antes de confiar)
 
-- **App fechado = sem aviso.** Sem push de servidor, nada acorda o app
-  fechado para lembrar de um vencimento. Se você não abrir o app por uma
-  semana, nenhum lembrete chega nessa semana — e ao abrir, os avisos
-  atrasados podem aparecer de uma vez ou já ter perdido o sentido. É um
-  lembrete de conveniência, não um alarme garantido. Para conta que não pode
-  atrasar de jeito nenhum, mantenha também um lembrete no calendário/agenda
-  do celular.
-- **Permissão é por navegador/aparelho.** Negou uma vez, o navegador não
-  pergunta de novo sozinho: precisa liberar manualmente nas configurações do
-  site. Cada aparelho/navegador onde o app é usado pede a permissão separada.
-- **iPhone/iPad (iOS): só instalado na tela inicial, e iOS 16.4+.** No Safari
-  comum (aba do navegador), notificação web **não existe**. O caminho é:
-  Safari → Compartilhar → **Adicionar à Tela de Início**, abrir o app por
-  esse ícone e só então aceitar a permissão. Em iOS anterior ao 16.4, nem
-  assim. E mesmo instalado, vale o limite principal: sem push, app fechado
-  não avisa.
-- **Android/Chrome: funciona bem** — tanto na aba quanto instalado como PWA,
-  com a permissão concedida. O Chrome pode adiar/limitar notificações de
-  sites pouco usados, e o modo de economia de bateria do aparelho também
-  interfere.
-- **Desktop (Chrome/Edge/Firefox):** funciona com o navegador aberto; com o
-  navegador totalmente fechado, não.
-- **Service worker tem ciclo de vida próprio:** ele atualiza em segundo
-  plano e uma versão nova do app pode só assumir na próxima abertura. Se uma
-  notificação parecer "velha" (texto de versão antiga), fechar e reabrir o
-  app resolve.
+- **Precisa ativar em cada aparelho**, logado, e aceitar a permissão.
+  Negou uma vez, o navegador não pergunta de novo: libera nas
+  configurações do site/navegador e volta ao card (estado "bloqueado").
+- **iPhone/iPad: só com o app na tela inicial (iOS 16.4+).** Na aba do
+  Safari não existe aviso web. O caminho é Safari → Compartilhar →
+  **Adicionar à Tela de Início**, abrir pelo ícone e ativar lá. O card
+  mostra essa instrução quando detecta iOS fora da tela inicial.
+- **Depende dos dados na nuvem.** O aviso da manhã lê os lançamentos
+  sincronizados; conta lançada só no aparelho, sem sincronizar, não
+  entra no aviso até sincronizar.
+- **Entrega não é garantida no minuto.** O serviço de push do
+  Google/Mozilla/Apple entrega quando o aparelho está alcançável; modo
+  de economia de bateria e aparelho desligado atrasam. O aviso tem
+  validade de 12h — depois disso é descartado em vez de chegar velho.
+  Para conta que não pode atrasar de jeito nenhum, mantenha também um
+  lembrete no calendário do celular.
+- **Um aparelho, uma conta.** O mesmo navegador não recebe aviso de duas
+  contas: para trocar de conta no mesmo aparelho, desative na conta
+  anterior primeiro.
+- **Privacidade:** para montar o aviso, o servidor lê descrição, valor e
+  data das despesas previstas na janela (vencidas de 30 dias até amanhã)
+  dos usuários com aparelho ativado. O envio é criptografado ponta a
+  ponta até o aparelho; a notificação em si mostra descrição e valor na
+  tela bloqueada, como qualquer notificação — quem não quer isso não
+  ativa, ou esconde o conteúdo nas configurações do aparelho.
+- **Service worker tem ciclo de vida próprio:** versão nova do app pode
+  só assumir na próxima abertura. Notificação com texto de versão antiga
+  se resolve fechando e reabrindo o app.
 
-Resumo honesto: as notificações locais ajudam quem abre o app com frequência
-a não deixar vencimento passar batido. Elas **não** substituem um lembrete
-de verdade para quem fica dias sem abrir.
+## Arquivos
 
-## Próximo passo, se um dia quiser push de verdade (só desenho)
-
-Push real = um servidor manda a mensagem para o serviço de push do
-navegador (Google/Mozilla/Apple), que acorda o service worker mesmo com o
-app fechado. Para este app, o desenho seria:
-
-1. **Chaves VAPID**: gerar um par de chaves (pública/privada) que identifica
-   o app perante os serviços de push. A pública vai no front-end; a privada
-   fica **só no servidor** (segredo da Edge Function), nunca no repositório
-   nem no cliente.
-2. **Assinatura no cliente**: com a permissão concedida, o SW faz
-   `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })`
-   e recebe um *endpoint* único daquele aparelho/navegador.
-3. **Tabela de subscriptions no Supabase**, ex.:
-   `push_subscriptions (user_id, endpoint, chaves p256dh/auth, aparelho,
-   created_at)`, com RLS `auth.uid() = user_id`, para o servidor saber para
-   onde mandar. Endpoint que responder "expirado" (404/410) é apagado.
-4. **Edge Function de envio** (Supabase): recebe o evento (ex.: "conta X
-   vence amanhã"), busca as subscriptions do usuário e envia o push assinado
-   com a chave VAPID privada. Precisa de uma biblioteca de Web Push ou de
-   implementar o protocolo (VAPID + criptografia do payload) — não é só um
-   `fetch`.
-5. **Quem dispara**: uma rotina agendada (cron do Supabase/`pg_cron` ou
-   agendamento externo) que varre os vencimentos de cada usuário e chama a
-   Edge Function. Isso exige que os vencimentos estejam na nuvem — hoje as
-   recorrências/lançamentos sincronizam, então dá; mas o servidor passa a
-   "ler" os dados financeiros para decidir o aviso, o que muda o perfil de
-   privacidade do app e pede consentimento explícito do usuário.
-6. **No SW**: tratar o evento `push` mostrando a notificação, e
-   `notificationclick` abrindo a tela certa.
-
-Custos e cuidados desse passo: manter segredo VAPID, lidar com endpoints
-expirados, respeitar que iOS continua exigindo PWA instalado na tela inicial
-(16.4+) mesmo com push, e não virar spam (limite de avisos por dia,
-horário silencioso). Só vale fazer quando houver usuários além do uso
-pessoal pedindo lembrete com o app fechado — até lá, a notificação local +
-agenda do celular cobrem o caso real sem servidor novo para manter.
+- `src/pwa/avisosPush.ts` — estados, ativação/desativação neste aparelho.
+- `src/pwa/notificacoes.ts` — reserva local.
+- `src/components/AlertasVencimento.tsx` — o card com o botão.
+- `public/sw.js` — cache offline + eventos `push`/`notificationclick`.
+- `supabase/functions/avisos-vencimento/index.ts` — montagem da mensagem,
+  VAPID e criptografia (WebCrypto, sem biblioteca), envio e limpeza.
+- `supabase/migrations/20261225_push_subscriptions.sql` — tabela + RLS.
+- `supabase/migrations/20261225_avisos_agendamento.sql` — cron das 08:00
+  (e o gatilho externo equivalente, se um dia o cron sair do banco).

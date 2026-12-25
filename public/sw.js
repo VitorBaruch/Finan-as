@@ -1,10 +1,14 @@
 /*
  * Service worker do Finanças da Família (PWA).
  *
- * SEM servidor de push: este SW NÃO recebe Web Push. Ele só guarda o app
- * shell em cache para abrir rápido/offline. Os avisos de vencimento são
- * gerados localmente pela página (src/pwa/notificacoes.ts) quando o app
- * está aberto — com o app fechado, nada acorda o celular.
+ * Dois trabalhos:
+ * 1. Cache do app shell para abrir rápido/offline.
+ * 2. Receber o aviso de vencimento que o servidor manda toda manhã
+ *    (Web Push, evento `push` abaixo) e mostrar a notificação mesmo
+ *    com o app fechado — para aparelhos onde a pessoa ativou os
+ *    avisos (src/pwa/avisosPush.ts). Sem ativar, nada chega; os
+ *    avisos locais de src/pwa/notificacoes.ts seguem como reserva
+ *    com o app aberto.
  *
  * Segurança:
  * - Só intercepta GET same-origin. Qualquer outro domínio (Supabase,
@@ -15,7 +19,7 @@
  *   o activate apaga os caches antigos.
  */
 
-const CACHE = 'financas-familia-v1'
+const CACHE = 'financas-familia-v2'
 
 // App shell: o mínimo para abrir offline. Os JS/CSS com hash do build
 // entram no cache em tempo de uso (stale-while-revalidate abaixo).
@@ -100,21 +104,56 @@ self.addEventListener('fetch', (event) => {
   )
 })
 
-// Clique numa notificação local de vencimento: foca a aba do app se
-// ela existir; senão abre o app. (Sem push, a notificação só existe
-// porque a página a criou com o app aberto/recente.)
+// Aviso que chegou do servidor com o app fechado: mostra a
+// notificação. O conteúdo já vem pronto em pt-BR da Edge Function
+// (título, corpo, tag e a tela para abrir ao tocar).
+self.addEventListener('push', (event) => {
+  let dados = {}
+  try {
+    dados = event.data ? event.data.json() : {}
+  } catch {
+    dados = {}
+  }
+  const titulo = typeof dados.titulo === 'string' && dados.titulo ? dados.titulo : 'Finanças da Família'
+  const corpo =
+    typeof dados.corpo === 'string' && dados.corpo
+      ? dados.corpo
+      : 'Você tem contas para olhar nos vencimentos.'
+  const url = typeof dados.url === 'string' && dados.url.startsWith('/') ? dados.url : '/#/vencimentos'
+  event.waitUntil(
+    self.registration.showNotification(titulo, {
+      body: corpo,
+      tag: typeof dados.tag === 'string' && dados.tag ? dados.tag : 'vencimentos',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      lang: 'pt-BR',
+      data: { url },
+    }),
+  )
+})
+
+// Toque na notificação (do servidor ou local): abre a tela de
+// vencimentos — focando a aba do app se ela existir, senão abrindo
+// uma nova já na tela certa (o app usa HashRouter: /#/vencimentos).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  const destino =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/#/vencimentos'
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((abas) => {
         for (const aba of abas) {
           if (new URL(aba.url).origin === self.location.origin && 'focus' in aba) {
+            if ('navigate' in aba) {
+              return aba.navigate(destino).then((navegada) => (navegada || aba).focus())
+            }
             return aba.focus()
           }
         }
-        return self.clients.openWindow('/')
+        return self.clients.openWindow(destino)
       }),
   )
 })

@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { baixarBackup, limparTodosOsDados, montarBackup, restaurarBackup } from '../db/backup'
@@ -8,6 +8,8 @@ import { buscarCotacaoOnline, cotacaoAtual, MOEDAS_ESTRANGEIRAS, NOME_MOEDA } fr
 import type { Moeda } from '../domain/types'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
+import FamiliaCard from '../components/FamiliaCard'
+import { AlertasVencimento } from '../components/AlertasVencimento'
 
 function CotacoesCard() {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
@@ -171,6 +173,8 @@ export default function Configuracoes() {
           <ThemeToggle comDescricao />
         </Card>
 
+        <AlertasVencimento />
+
         <Card>
           <h3 className="mb-2 text-sm font-semibold text-ink">Onde ficam seus dados</h3>
           <p className="text-sm text-ink-secondary">
@@ -202,6 +206,8 @@ export default function Configuracoes() {
             </div>
           </dl>
         </Card>
+
+        <FamiliaCard />
 
         <CotacoesCard />
 

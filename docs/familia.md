@@ -1,0 +1,86 @@
+# Família: todo mundo vendo os mesmos gastos, ao mesmo tempo
+
+Esposa, mãe, filho ou qualquer pessoa entra com **login próprio** e vê/lança
+nos **mesmos dados** (gastos, contas, orçamento). Na tela, em
+Configurações → **Minha família**, com a frase de privacidade:
+*"Quem entra na sua família vê os gastos, contas e orçamento da família."*
+
+## Como a pessoa entra (ex.: a Nicole)
+
+1. Vitor, logado, abre Configurações → Minha família → preenche nome
+   (Nicole), quem é (esposa — campo livre, com sugestões), o que ela pode
+   fazer (**ver e lançar** ou **só ver**) e gera o **código de convite**
+   (ex.: `K7QX-4MNP`, vale 7 dias, uso único). Passa o código para ela
+   (WhatsApp, falando, como quiser — não depende de e-mail).
+2. Nicole abre o app, **cria a conta dela** (e-mail e senha dela) ou entra,
+   vai em Configurações → Minha família → "Recebeu um código?", digita o
+   código e o nome dela.
+3. Pronto: os dados da família baixam para o aparelho dela e, daí em
+   diante, o que um lança aparece para o outro em segundos.
+
+## Desenho (o mínimo seguro)
+
+- **Dados continuam com o dono.** As 8 tabelas sincronizadas guardam
+  `user_id` de quem criou a família. Membro não tem cópia: lê e escreve
+  nas linhas do dono, autorizado por políticas RLS **adicionais**
+  (`Familia ve os dados`, `Familia que pode lancar insere/edita/exclui`).
+  As políticas antigas (`auth.uid() = user_id`) não foram tocadas; quem
+  não tem família funciona exatamente como antes.
+- **Acesso por membro:** `dono` (administra convites e membros),
+  `pode_lancar` (vê e escreve) e `so_ver` (só lê — **o banco barra a
+  escrita**, não é só a tela; o cliente nem tenta enviar). O dono muda o
+  acesso ou remove a pessoa na tela; membro pode sair sozinho. O dono
+  não sai nem é removido (apagar a família inteira ficou fora).
+- **Uma família por pessoa** (`unique` em `familia_membros.user_id`):
+  simples de entender e sem vazamento entre famílias.
+- **Convite:** código de 8 caracteres sem confundíveis (sem 0/O, 1/I/L),
+  gerado no aparelho com `crypto.getRandomValues`. No banco fica só o
+  **SHA-256** do código, com validade de 7 dias e uso único; gerar outro
+  cancela o anterior. Um convite ativo por vez.
+- **Tabelas novas** (`familias`, `familia_membros`, `familia_convites`)
+  têm RLS ligado, sem política e sem grant para o cliente: tudo passa
+  pelas funções `familia_minha/criar_convite/entrar/atualizar_membro/
+  remover_membro/cancelar_convite` (security definer, `search_path`
+  fixo, execute só para `authenticated`).
+- **Chave primária (user_id, id)** nas 8 tabelas (migração
+  `20261225_pk_user_id_id.sql`): cada dono tem seu espaço de ids, então
+  o id do Dexie continua igual ao remoto sem colidir entre usuários.
+  FKs viraram compostas `(user_id, x_id)`, com `ON DELETE SET NULL
+  (coluna)` onde era `SET NULL`. A migração também reparou 14 regras de
+  categorização duplicadas que apontavam para categoria de outro dono
+  (resto da colisão antiga) e aborta se sobrar referência cruzada.
+- **Tempo real:** as 8 tabelas entraram na publicação
+  `supabase_realtime`; o cliente assina filtrando `user_id = dono` e
+  aplica no Dexie. O Realtime confere o RLS de cada assinante. Reserva:
+  recarregar ao focar a aba e a cada minuto, com indicador
+  "atualizado agora há pouco" na tela da família. Exclusões propagam
+  (a PK inclui `user_id`, então o evento de DELETE carrega o filtro).
+
+## Cliente (`src/cloud/familia.ts`, `sync.ts`, `components/FamiliaCard.tsx`)
+
+- Ao logar, o sync pergunta a família (`familia_minha`); se houver,
+  baixa/envia com o `user_id` do dono. Se a chamada falhar (servidor
+  antigo), cai para uso individual — nada quebra.
+- Convidado que já tinha dados neste aparelho: seed de
+  categorias/contas/regras é fundido por nome (como já era); linha
+  própria com id igual ao de uma linha da família, mas conteúdo
+  diferente, ganha id novo e sobe como linha nova — nada some em
+  silêncio. Mesmo assim, a tela recomenda entrar na família **antes**
+  de lançar.
+- Em família, linha nova nasce com id alto baseado no relógio, para
+  dois aparelhos criando ao mesmo tempo não pegarem o mesmo id.
+- `so_ver`: baixa tudo, não envia nada; a tela avisa que lançamento
+  feito naquele aparelho não vai para a família. Limite conhecido:
+  não há trava de edição nas outras telas — o lançamento fica só local
+  e é sobrescrito na próxima atualização.
+
+## Publicação e rollback
+
+- **App e banco sobem juntos:** o upsert novo usa
+  `onConflict: 'user_id,id'`; app antigo em aba aberta mostra erro de
+  sincronização até recarregar (dado local não se perde, reenvia depois).
+- Rollback do banco: caminho inverso das duas migrações, viável
+  enquanto não existirem ids repetidos entre donos diferentes. Backup
+  de antes: `backups/backup-2026-12-25-antes-145.json` (fora do repo).
+- Conflito de edição simultânea continua "último que escreve vence"
+  (sem `updated_at`), como já era entre aparelhos do mesmo usuário.

@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Card, Input, Label } from '../../components/ui'
 import { EntradaRapida } from '../../components/EntradaRapida'
+import { CardDadosVelhos } from '../../components/CardDadosVelhos'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
@@ -180,6 +181,8 @@ export default function Hoje() {
               livre. Cartão não é dinheiro grátis: a fatura já desconta daqui.
             </p>
           </Card>
+
+          <CardDadosVelhos lancamentos={lancamentos} />
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card className="animar-subir animar-subir-2">

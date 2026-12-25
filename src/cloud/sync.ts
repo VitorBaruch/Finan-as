@@ -3,6 +3,13 @@ import { db } from '../db/db'
 import { supabase } from './supabaseClient'
 import { ORDEM_TABELAS, TABELA_LOCAL, paraLocal, paraRemoto, type TabelaNuvem } from './mapping'
 import { ehErroColisao, novoIdSeguro, processarIsolado } from './remap'
+import {
+  buscarMinhaFamilia,
+  donoDosDados,
+  linhasDivergem,
+  podeEscrever,
+  type MinhaFamilia,
+} from './familia'
 
 /**
  * Sincronização Dexie <-> Supabase. Estratégia completa em docs/sincronizacao.md.
@@ -11,11 +18,15 @@ import { ehErroColisao, novoIdSeguro, processarIsolado } from './remap'
  * (nuvem vence em id igual; linhas só locais sobem). Depois disso, hooks do
  * Dexie enfileiram cada criar/editar/excluir para upsert/delete na nuvem.
  *
- * Resiliência: a PK remota é só `id` (global). Linha local cujo id já é de
- * outro usuário (seed com id baixo) faz o upsert bater no RLS. Nesse caso
- * reatribuímos um id novo alto à linha local (atualizando quem referencia),
- * e tentamos de novo. Erro de uma tabela/linha não bloqueia as demais, e o
- * status final reflete o resultado: sucesso posterior limpa o erro.
+ * Família: se o usuário faz parte de uma família, os dados baixados e
+ * enviados são os do dono da família (user_id dele), com o acesso do
+ * membro conferido pelo RLS ('so_ver' não escreve; nem tentamos enviar).
+ * Sem família, é exatamente o comportamento de sempre. A PK remota é
+ * (user_id, id) desde 25/12/2026: ids de donos diferentes coexistem.
+ * Atualização quase em tempo real: Realtime nas 8 tabelas + recarregar ao
+ * focar a aba e a cada minuto (reserva, caso o Realtime caia).
+ * Erro de uma tabela/linha não bloqueia as demais, e o status final
+ * reflete o resultado: sucesso posterior limpa o erro.
  */
 
 export type EstadoSync = 'local' | 'sincronizando' | 'sincronizado' | 'erro'
@@ -38,6 +49,40 @@ function definirEstado(novo: EstadoSync, erro: string | null = null) {
 }
 
 let usuarioAtual: string | null = null
+/** Família de quem está logado (null = uso individual, como sempre). */
+let familiaAtual: MinhaFamilia | null = null
+/** Quando os dados da nuvem foram aplicados pela última vez (indicador). */
+let ultimaAtualizacao: number | null = null
+/** Ids que já vimos na nuvem, por tabela: só esses podem sumir do aparelho
+ *  quando somem da nuvem (linha nova local ainda não enviada fica). */
+const idsConhecidos = new Map<TabelaNuvem, Set<number>>()
+let canalTempoReal: ReturnType<NonNullable<typeof supabase>['channel']> | null = null
+let atualizandoDaNuvem = false
+
+/** De quem são os dados sincronizados (dono da família ou o próprio). */
+function donoEfetivo(): string | null {
+  return usuarioAtual ? donoDosDados(usuarioAtual, familiaAtual) : null
+}
+
+export function lerFamiliaAtual(): MinhaFamilia | null {
+  return familiaAtual
+}
+
+export function lerUltimaAtualizacao(): number | null {
+  return ultimaAtualizacao
+}
+
+/** Recarrega a família do banco (ex.: dono mudou seu acesso) e avisa a tela. */
+export async function atualizarFamiliaAtual(): Promise<MinhaFamilia | null> {
+  if (!usuarioAtual) return null
+  try {
+    familiaAtual = await buscarMinhaFamilia()
+  } catch {
+    // Mantém o que já sabíamos; o próximo login tenta de novo.
+  }
+  ouvintes.forEach((fn) => fn())
+  return familiaAtual
+}
 /** Evita que o download da nuvem (escrita no Dexie) dispare upload de volta. */
 let aplicandoRemoto = false
 let hooksInstalados = false
@@ -141,7 +186,11 @@ async function atualizarReferencias(
  * dono no banco), atualiza referências e devolve o novo id. As linhas que
  * referenciavam são reenfileiradas para subir com a FK nova.
  */
-async function remapLinha(tabela: TabelaNuvem, idAntigo: number): Promise<number> {
+async function remapLinha(
+  tabela: TabelaNuvem,
+  idAntigo: number,
+  opcoes: { enfileirarAfetadas?: boolean } = {},
+): Promise<number> {
   const local = tabelaLocal(tabela)
   const linha = await local.get(idAntigo)
   if (!linha) return idAntigo
@@ -155,31 +204,46 @@ async function remapLinha(tabela: TabelaNuvem, idAntigo: number): Promise<number
     aplicandoRemoto = false
   }
   const afetadas = await atualizarReferencias(tabela, idAntigo, novo)
-  for (const afetada of afetadas) {
-    enfileirar(() => enviarLinha(afetada.tabela, afetada.id), `${afetada.tabela}:${afetada.id}`)
+  if (opcoes.enfileirarAfetadas !== false) {
+    for (const afetada of afetadas) {
+      enfileirar(() => enviarLinha(afetada.tabela, afetada.id), `${afetada.tabela}:${afetada.id}`)
+    }
   }
   return novo
 }
 
 async function enviarLinha(tabela: TabelaNuvem, id: number) {
-  if (!supabase || !usuarioAtual) return
+  const dono = donoEfetivo()
+  if (!supabase || !dono) return
+  if (!podeEscrever(familiaAtual)) return // 'só vê': o banco barraria; nem tenta
   let idAtual = id
   // Até 5 tentativas: cada colisão de id gera um remap e tenta de novo.
+  // (Com a PK (user_id, id) a colisão entre donos acabou; o remap fica
+  // como reserva para aparelhos com app antigo. Em família não remapeia:
+  // erro de permissão ali é acesso mudado, não colisão.)
   for (let tentativa = 0; tentativa < 5; tentativa++) {
     const linha = await tabelaLocal(tabela).get(idAtual)
     if (!linha) return // foi excluída antes de enviar; o delete enfileirado cuida
-    const { error } = await supabase.from(tabela).upsert(paraRemoto(tabela, linha, usuarioAtual), { onConflict: 'id' })
-    if (!error) return
-    if (!ehErroColisao(error)) throw new Error(`${tabela}: ${error.message}`)
+    const { error } = await supabase
+      .from(tabela)
+      .upsert(paraRemoto(tabela, linha, dono), { onConflict: 'user_id,id' })
+    if (!error) {
+      idsConhecidos.get(tabela)?.add(idAtual)
+      return
+    }
+    if (!ehErroColisao(error) || familiaAtual) throw new Error(`${tabela}: ${error.message}`)
     idAtual = await remapLinha(tabela, idAtual)
   }
   throw new Error(`${tabela}: id local colidiu repetidamente com linhas de outro usuário`)
 }
 
 async function excluirLinha(tabela: TabelaNuvem, id: number) {
-  if (!supabase || !usuarioAtual) return
-  const { error } = await supabase.from(tabela).delete().eq('id', id).eq('user_id', usuarioAtual)
+  const dono = donoEfetivo()
+  if (!supabase || !dono) return
+  if (!podeEscrever(familiaAtual)) return
+  const { error } = await supabase.from(tabela).delete().eq('id', id).eq('user_id', dono)
   if (error) throw new Error(`${tabela}: ${error.message}`)
+  idsConhecidos.get(tabela)?.delete(id)
 }
 
 function instalarHooks() {
@@ -189,6 +253,13 @@ function instalarHooks() {
     const local = tabelaLocal(tabela)
     local.hook('creating', function (_primKey, obj) {
       if (aplicandoRemoto || !usuarioAtual) return
+      // Em família, dois aparelhos podem criar ao mesmo tempo: id alto
+      // baseado no relógio evita os dois pegarem o mesmo próximo id e um
+      // sobrescrever o outro. Fora de família, nada muda.
+      const registro = obj as { id?: number }
+      if (familiaAtual && podeEscrever(familiaAtual) && registro.id == null) {
+        registro.id = Date.now() * 1000 + Math.floor(Math.random() * 1000)
+      }
       this.onsuccess = (id) => {
         const idNum = typeof id === 'number' ? id : (obj as { id?: number }).id
         if (idNum != null) enfileirar(() => enviarLinha(tabela, idNum), `${tabela}:${idNum}`)
@@ -250,14 +321,16 @@ async function fundirSeed(
 }
 
 /**
- * Baixa os dados do usuário e mescla com o local:
+ * Baixa os dados (seus ou da família) e mescla com o local:
  * - linha que existe nos dois (mesmo id): a da nuvem vence;
  * - linha só na nuvem: entra no Dexie;
  * - linha só local: sobe para a nuvem (seed de categorias/contas/regras
- *   que já existe na nuvem é fundido, não duplicado; colisão de id com
- *   outro dono gera remap automático no envio).
- * Erro numa tabela não bloqueia as demais. Retorna quantas linhas vieram
- * da nuvem; o estado final reflete falhas restantes, se houver.
+ *   que já existe na nuvem é fundido, não duplicado).
+ * Convidado que já tinha dados próprios neste aparelho: linha local com
+ * id igual ao de uma linha da família, mas conteúdo diferente, ganha id
+ * novo e sobe como linha nova — nada é apagado em silêncio.
+ * Quem é 'só vê' só baixa. Erro numa tabela não bloqueia as demais.
+ * Retorna quantas linhas vieram da nuvem.
  */
 export async function sincronizarInicial(userId: string): Promise<number> {
   if (!supabase) return 0
@@ -265,14 +338,33 @@ export async function sincronizarInicial(userId: string): Promise<number> {
   usuarioAtual = userId
   falhas.clear()
   definirEstado('sincronizando')
+  try {
+    familiaAtual = await buscarMinhaFamilia()
+  } catch {
+    familiaAtual = null // servidor sem a família ainda: uso individual
+  }
+  const dono = donoDosDados(userId, familiaAtual)
+  const souConvidado = dono !== userId
   let baixadas = 0
 
   const { falhas: falhasTabelas } = await processarIsolado(ORDEM_TABELAS, async (tabela) => {
-    const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', userId)
+    const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
     if (error) throw new Error(`${tabela}: ${error.message}`)
     const remotas = (data ?? []) as Record<string, unknown>[]
     baixadas += remotas.length
     const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
+    idsConhecidos.set(tabela, new Set(idsRemotos))
+
+    if (souConvidado && tabela !== 'categorias' && tabela !== 'contas') {
+      const remotaPorId = new Map(remotas.map((r) => [Number(r.id), r]))
+      for (const local of await tabelaLocal(tabela).toArray()) {
+        const remota = remotaPorId.get(Number(local.id))
+        if (remota && linhasDivergem(paraRemoto(tabela, local, dono), remota)) {
+          await remapLinha(tabela, Number(local.id), { enfileirarAfetadas: false })
+        }
+      }
+    }
+
     const locais = await tabelaLocal(tabela).toArray()
     let soLocais = locais.filter((l) => !idsRemotos.has(Number(l.id)))
 
@@ -288,22 +380,125 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     if (tabela === 'categorias' || tabela === 'contas' || tabela === 'regras_categorizacao') {
       soLocais = await fundirSeed(tabela, soLocais, remotas)
     }
-    for (const linha of soLocais) {
-      const id = Number(linha.id)
-      enfileirar(() => enviarLinha(tabela, id), `${tabela}:${id}`)
+    if (podeEscrever(familiaAtual)) {
+      for (const linha of soLocais) {
+        const id = Number(linha.id)
+        enfileirar(() => enviarLinha(tabela, id), `${tabela}:${id}`)
+      }
     }
   })
   for (const falha of falhasTabelas) falhas.set(`tabela:${falha.item}`, falha.erro)
 
   // Espera a fila drenar, incluindo reenvios enfileirados por remaps.
   while (pendentes > 0) await fila
+  ultimaAtualizacao = Date.now()
   atualizarEstado()
+  assinarTempoReal(dono)
+  instalarAtualizacaoAutomatica()
   return baixadas
+}
+
+/**
+ * Recarrega da nuvem sem subir nada (reserva do tempo real: ao focar a
+ * aba e a cada minuto). Linha que sumiu da nuvem some do aparelho só se
+ * já era conhecida da nuvem; linha nova local ainda não enviada fica.
+ */
+export async function atualizarDaNuvem(): Promise<void> {
+  const dono = donoEfetivo()
+  if (!supabase || !dono || atualizandoDaNuvem || pendentes > 0) return
+  atualizandoDaNuvem = true
+  try {
+    await processarIsolado(ORDEM_TABELAS, async (tabela) => {
+      const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
+      if (error) throw new Error(`${tabela}: ${error.message}`)
+      const remotas = (data ?? []) as Record<string, unknown>[]
+      const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
+      const conhecidos = idsConhecidos.get(tabela) ?? new Set<number>()
+      const sumiram = [...conhecidos].filter((id) => !idsRemotos.has(id))
+      aplicandoRemoto = true
+      try {
+        if (remotas.length > 0) {
+          await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocal(tabela, r)))
+        }
+        if (sumiram.length > 0) await tabelaLocal(tabela).bulkDelete(sumiram)
+      } finally {
+        aplicandoRemoto = false
+      }
+      idsConhecidos.set(tabela, idsRemotos)
+    })
+    ultimaAtualizacao = Date.now()
+    ouvintes.forEach((fn) => fn())
+  } finally {
+    atualizandoDaNuvem = false
+  }
+}
+
+/** Tempo real: outra pessoa lançou, aparece aqui em segundos. */
+function assinarTempoReal(dono: string) {
+  if (!supabase) return
+  if (canalTempoReal) void supabase.removeChannel(canalTempoReal)
+  let canal = supabase.channel(`dados-${dono}`)
+  for (const tabela of ORDEM_TABELAS) {
+    canal = canal.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: tabela, filter: `user_id=eq.${dono}` },
+      (evento) => {
+        void aplicarEventoTempoReal(tabela, evento)
+      },
+    )
+  }
+  canalTempoReal = canal.subscribe()
+}
+
+async function aplicarEventoTempoReal(
+  tabela: TabelaNuvem,
+  evento: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> },
+) {
+  aplicandoRemoto = true
+  try {
+    if (evento.eventType === 'DELETE') {
+      const id = Number(evento.old?.id)
+      if (Number.isFinite(id)) {
+        await tabelaLocal(tabela).delete(id)
+        idsConhecidos.get(tabela)?.delete(id)
+      }
+    } else if (evento.new && evento.new.id != null) {
+      await tabelaLocal(tabela).put(paraLocal(tabela, evento.new))
+      idsConhecidos.get(tabela)?.add(Number(evento.new.id))
+    }
+  } finally {
+    aplicandoRemoto = false
+  }
+  ultimaAtualizacao = Date.now()
+  ouvintes.forEach((fn) => fn())
+}
+
+let atualizacaoAutomaticaInstalada = false
+function instalarAtualizacaoAutomatica() {
+  if (atualizacaoAutomaticaInstalada || typeof window === 'undefined') return
+  atualizacaoAutomaticaInstalada = true
+  const aoFocar = () => {
+    if (document.visibilityState === 'visible') void atualizarDaNuvem()
+  }
+  window.addEventListener('focus', aoFocar)
+  document.addEventListener('visibilitychange', aoFocar)
+  window.setInterval(aoFocar, 60_000)
+}
+
+/** Recomeça a sincronização (entrou/saiu da família, acesso mudou). */
+export async function reiniciarSync(userId: string): Promise<number> {
+  pararSync()
+  return sincronizarInicial(userId)
 }
 
 /** Para de sincronizar (logout). Os dados locais permanecem no aparelho. */
 export function pararSync() {
   usuarioAtual = null
+  familiaAtual = null
+  ultimaAtualizacao = null
+  idsConhecidos.clear()
+  if (supabase && canalTempoReal) void supabase.removeChannel(canalTempoReal)
+  canalTempoReal = null
   falhas.clear()
   definirEstado('local')
 }

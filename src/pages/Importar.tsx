@@ -1,25 +1,54 @@
 import { useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
+import clsx from 'clsx'
 import { db } from '../db/db'
-import { linhasParaTransacoes, parseCSVLinhas, parseOFX, type TransacaoImportada } from '../domain/importacao'
-import { categorizarPorRegra, sugerirCategoriaPorHistorico } from '../domain/categorizacao'
-import { encontrarLancamentoPrevisto } from '../domain/conciliacao'
+import {
+  analisarArquivoImportacao,
+  decodificarArquivoImportacao,
+  detectarContaDoArquivo,
+  linhasParaTransacoes,
+  textoResumoImportacao,
+  type MapeamentoCSV,
+  type TransacaoImportada,
+} from '../domain/importacao'
+import { sugerirCategoriaComConfianca, type SugestaoCategoria } from '../domain/categorizacao'
+import { encontrarDuplicata, encontrarLancamentoPrevisto } from '../domain/conciliacao'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
+import { formatDataCurta } from '../domain/format'
 import type { Lancamento } from '../domain/types'
 import { Button, Card, FormError, Label, PageHeader, Select } from '../components/ui'
-import clsx from 'clsx'
 
 interface LinhaPreview extends TransacaoImportada {
+  chave: number
   incluir: boolean
-  possivelDuplicata: boolean
   categoriaId: number | null
-  /** De onde veio a categoria: regra explícita do usuário, ou sugestão por semelhança com lançamentos passados. */
-  origemCategoria: 'regra' | 'historico' | null
-  /** Quando definido, esta linha não vira um lançamento novo — ela confirma o pagamento deste lançamento previsto. */
+  sugestao: SugestaoCategoria
+  /** A pessoa escolheu/aceitou a categoria na mão: sai do grupo "precisam de você". */
+  categoriaManual: boolean
+  /** A pessoa já decidiu sobre esta linha (importar ou pular). */
+  revisada: boolean
+  duplicata?: { certeza: 'certa' | 'provavel'; motivo: string }
+  /** Quando definido, a linha confirma o pagamento deste lançamento previsto em vez de criar um novo. */
   lancamentoConciliado?: Lancamento
-  /** Lançamento já existente que fez a linha ser marcada como possível duplicata. */
-  duplicataDe?: Lancamento
+  regraSalva?: boolean
+  repetidaNoArquivo?: boolean
+}
+
+function precisaDeVoce(linha: LinhaPreview): boolean {
+  const duvidaDuplicata = linha.duplicata?.certeza === 'provavel' && !linha.revisada
+  const duvidaCategoria =
+    !linha.lancamentoConciliado && !linha.categoriaManual && linha.sugestao.nivel !== 'certa'
+  return duvidaDuplicata || duvidaCategoria
+}
+
+function ehCerta(linha: LinhaPreview): boolean {
+  return (
+    linha.incluir &&
+    !precisaDeVoce(linha) &&
+    linha.duplicata?.certeza !== 'certa' &&
+    (linha.categoriaId != null || linha.lancamentoConciliado != null)
+  )
 }
 
 export default function Importar() {
@@ -30,95 +59,148 @@ export default function Importar() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [nomeArquivo, setNomeArquivo] = useState<string | null>(null)
+  const [formatoDetectado, setFormatoDetectado] = useState<string | null>(null)
+  const [arrastando, setArrastando] = useState(false)
   const [linhasCSV, setLinhasCSV] = useState<string[][] | null>(null)
-  const [mapeamento, setMapeamento] = useState({ colData: 0, colDescricao: 1, colValor: 2, temCabecalho: true })
+  const [mapeamento, setMapeamento] = useState<MapeamentoCSV>({ colData: 0, colDescricao: 1, colValor: 2, temCabecalho: true })
+  const [mostrarMapeamento, setMostrarMapeamento] = useState(false)
   const [linhas, setLinhas] = useState<LinhaPreview[]>([])
   const [contaId, setContaId] = useState(0)
-  const contaDestino = (contas ?? []).find((c) => c.id === contaId)
-  const moedaDestino = moedaDaConta(contaDestino)
+  const [avisoConta, setAvisoConta] = useState<string | null>(null)
   const [categoriaDespesaId, setCategoriaDespesaId] = useState(0)
   const [categoriaReceitaId, setCategoriaReceitaId] = useState(0)
   const [erro, setErro] = useState<string | null>(null)
   const [resultado, setResultado] = useState<string | null>(null)
+  const [importando, setImportando] = useState(false)
 
+  const contasAtivas = (contas ?? []).filter((c) => !c.arquivada)
+  const contaDestino = contasAtivas.find((c) => c.id === contaId)
+  const moedaDestino = moedaDaConta(contaDestino)
   const categoriasDespesa = (categorias ?? []).filter((c) => c.tipo === 'despesa')
   const categoriasReceita = (categorias ?? []).filter((c) => c.tipo === 'receita')
 
-  function previewInicial(transacoes: TransacaoImportada[]): LinhaPreview[] {
-    return transacoes.map((t) => {
-      const porRegra = categorizarPorRegra(t.descricao, regras ?? [])
-      if (porRegra) return { ...t, incluir: true, possivelDuplicata: false, categoriaId: porRegra, origemCategoria: 'regra' as const }
+  // Categoria de reserva pré-escolhida ("Outras Despesas/Receitas") para não travar a importação;
+  // ela só é usada no botão "importar marcadas", nunca nas "certas".
+  const categoriaDespesaEfetiva =
+    categoriaDespesaId ||
+    (categorias ?? []).find((c) => c.tipo === 'despesa' && /outra/.test(c.nome.toLowerCase()))?.id ||
+    0
+  const categoriaReceitaEfetiva =
+    categoriaReceitaId ||
+    (categorias ?? []).find((c) => c.tipo === 'receita' && /outra/.test(c.nome.toLowerCase()))?.id ||
+    0
 
-      const porHistorico = sugerirCategoriaPorHistorico(t.descricao, historicoLancamentos ?? [])
+  function previewInicial(transacoes: TransacaoImportada[]): LinhaPreview[] {
+    const codigosVistos = new Set<string>()
+    return transacoes.map((t, i) => {
+      const sugestao = sugerirCategoriaComConfianca({
+        descricao: t.descricao,
+        valor: t.valor,
+        categoriaNome: t.categoriaNome,
+        regras: regras ?? [],
+        historico: historicoLancamentos ?? [],
+        categorias: categorias ?? [],
+      })
+      const repetidaNoArquivo =
+        t.identificadorExterno != null && codigosVistos.has(t.identificadorExterno)
+      if (t.identificadorExterno) codigosVistos.add(t.identificadorExterno)
       return {
         ...t,
-        incluir: true,
-        possivelDuplicata: false,
-        categoriaId: porHistorico,
-        origemCategoria: porHistorico ? ('historico' as const) : null,
+        chave: i,
+        incluir: !repetidaNoArquivo,
+        categoriaId: sugestao.categoriaId,
+        sugestao,
+        categoriaManual: false,
+        revisada: false,
+        repetidaNoArquivo,
+        duplicata: repetidaNoArquivo
+          ? { certeza: 'certa' as const, motivo: 'esta linha se repete dentro do próprio arquivo' }
+          : undefined,
       }
     })
   }
 
   /**
-   * Cruza as transações importadas com o que já existe naquela conta: se já foi lançada como "realizado"
-   * (mesma data/valor), marca como possível duplicata; senão, tenta casar com um lançamento "previsto"
-   * (parcelamento, assinatura, conta fixa já cadastrada) para confirmar o pagamento em vez de duplicar.
+   * Cruza o arquivo com o que já existe na conta: duplicata explicada (qual lançamento já existe)
+   * sai da seleção; lançamento previsto de mesmo valor confirma o pagamento em vez de duplicar.
    */
-  async function recalcularConciliacao(transacoes: LinhaPreview[], conta: number) {
-    if (!conta) return transacoes
+  async function recalcularConciliacao(preview: LinhaPreview[], conta: number): Promise<LinhaPreview[]> {
+    if (!conta) return preview
     const existentes = await db.lancamentos.where('contaId').equals(conta).toArray()
     const realizados = existentes.filter((l) => l.status === 'realizado')
     const previstos = existentes.filter((l) => l.status === 'previsto')
     const previstosUsados = new Set<number>()
+    const duplicatasUsadas = new Set<number>()
 
-    return transacoes.map((t) => {
-      const duplicataDe = realizados.find((l) => l.data === t.data && Math.abs(l.valor - Math.abs(t.valor)) < 0.005)
-      if (duplicataDe) {
-        return { ...t, possivelDuplicata: true, incluir: false, lancamentoConciliado: undefined, duplicataDe }
+    return preview.map((linha) => {
+      if (linha.repetidaNoArquivo) return linha
+      const duplicata = encontrarDuplicata(linha, realizados, duplicatasUsadas)
+      if (duplicata) {
+        duplicatasUsadas.add(duplicata.lancamento.id!)
+        return {
+          ...linha,
+          duplicata: { certeza: duplicata.certeza, motivo: duplicata.motivo },
+          incluir: duplicata.certeza === 'provavel' ? linha.incluir : false,
+          lancamentoConciliado: undefined,
+        }
       }
-
-      const match = encontrarLancamentoPrevisto(t, previstos, previstosUsados)
+      const match = encontrarLancamentoPrevisto(linha, previstos, previstosUsados)
       if (match) {
         previstosUsados.add(match.id!)
         return {
-          ...t,
-          possivelDuplicata: false,
+          ...linha,
+          duplicata: undefined,
           incluir: true,
-          categoriaId: match.categoriaId ?? t.categoriaId,
-          origemCategoria: null,
+          categoriaId: match.categoriaId ?? linha.categoriaId,
           lancamentoConciliado: match,
         }
       }
-
-      return { ...t, possivelDuplicata: false, incluir: true, lancamentoConciliado: undefined, duplicataDe: undefined }
+      return { ...linha, duplicata: undefined, lancamentoConciliado: undefined }
     })
+  }
+
+  async function montarPreview(transacoes: TransacaoImportada[], conta: number) {
+    const preview = previewInicial(transacoes)
+    setLinhas(conta ? await recalcularConciliacao(preview, conta) : preview)
   }
 
   async function processarArquivo(file: File) {
     setErro(null)
     setResultado(null)
     setNomeArquivo(file.name)
-    const texto = await file.text()
-    const ext = file.name.split('.').pop()?.toLowerCase()
+    setLinhas([])
+    setMostrarMapeamento(false)
+    try {
+      const texto = decodificarArquivoImportacao(await file.arrayBuffer())
+      const analise = analisarArquivoImportacao(file.name, texto)
+      setFormatoDetectado(analise.formatoDetectado ?? null)
+      setLinhasCSV(analise.linhasCSV ?? null)
+      if (analise.mapeamento) setMapeamento(analise.mapeamento)
 
-    if (ext === 'ofx' || ext === 'qfx') {
-      const transacoes = parseOFX(texto)
-      if (transacoes.length === 0) {
-        setErro('Não encontrei transações nesse arquivo OFX. Confira se é o arquivo certo.')
+      const sugerida = detectarContaDoArquivo(
+        { nomeArquivo: file.name, metadados: analise.metadados },
+        contas ?? [],
+      )
+      const contaEscolhida = sugerida?.contaId ?? contaId
+      if (sugerida) {
+        setContaId(sugerida.contaId)
+        const nomeConta = (contas ?? []).find((c) => c.id === sugerida.contaId)?.nome
+        setAvisoConta(`Parece ser da conta "${nomeConta}" (${sugerida.motivo}). Se não for, troque ao lado.`)
+      } else {
+        setAvisoConta(null)
+      }
+
+      if (analise.transacoes.length === 0) {
+        if (analise.formato === 'csv' && analise.mapeamentoConfianca === 'baixa') {
+          setMostrarMapeamento(true)
+          return
+        }
+        setErro('Não encontrei nenhum lançamento nesse arquivo. Confira se é o extrato ou a fatura certa.')
         return
       }
-      setLinhasCSV(null)
-      const preview = previewInicial(transacoes)
-      setLinhas(contaId ? await recalcularConciliacao(preview, contaId) : preview)
-    } else {
-      const linhasBrutas = parseCSVLinhas(texto)
-      if (linhasBrutas.length === 0) {
-        setErro('Não consegui ler esse CSV.')
-        return
-      }
-      setLinhasCSV(linhasBrutas)
-      setLinhas([])
+      await montarPreview(analise.transacoes, contaEscolhida)
+    } catch {
+      setErro('Não consegui ler esse arquivo. Tente baixar de novo no app do banco, em OFX ou CSV.')
     }
   }
 
@@ -127,156 +209,366 @@ export default function Importar() {
     setErro(null)
     const transacoes = linhasParaTransacoes(linhasCSV, mapeamento)
     if (transacoes.length === 0) {
-      setErro('Nenhuma linha válida com esse mapeamento de colunas. Confira as colunas escolhidas.')
+      setErro('Nenhuma linha válida com essas colunas. Confira qual coluna é data, descrição e valor.')
       return
     }
-    const preview = previewInicial(transacoes)
-    setLinhas(contaId ? await recalcularConciliacao(preview, contaId) : preview)
+    setMostrarMapeamento(false)
+    await montarPreview(transacoes, contaId)
   }
 
   async function mudarConta(novaContaId: number) {
     setContaId(novaContaId)
-    if (linhas.length > 0) {
-      setLinhas(await recalcularConciliacao(linhas, novaContaId))
-    }
+    setAvisoConta(null)
+    if (linhas.length > 0) setLinhas(await recalcularConciliacao(linhas, novaContaId))
   }
 
-  function alternarLinha(i: number) {
-    setLinhas(linhas.map((l, idx) => (idx === i ? { ...l, incluir: !l.incluir } : l)))
+  function atualizarLinha(chave: number, mudanca: Partial<LinhaPreview>) {
+    setLinhas((atuais) => atuais.map((l) => (l.chave === chave ? { ...l, ...mudanca } : l)))
   }
 
-  function definirCategoriaLinha(i: number, categoriaId: number) {
-    setLinhas(linhas.map((l, idx) => (idx === i ? { ...l, categoriaId: categoriaId || null, origemCategoria: null } : l)))
+  async function lembrarDescricao(linha: LinhaPreview) {
+    if (!linha.categoriaId) return
+    const palavraChave = linha.descricao.replace(/\d+/g, '').replace(/\s+/g, ' ').trim()
+    if (palavraChave.length < 3) return
+    await db.regrasCategorizacao.add({ palavraChave, categoriaId: linha.categoriaId, ativa: true })
+    atualizarLinha(linha.chave, { regraSalva: true })
   }
 
-  const resumoPreview = {
-    novas: linhas.filter((l) => !l.possivelDuplicata && !l.lancamentoConciliado).length,
-    duplicatas: linhas.filter((l) => l.possivelDuplicata).length,
-    conciliadas: linhas.filter((l) => l.lancamentoConciliado).length,
-    semCategoria: linhas.filter((l) => l.incluir && !l.categoriaId && !l.lancamentoConciliado).length,
-  }
+  const certas = linhas.filter(ehCerta)
+  const duvidosas = linhas.filter(precisaDeVoce)
+  const jaExistiam = linhas.filter((l) => l.duplicata?.certeza === 'certa')
+  const marcadas = linhas.filter((l) => l.incluir && (l.duplicata?.certeza !== 'certa' || l.revisada))
+  const totalDespesas = marcadas.filter((l) => l.valor < 0).reduce((a, l) => a + Math.abs(l.valor), 0)
+  const totalReceitas = marcadas.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0)
 
-  const selecionadas = linhas.filter((l) => l.incluir)
-  const totalDespesas = selecionadas.filter((l) => l.valor < 0).reduce((a, l) => a + Math.abs(l.valor), 0)
-  const totalReceitas = selecionadas.filter((l) => l.valor > 0).reduce((a, l) => a + l.valor, 0)
-
-  async function importar() {
+  async function importarLinhas(alvo: LinhaPreview[]) {
     setErro(null)
-    if (!contaId) return setErro('Selecione a conta de destino.')
-    const novas = selecionadas.filter((l) => !l.lancamentoConciliado)
-    const conciliadas = selecionadas.filter((l) => l.lancamentoConciliado)
-    if (novas.some((l) => l.valor < 0) && !categoriaDespesaId) return setErro('Selecione a categoria padrão para despesas.')
-    if (novas.some((l) => l.valor > 0) && !categoriaReceitaId) return setErro('Selecione a categoria padrão para receitas.')
-    if (selecionadas.length === 0) return setErro('Nenhuma linha selecionada para importar.')
+    if (!contaId) return setErro('Escolha de qual conta é esse arquivo, no cartão "Destino".')
+    if (alvo.length === 0) return setErro('Nada para importar ainda.')
+    const novas = alvo.filter((l) => !l.lancamentoConciliado)
+    const conciliadas = alvo.filter((l) => l.lancamentoConciliado)
+    if (novas.some((l) => l.valor < 0 && !l.categoriaId) && !categoriaDespesaEfetiva) {
+      return setErro('Escolha a categoria de reserva para despesas, ou categorize as linhas que faltam.')
+    }
+    if (novas.some((l) => l.valor > 0 && !l.categoriaId) && !categoriaReceitaEfetiva) {
+      return setErro('Escolha a categoria de reserva para receitas, ou categorize as linhas que faltam.')
+    }
 
-    await db.transaction('rw', [db.lancamentos, db.auditoria], async () => {
-      await Promise.all([
-        novas.length > 0
-          ? db.lancamentos.bulkAdd(
-              novas.map((l) => ({
-                data: l.data,
-                descricao: l.descricao,
-                valor: Math.abs(l.valor),
-                tipo: l.valor < 0 ? ('despesa' as const) : ('receita' as const),
-                categoriaId: l.categoriaId ?? (l.valor < 0 ? categoriaDespesaId : categoriaReceitaId),
-                contaId,
-                status: 'realizado' as const,
-              })),
-            )
-          : Promise.resolve(),
-        ...conciliadas.map((l) =>
-          db.lancamentos.update(l.lancamentoConciliado!.id!, {
+    setImportando(true)
+    try {
+      await db.transaction('rw', [db.lancamentos, db.auditoria], async () => {
+        if (novas.length > 0) {
+          await db.lancamentos.bulkAdd(
+            novas.map((l) => ({
+              data: l.data,
+              descricao: l.descricao,
+              valor: Math.abs(l.valor),
+              tipo: l.valor < 0 ? ('despesa' as const) : ('receita' as const),
+              categoriaId: l.categoriaId ?? (l.valor < 0 ? categoriaDespesaEfetiva : categoriaReceitaEfetiva),
+              contaId,
+              status: 'realizado' as const,
+              ...(l.identificadorExterno
+                ? { observacao: `Importado do extrato · código ${l.identificadorExterno}` }
+                : {}),
+            })),
+          )
+        }
+        for (const l of conciliadas) {
+          await db.lancamentos.update(l.lancamentoConciliado!.id!, {
             status: 'realizado' as const,
             data: l.data,
             valor: Math.abs(l.valor),
-          }),
-        ),
-      ])
-    })
+            ...(l.identificadorExterno && !l.lancamentoConciliado!.observacao
+              ? { observacao: `Importado do extrato · código ${l.identificadorExterno}` }
+              : {}),
+          })
+        }
+      })
+    } finally {
+      setImportando(false)
+    }
 
+    const chavesImportadas = new Set(alvo.map((l) => l.chave))
+    const restantes = linhas.filter((l) => !chavesImportadas.has(l.chave))
     setResultado(
-      conciliadas.length > 0
-        ? `${novas.length} lançamento(s) importado(s) e ${conciliadas.length} conciliado(s) com contas que já estavam previstas.`
-        : `${novas.length} lançamento(s) importado(s) com sucesso.`,
+      textoResumoImportacao({
+        entraram: novas.length,
+        conciliados: conciliadas.length,
+        jaExistiam: restantes.filter((l) => l.duplicata?.certeza === 'certa').length,
+        precisamVoce: restantes.filter(precisaDeVoce).length,
+      }),
     )
-    setLinhas([])
-    setLinhasCSV(null)
-    setNomeArquivo(null)
+    if (restantes.every((l) => l.duplicata?.certeza === 'certa')) {
+      setLinhas([])
+      setLinhasCSV(null)
+      setNomeArquivo(null)
+      setFormatoDetectado(null)
+    } else {
+      setLinhas(restantes)
+    }
   }
 
-  const cabecalho = useMemo(() => linhasCSV?.[0] ?? [], [linhasCSV])
+  const cabecalho = useMemo(
+    () => linhasCSV?.[mapeamento.linhaInicial != null ? mapeamento.linhaInicial - 1 : 0] ?? [],
+    [linhasCSV, mapeamento.linhaInicial],
+  )
+  const nomeCategoria = (id: number | null) => (categorias ?? []).find((c) => c.id === id)?.nome
+
+  function seloConfianca(linha: LinhaPreview) {
+    if (linha.lancamentoConciliado) {
+      return (
+        <span className="rounded-full bg-[var(--c-accent-soft)] px-2 py-0.5 text-xs font-medium text-accent">
+          confirma a conta prevista "{linha.lancamentoConciliado.descricao}"
+        </span>
+      )
+    }
+    if (linha.categoriaManual) {
+      return <span className="rounded-full bg-[var(--c-good-soft)] px-2 py-0.5 text-xs font-medium text-[var(--c-good)]">você escolheu</span>
+    }
+    if (linha.sugestao.nivel === 'certa') {
+      return (
+        <span className="rounded-full bg-[var(--c-good-soft)] px-2 py-0.5 text-xs font-medium text-[var(--c-good)]">
+          certeza · {linha.sugestao.motivo}
+        </span>
+      )
+    }
+    if (linha.sugestao.nivel === 'provavel') {
+      return (
+        <span className="rounded-full bg-[var(--c-warn-soft)] px-2 py-0.5 text-xs font-medium text-[var(--c-warn)]">
+          acho que é {nomeCategoria(linha.categoriaId) ?? '…'} · {linha.sugestao.motivo}
+        </span>
+      )
+    }
+    return (
+      <span className="rounded-full bg-[var(--c-warn-soft)] px-2 py-0.5 text-xs font-medium text-[var(--c-warn)]">
+        sem palpite · {linha.sugestao.motivo}
+      </span>
+    )
+  }
+
+  function renderLinha(linha: LinhaPreview, comAcoes: boolean) {
+    return (
+      <li key={linha.chave} className={clsx('px-4 py-3', !linha.incluir && 'opacity-50')}>
+        <div className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            checked={linha.incluir}
+            onChange={() => atualizarLinha(linha.chave, { incluir: !linha.incluir, revisada: true })}
+            className="mt-1 h-5 w-5 shrink-0"
+            aria-label={`Importar ${linha.descricao}`}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-ink">{linha.descricao}</p>
+            <p className="text-xs text-ink-secondary">
+              {formatDataCurta(linha.data)}
+              {linha.categoriaId && !linha.lancamentoConciliado && <> · {nomeCategoria(linha.categoriaId)}</>}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {linha.duplicata && (
+                <span className="rounded-full bg-[var(--c-warn-soft)] px-2 py-0.5 text-xs font-medium text-[var(--c-warn)]">
+                  {linha.duplicata.certeza === 'certa' ? 'já existia: ' : 'pode já existir: '}
+                  {linha.duplicata.motivo}
+                </span>
+              )}
+              {!linha.duplicata && seloConfianca(linha)}
+            </div>
+
+            {comAcoes && !linha.lancamentoConciliado && (
+              <div className="mt-2 space-y-2">
+                <Select
+                  value={linha.categoriaId ?? ''}
+                  onChange={(e) =>
+                    atualizarLinha(linha.chave, {
+                      categoriaId: Number(e.target.value) || null,
+                      categoriaManual: true,
+                      revisada: true,
+                      incluir: true,
+                    })
+                  }
+                  className="w-full max-w-xs py-2 text-sm"
+                  aria-label={`Categoria de ${linha.descricao}`}
+                >
+                  <option value="">Escolher categoria…</option>
+                  {(linha.valor < 0 ? categoriasDespesa : categoriasReceita).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.grupo} · {c.nome}
+                    </option>
+                  ))}
+                </Select>
+                <div className="flex flex-wrap gap-2">
+                  {linha.sugestao.categoriaId && !linha.categoriaManual && (
+                    <button
+                      type="button"
+                      className="rounded-full bg-[var(--c-good-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--c-good)]"
+                      onClick={() =>
+                        atualizarLinha(linha.chave, { categoriaManual: true, revisada: true, incluir: true })
+                      }
+                    >
+                      É {nomeCategoria(linha.sugestao.categoriaId)} mesmo
+                    </button>
+                  )}
+                  {linha.duplicata?.certeza === 'provavel' && (
+                    <>
+                      <button
+                        type="button"
+                        className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink"
+                        onClick={() => atualizarLinha(linha.chave, { incluir: true, revisada: true, duplicata: undefined })}
+                      >
+                        É lançamento novo
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink"
+                        onClick={() => atualizarLinha(linha.chave, { incluir: false, revisada: true })}
+                      >
+                        Já existe, pular
+                      </button>
+                    </>
+                  )}
+                  {linha.categoriaManual && linha.categoriaId && !linha.regraSalva && (
+                    <button
+                      type="button"
+                      className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink"
+                      onClick={() => lembrarDescricao(linha)}
+                    >
+                      Lembrar desta descrição
+                    </button>
+                  )}
+                  {linha.regraSalva && <span className="text-xs font-medium text-[var(--c-good)]">Anotado para a próxima vez.</span>}
+                </div>
+              </div>
+            )}
+          </div>
+          <span
+            className={clsx(
+              'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums',
+              linha.valor < 0 ? 'text-[var(--c-bad)]' : 'text-[var(--c-good)]',
+            )}
+          >
+            {formatMoeda(linha.valor, moedaDestino)}
+          </span>
+        </div>
+      </li>
+    )
+  }
 
   return (
-    <div>
+    <div className="pb-40 lg:pb-0">
       <PageHeader
-        title="Importar Extrato"
-        subtitle="Traga um arquivo .OFX do banco ou .CSV (extrato ou fatura de cartão) para lançar tudo de uma vez."
+        title="Importar extrato"
+        subtitle="Baixe o arquivo no app do banco (OFX ou CSV, extrato ou fatura) e solte aqui. Eu reconheço a conta, categorizo o que já conheço e só te pergunto o que for dúvida."
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
-            <h3 className="mb-3 text-sm font-semibold text-ink">1. Escolha o arquivo</h3>
+            <h3 className="mb-3 text-sm font-semibold text-ink">1. Solte o arquivo do banco</h3>
             <input
               ref={inputRef}
               type="file"
               accept=".ofx,.qfx,.csv,.txt"
               className="hidden"
-              onChange={(e) => e.target.files?.[0] && processarArquivo(e.target.files[0])}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) processarArquivo(file)
+              }}
             />
-            <Button variant="secondary" onClick={() => inputRef.current?.click()}>
-              Escolher arquivo .ofx ou .csv
-            </Button>
-            {nomeArquivo && <p className="mt-2 text-xs text-ink-secondary">Arquivo: {nomeArquivo}</p>}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="Escolher arquivo de extrato ou fatura"
+              onClick={() => inputRef.current?.click()}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setArrastando(true)
+              }}
+              onDragLeave={() => setArrastando(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setArrastando(false)
+                const file = e.dataTransfer.files?.[0]
+                if (file) processarArquivo(file)
+              }}
+              className={clsx(
+                'cursor-pointer rounded-2xl border-2 border-dashed px-4 py-8 text-center transition',
+                arrastando ? 'border-accent bg-[var(--c-accent-soft)]' : 'border-hairline-strong bg-surface-2/50',
+              )}
+            >
+              <p className="text-base font-semibold text-ink">Toque para escolher o arquivo</p>
+              <p className="mt-1 text-sm text-ink-secondary">ou arraste e solte aqui · OFX ou CSV do banco</p>
+            </div>
+            {nomeArquivo && (
+              <p className="mt-2 text-xs text-ink-secondary">
+                Arquivo: {nomeArquivo}
+                {formatoDetectado && <> · reconheci como {formatoDetectado}</>}
+              </p>
+            )}
+            {linhasCSV && linhas.length > 0 && (
+              <button
+                type="button"
+                className="mt-2 text-xs font-medium text-accent hover:underline"
+                onClick={() => setMostrarMapeamento(!mostrarMapeamento)}
+              >
+                {mostrarMapeamento ? 'Esconder ajuste de colunas' : 'As colunas vieram trocadas? Ajustar'}
+              </button>
+            )}
           </Card>
 
-          {linhasCSV && (
+          {mostrarMapeamento && linhasCSV && (
             <Card>
-              <h3 className="mb-3 text-sm font-semibold text-ink">2. Diga qual coluna é qual</h3>
+              <h3 className="mb-3 text-sm font-semibold text-ink">Qual coluna é qual?</h3>
               <div className="mb-3 grid grid-cols-3 gap-3">
-                <div>
-                  <Label>Coluna da data</Label>
-                  <Select value={mapeamento.colData} onChange={(e) => setMapeamento({ ...mapeamento, colData: Number(e.target.value) })}>
-                    {cabecalho.map((_, i) => (
-                      <option key={i} value={i}>
-                        Coluna {i + 1}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Coluna da descrição</Label>
-                  <Select
-                    value={mapeamento.colDescricao}
-                    onChange={(e) => setMapeamento({ ...mapeamento, colDescricao: Number(e.target.value) })}
-                  >
-                    {cabecalho.map((_, i) => (
-                      <option key={i} value={i}>
-                        Coluna {i + 1}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Coluna do valor</Label>
-                  <Select value={mapeamento.colValor} onChange={(e) => setMapeamento({ ...mapeamento, colValor: Number(e.target.value) })}>
-                    {cabecalho.map((_, i) => (
-                      <option key={i} value={i}>
-                        Coluna {i + 1}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                {(
+                  [
+                    ['Coluna da data', 'colData'],
+                    ['Coluna da descrição', 'colDescricao'],
+                    ['Coluna do valor', 'colValor'],
+                  ] as const
+                ).map(([rotulo, campo]) => (
+                  <div key={campo}>
+                    <Label>{rotulo}</Label>
+                    <Select
+                      value={mapeamento[campo]}
+                      onChange={(e) =>
+                        setMapeamento({
+                          ...mapeamento,
+                          [campo]: Number(e.target.value),
+                          linhaInicial: undefined,
+                          colDebito: undefined,
+                          colCredito: undefined,
+                          colCategoria: undefined,
+                          colIdentificador: undefined,
+                        })
+                      }
+                    >
+                      {cabecalho.map((nome, i) => (
+                        <option key={i} value={i}>
+                          {i + 1}
+                          {nome ? ` · ${nome}` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ))}
               </div>
               <label className="mb-3 flex items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
                   checked={mapeamento.temCabecalho}
-                  onChange={(e) => setMapeamento({ ...mapeamento, temCabecalho: e.target.checked })}
+                  onChange={(e) => setMapeamento({ ...mapeamento, temCabecalho: e.target.checked, linhaInicial: undefined })}
                 />
-                A primeira linha é um cabeçalho (não é uma transação)
+                A primeira linha é um título (não é um lançamento)
               </label>
-
+              <label className="mb-3 flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={mapeamento.inverterSinal ?? false}
+                  onChange={(e) => setMapeamento({ ...mapeamento, inverterSinal: e.target.checked })}
+                />
+                É fatura de cartão (compra vem positiva)
+              </label>
               <div className="mb-3 overflow-x-auto rounded-md border border-hairline">
                 <table className="w-full text-xs">
                   <tbody>
@@ -292,104 +584,64 @@ export default function Importar() {
                   </tbody>
                 </table>
               </div>
-
-              <Button onClick={confirmarMapeamento}>Prévia das transações</Button>
+              <Button onClick={confirmarMapeamento} className="w-full py-3 sm:w-auto sm:py-2">
+                Ver os lançamentos
+              </Button>
             </Card>
           )}
 
           {linhas.length > 0 && (
-            <Card className="p-0">
-              <div className="px-5 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-ink">3. Confira e importe</h3>
-                  <p className="text-xs text-ink-secondary">
-                    {selecionadas.length} de {linhas.length} selecionadas ·{' '}
-                    <Link to="/regras" className="text-accent hover:underline">
-                      Gerenciar regras
-                    </Link>
+            <>
+              <Card className="p-0">
+                <div className="px-5 py-4">
+                  <h3 className="text-sm font-semibold text-ink">2. Confira rapidinho</h3>
+                  <p className="mt-1 text-sm text-ink-secondary" aria-live="polite">
+                    {certas.length > 0 && <>{certas.length} já estão certas. </>}
+                    {duvidosas.length > 0 ? (
+                      <>{duvidosas.length} precisam de você. </>
+                    ) : (
+                      <>Nada precisa de você. </>
+                    )}
+                    {jaExistiam.length > 0 && <>{jaExistiam.length} já existiam e ficaram de fora.</>}
                   </p>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                  <span className="rounded-full bg-surface-2 px-2 py-0.5 font-medium text-ink-secondary">{resumoPreview.novas} nova(s)</span>
-                  {resumoPreview.conciliadas > 0 && (
-                    <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
-                      {resumoPreview.conciliadas} concilia(m) com previsto
-                    </span>
-                  )}
-                  {resumoPreview.duplicatas > 0 && (
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                      {resumoPreview.duplicatas} possível(is) duplicata(s) — fora da seleção
-                    </span>
-                  )}
-                  {resumoPreview.semCategoria > 0 && (
-                    <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
-                      {resumoPreview.semCategoria} sem categoria (usa a padrão)
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 flex gap-3 text-xs">
-                  <button className="font-medium text-accent hover:underline" onClick={() => setLinhas(linhas.map((l) => ({ ...l, incluir: true })))}>
-                    Selecionar tudo
-                  </button>
-                  <button className="font-medium text-accent hover:underline" onClick={() => setLinhas(linhas.map((l) => ({ ...l, incluir: false })))}>
-                    Limpar seleção
-                  </button>
-                </div>
-              </div>
-              <ul className="divide-y divide-hairline border-t border-hairline">
-                {linhas.map((l, i) => (
-                  <li key={i} className={clsx('px-4 py-3', !l.incluir && 'opacity-50')}>
-                    <div className="flex items-start gap-3">
-                      <input type="checkbox" checked={l.incluir} onChange={() => alternarLinha(i)} className="mt-1 h-4 w-4 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-ink">{l.descricao}</p>
-                        <p className="text-xs text-ink-secondary">{new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR')}</p>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {l.possivelDuplicata && (
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                              Possível duplicata{l.duplicataDe ? ` de "${l.duplicataDe.descricao}"` : ''}
-                            </span>
-                          )}
-                          {l.lancamentoConciliado && (
-                            <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
-                              Concilia com previsto "{l.lancamentoConciliado.descricao}"
-                            </span>
-                          )}
-                          {l.origemCategoria === 'historico' && (
-                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
-                              Categoria sugerida
-                            </span>
-                          )}
-                        </div>
-                        {!l.lancamentoConciliado && (
-                          <Select
-                            value={l.categoriaId ?? ''}
-                            onChange={(e) => definirCategoriaLinha(i, Number(e.target.value))}
-                            className="mt-2 w-full max-w-xs py-1.5 text-xs"
-                            aria-label={`Categoria de ${l.descricao}`}
-                          >
-                            <option value="">Categoria padrão</option>
-                            {(l.valor < 0 ? categoriasDespesa : categoriasReceita).map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.grupo} · {c.nome}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </div>
-                      <span
-                        className={clsx(
-                          'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums',
-                          l.valor < 0 ? 'text-[#d03b3b]' : 'text-[#0ca30c]',
-                        )}
-                      >
-                        {formatMoeda(l.valor, moedaDestino)}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+
+                {duvidosas.length > 0 && (
+                  <>
+                    <p className="border-t border-hairline bg-[var(--c-warn-soft)] px-5 py-2 text-xs font-semibold text-[var(--c-warn)]">
+                      Precisam de você ({duvidosas.length})
+                    </p>
+                    <ul className="divide-y divide-hairline">{duvidosas.map((l) => renderLinha(l, true))}</ul>
+                  </>
+                )}
+
+                {certas.length > 0 && (
+                  <details className="border-t border-hairline" open={duvidosas.length === 0}>
+                    <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-ink">
+                      Já estão certas ({certas.length}) — toque para espiar
+                    </summary>
+                    <ul className="divide-y divide-hairline border-t border-hairline">
+                      {certas.map((l) => renderLinha(l, false))}
+                    </ul>
+                  </details>
+                )}
+
+                {jaExistiam.length > 0 && (
+                  <details className="border-t border-hairline">
+                    <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-ink">
+                      Já existiam, não vou duplicar ({jaExistiam.length})
+                    </summary>
+                    <ul className="divide-y divide-hairline border-t border-hairline">
+                      {jaExistiam.map((l) => renderLinha(l, false))}
+                    </ul>
+                    <p className="px-5 py-3 text-xs text-ink-secondary">
+                      Se alguma dessas for lançamento novo de verdade, marque a caixinha dela e use
+                      "Importar marcadas".
+                    </p>
+                  </details>
+                )}
+              </Card>
+            </>
           )}
         </div>
 
@@ -397,67 +649,104 @@ export default function Importar() {
           <h3 className="mb-3 text-sm font-semibold text-ink">Destino</h3>
           <div className="space-y-3">
             <div>
-              <Label>Conta</Label>
+              <Label>De qual conta é esse arquivo?</Label>
               <Select value={contaId || ''} onChange={(e) => mudarConta(Number(e.target.value))}>
-                <option value="">Selecione</option>
-                {(contas ?? []).map((c) => (
+                <option value="">Escolha a conta</option>
+                {contasAtivas.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nome}
                   </option>
                 ))}
               </Select>
+              {avisoConta && <p className="mt-1 text-xs text-ink-secondary">{avisoConta}</p>}
             </div>
-            <div>
-              <Label>Categoria padrão p/ despesas</Label>
-              <Select value={categoriaDespesaId || ''} onChange={(e) => setCategoriaDespesaId(Number(e.target.value))}>
-                <option value="">Selecione</option>
-                {categoriasDespesa.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.grupo} · {c.nome}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label>Categoria padrão p/ receitas</Label>
-              <Select value={categoriaReceitaId || ''} onChange={(e) => setCategoriaReceitaId(Number(e.target.value))}>
-                <option value="">Selecione</option>
-                {categoriasReceita.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.grupo} · {c.nome}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <p className="text-xs text-ink-muted">
-              Usada só nas linhas sem regra de categorização aplicada (marcadas como "padrão" na prévia). Você também
-              pode recategorizar depois em "Lançamentos".
-            </p>
+
+            <details>
+              <summary className="cursor-pointer text-sm font-medium text-ink">
+                Categoria de reserva
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <Label>Para despesas sem categoria</Label>
+                  <Select value={categoriaDespesaEfetiva || ''} onChange={(e) => setCategoriaDespesaId(Number(e.target.value))}>
+                    <option value="">Escolha</option>
+                    {categoriasDespesa.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.grupo} · {c.nome}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label>Para receitas sem categoria</Label>
+                  <Select value={categoriaReceitaEfetiva || ''} onChange={(e) => setCategoriaReceitaId(Number(e.target.value))}>
+                    <option value="">Escolha</option>
+                    {categoriasReceita.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.grupo} · {c.nome}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <p className="text-xs text-ink-muted">
+                  Só entra se você usar "Importar marcadas" com alguma linha ainda sem categoria. As
+                  regras que você já cadastrou continuam valendo —{' '}
+                  <Link to="/regras" className="text-accent hover:underline">
+                    ver regras
+                  </Link>
+                  .
+                </p>
+              </div>
+            </details>
 
             {linhas.length > 0 && (
               <div className="border-t border-hairline pt-3 text-sm">
-                <p className="flex justify-between text-[#d03b3b]">
-                  <span>Despesas</span> <span className="tabular-nums">{formatMoeda(totalDespesas, moedaDestino)}</span>
+                <p className="flex justify-between text-[var(--c-bad)]">
+                  <span>Saiu</span> <span className="tabular-nums">{formatMoeda(totalDespesas, moedaDestino)}</span>
                 </p>
-                <p className="flex justify-between text-[#0ca30c]">
-                  <span>Receitas</span> <span className="tabular-nums">{formatMoeda(totalReceitas, moedaDestino)}</span>
+                <p className="flex justify-between text-[var(--c-good)]">
+                  <span>Entrou</span> <span className="tabular-nums">{formatMoeda(totalReceitas, moedaDestino)}</span>
                 </p>
               </div>
             )}
 
             <FormError>{erro}</FormError>
-            {resultado && <p className="text-xs font-medium text-[#0ca30c]">{resultado}</p>}
-
-            {linhas.length > 0 && (
-              <Button onClick={importar} className="w-full">
-                {selecionadas.some((l) => l.lancamentoConciliado)
-                  ? `Importar e conciliar ${selecionadas.length} lançamento(s)`
-                  : `Importar ${selecionadas.length} lançamento(s)`}
-              </Button>
+            {resultado && (
+              <p className="rounded-xl bg-[var(--c-good-soft)] px-3 py-2 text-sm font-medium text-[var(--c-good)]" aria-live="polite">
+                {resultado}
+              </p>
             )}
           </div>
         </Card>
       </div>
+
+      {linhas.length > 0 && (
+        <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-hairline bg-surface/95 px-4 py-3 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur lg:sticky lg:inset-x-auto lg:bottom-4 lg:mt-6">
+          <div className="mx-auto flex max-w-3xl flex-col-reverse gap-2 sm:flex-row">
+            <Button
+              variant="secondary"
+              className="flex-1 py-3 text-base sm:text-sm"
+              disabled={importando || marcadas.length === 0}
+              onClick={() => importarLinhas(marcadas)}
+            >
+              Importar marcadas ({marcadas.length})
+            </Button>
+            <Button
+              className="flex-1 py-3 text-base sm:text-sm"
+              disabled={importando || certas.length === 0}
+              onClick={() => importarLinhas(certas)}
+            >
+              {importando ? 'Importando…' : `Confirmar todas as certas (${certas.length})`}
+            </Button>
+          </div>
+          {duvidosas.length > 0 && (
+            <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-secondary">
+              As {duvidosas.length} que precisam de você ficam aqui esperando, sem travar as certas.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
+

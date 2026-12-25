@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useAuthNuvem } from '../cloud/AuthContext'
+import {
+  RELACOES_SUGERIDAS,
+  atualizarMembro,
+  buscarMinhaFamilia,
+  cancelarConvite,
+  codigoValido,
+  criarConvite,
+  entrarNaFamilia,
+  gerarCodigoConvite,
+  removerMembro,
+  rotuloAcesso,
+  tempoRelativo,
+  type AcessoFamilia,
+  type MinhaFamilia,
+} from '../cloud/familia'
+import {
+  assinarEstadoSync,
+  atualizarFamiliaAtual,
+  lerUltimaAtualizacao,
+  reiniciarSync,
+} from '../cloud/sync'
+import { Button, Card, Input, Label, Select } from './ui'
+
+/**
+ * "Minha família": convidar por código, ver quem está dentro, mudar o
+ * acesso e remover. Quem entra vê os mesmos gastos, contas e orçamento,
+ * ao mesmo tempo. Desenho em docs/familia.md.
+ */
+export default function FamiliaCard() {
+  const { configurada, usuario } = useAuthNuvem()
+  const [familia, setFamilia] = useState<MinhaFamilia | null>(null)
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [codigoGerado, setCodigoGerado] = useState('')
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<number | null>(lerUltimaAtualizacao())
+
+  // Formulário de convite (dono) e de entrada (convidado).
+  const [nomeConvidado, setNomeConvidado] = useState('')
+  const [relacao, setRelacao] = useState('')
+  const [acessoConvite, setAcessoConvite] = useState<Exclude<AcessoFamilia, 'dono'>>('pode_lancar')
+  const [meuNome, setMeuNome] = useState('')
+  const [codigoDigitado, setCodigoDigitado] = useState('')
+
+  const recarregar = useCallback(async () => {
+    if (!usuario) return
+    setCarregando(true)
+    try {
+      setFamilia(await buscarMinhaFamilia())
+      setErro('')
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível carregar a família.')
+    } finally {
+      setCarregando(false)
+    }
+  }, [usuario])
+
+  useEffect(() => {
+    void recarregar()
+  }, [recarregar])
+
+  useEffect(() => assinarEstadoSync(() => setUltimaAtualizacao(lerUltimaAtualizacao())), [])
+
+  async function agir(acao: () => Promise<void>) {
+    setErro('')
+    setAviso('')
+    setCarregando(true)
+    try {
+      await acao()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Algo deu errado. Tente de novo.')
+    } finally {
+      setCarregando(false)
+    }
+  }
+
+  const convidar = () =>
+    agir(async () => {
+      const codigo = gerarCodigoConvite()
+      await criarConvite({
+        codigo,
+        acesso: acessoConvite,
+        nomeConvidado: nomeConvidado.trim(),
+        relacao: relacao.trim(),
+        nomeDono: meuNome.trim(),
+      })
+      setCodigoGerado(codigo)
+      await atualizarFamiliaAtual()
+      await recarregar()
+      setAviso('Código criado. Passe para a pessoa: vale por 7 dias e só pode ser usado uma vez.')
+    })
+
+  const entrar = () =>
+    agir(async () => {
+      if (!codigoValido(codigoDigitado)) {
+        throw new Error('Confira o código: são 8 letras e números, tipo K7QX-4MNP.')
+      }
+      const nova = await entrarNaFamilia(codigoDigitado, meuNome.trim())
+      setFamilia(nova)
+      setCodigoDigitado('')
+      if (usuario) await reiniciarSync(usuario.id)
+      setAviso('Você entrou na família. Os gastos, contas e orçamento da família já estão aqui.')
+    })
+
+  const mudarAcesso = (userId: string, acesso: Exclude<AcessoFamilia, 'dono'>) =>
+    agir(async () => {
+      setFamilia(await atualizarMembro(userId, { acesso }))
+      setAviso('Acesso atualizado.')
+    })
+
+  const remover = (userId: string, nome: string, ehVoce: boolean) => {
+    const texto = ehVoce
+      ? 'Sair da família? Você volta a ver só os seus dados. Os dados da família continuam com quem criou.'
+      : `Remover ${nome || 'essa pessoa'} da família? Ela deixa de ver os dados na hora.`
+    if (!window.confirm(texto)) return
+    void agir(async () => {
+      const nova = await removerMembro(userId)
+      setFamilia(nova)
+      if (ehVoce && usuario) await reiniciarSync(usuario.id)
+      setAviso(ehVoce ? 'Você saiu da família.' : 'Pessoa removida da família.')
+    })
+  }
+
+  const cancelar = () =>
+    agir(async () => {
+      setFamilia(await cancelarConvite())
+      setCodigoGerado('')
+      setAviso('Convite cancelado. Aquele código não vale mais.')
+    })
+
+  return (
+    <Card>
+      <h3 className="mb-2 text-sm font-semibold text-ink">Minha família</h3>
+      <p className="mb-3 text-sm text-ink-secondary">
+        Convide sua esposa, sua mãe, seu filho ou quem você quiser: cada pessoa entra com o login dela e todo
+        mundo vê os mesmos gastos, contas e orçamento, ao mesmo tempo. Quem entra na sua família vê os gastos,
+        contas e orçamento da família.
+      </p>
+
+      {!configurada || !usuario ? (
+        <p className="text-sm text-ink-secondary">
+          Para usar a família, entre na sua conta (botão de entrar no menu). Sem login, os dados ficam só neste
+          aparelho.
+        </p>
+      ) : (
+        <div className="space-y-4">
+          {familia && (
+            <div>
+              <p className="mb-2 text-sm text-ink-secondary">
+                {familia.souDono
+                  ? 'Você criou esta família e administra quem entra.'
+                  : `Você está na família como ${rotuloAcesso(familia.meuAcesso)}.`}{' '}
+                <span className="text-ink-muted">{tempoRelativo(ultimaAtualizacao)}.</span>
+              </p>
+              {familia.meuAcesso === 'so_ver' && (
+                <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                  Seu acesso é só para ver: lançamentos feitos neste aparelho não vão para a família.
+                </p>
+              )}
+              <ul className="divide-y divide-hairline">
+                {familia.membros.map((membro) => (
+                  <li key={membro.userId} className="flex flex-wrap items-center gap-2 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-ink">
+                        {membro.nome || 'Sem nome'}
+                        {membro.ehVoce ? ' (você)' : ''}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        {[membro.relacao, rotuloAcesso(membro.acesso)].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    {familia.souDono && membro.acesso !== 'dono' && (
+                      <>
+                        <Select
+                          aria-label={`Acesso de ${membro.nome || 'membro'}`}
+                          className="w-auto"
+                          value={membro.acesso}
+                          disabled={carregando}
+                          onChange={(e) =>
+                            void mudarAcesso(membro.userId, e.target.value as Exclude<AcessoFamilia, 'dono'>)
+                          }
+                        >
+                          <option value="pode_lancar">Pode lançar</option>
+                          <option value="so_ver">Só vê</option>
+                        </Select>
+                        <Button
+                          variant="danger"
+                          disabled={carregando}
+                          onClick={() => remover(membro.userId, membro.nome, false)}
+                        >
+                          Remover
+                        </Button>
+                      </>
+                    )}
+                    {membro.ehVoce && membro.acesso !== 'dono' && (
+                      <Button
+                        variant="secondary"
+                        disabled={carregando}
+                        onClick={() => remover(membro.userId, membro.nome, true)}
+                      >
+                        Sair da família
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(!familia || familia.souDono) && (
+            <div className="space-y-3 rounded-2xl bg-surface-2/60 p-3">
+              <p className="text-sm font-medium text-ink">Convidar alguém</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Nome da pessoa</Label>
+                  <Input
+                    value={nomeConvidado}
+                    onChange={(e) => setNomeConvidado(e.target.value)}
+                    placeholder="Ex: Nicole"
+                  />
+                </div>
+                <div>
+                  <Label>Quem é (esposa, mãe, filho…)</Label>
+                  <Input
+                    value={relacao}
+                    onChange={(e) => setRelacao(e.target.value)}
+                    placeholder="Ex: esposa"
+                    list="relacoes-familia"
+                  />
+                  <datalist id="relacoes-familia">
+                    {RELACOES_SUGERIDAS.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <Label>O que a pessoa pode fazer</Label>
+                  <Select
+                    value={acessoConvite}
+                    onChange={(e) => setAcessoConvite(e.target.value as Exclude<AcessoFamilia, 'dono'>)}
+                  >
+                    <option value="pode_lancar">Ver e lançar</option>
+                    <option value="so_ver">Só ver</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Seu nome (como aparece para a família)</Label>
+                  <Input value={meuNome} onChange={(e) => setMeuNome(e.target.value)} placeholder="Ex: Vitor" />
+                </div>
+              </div>
+              <Button disabled={carregando} onClick={() => void convidar()}>
+                Gerar código de convite
+              </Button>
+              {codigoGerado && (
+                <div className="rounded-xl bg-white/70 px-3 py-2 text-center dark:bg-white/5">
+                  <p className="text-xs text-ink-muted">Passe este código para a pessoa:</p>
+                  <p className="text-2xl font-bold tracking-widest text-ink">{codigoGerado}</p>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void navigator.clipboard?.writeText(codigoGerado)}
+                  >
+                    Copiar código
+                  </Button>
+                </div>
+              )}
+              {!codigoGerado && familia?.conviteAtivo && (
+                <p className="text-xs text-ink-muted">
+                  Há um convite ativo
+                  {familia.conviteAtivo.nomeConvidado ? ` para ${familia.conviteAtivo.nomeConvidado}` : ''} (
+                  {rotuloAcesso(familia.conviteAtivo.acesso)}), válido até{' '}
+                  {new Date(familia.conviteAtivo.expiraEm).toLocaleDateString('pt-BR')}. Gerar outro código
+                  cancela esse.
+                </p>
+              )}
+              {familia?.conviteAtivo && (
+                <Button variant="secondary" disabled={carregando} onClick={() => void cancelar()}>
+                  Cancelar convite ativo
+                </Button>
+              )}
+            </div>
+          )}
+
+          {!familia && (
+            <div className="space-y-3 rounded-2xl bg-surface-2/60 p-3">
+              <p className="text-sm font-medium text-ink">Recebeu um código?</p>
+              <p className="text-xs text-ink-muted">
+                Entre na família antes de lançar: os gastos da família passam a aparecer aqui, e o que você já
+                tiver neste aparelho é juntado.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Código do convite</Label>
+                  <Input
+                    value={codigoDigitado}
+                    onChange={(e) => setCodigoDigitado(e.target.value.toUpperCase())}
+                    placeholder="Ex: K7QX-4MNP"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                  />
+                </div>
+                <div>
+                  <Label>Seu nome</Label>
+                  <Input value={meuNome} onChange={(e) => setMeuNome(e.target.value)} placeholder="Ex: Nicole" />
+                </div>
+              </div>
+              <Button disabled={carregando || !codigoDigitado.trim()} onClick={() => void entrar()}>
+                Entrar na família
+              </Button>
+            </div>
+          )}
+
+          {erro && (
+            <p className="rounded-md bg-red-50 px-3 py-2 text-xs font-medium text-[#d03b3b] dark:bg-red-950/50 dark:text-red-300" role="alert">
+              {erro}
+            </p>
+          )}
+          {aviso && (
+            <p className="rounded-md bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              {aviso}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}

@@ -2,13 +2,15 @@ import { adicionarDias, formatBRL, hojeISO } from '../domain/format'
 import type { Lancamento } from '../domain/types'
 
 /**
- * Avisos locais de vencimento (SEM servidor de push).
+ * Avisos locais de vencimento (reserva, sem servidor).
  *
- * Limite honesto: sem Web Push, nenhum aviso acorda o celular com o
- * app fechado. O que existe aqui é: ao abrir o app (e a cada 6h com
- * ele aberto, e ao voltar para a aba), contas vencidas / vencendo
- * hoje / vencendo amanhã viram no máximo 3 notificações locais,
- * sem repetir o mesmo aviso no mesmo dia.
+ * O aviso com o app fechado é o Web Push de avisosPush.ts. Este
+ * arquivo é a reserva para quem não ativou (ou está sem login): ao
+ * abrir o app (e a cada 6h com ele aberto, e ao voltar para a aba),
+ * contas vencidas / vencendo hoje / vencendo amanhã viram no máximo
+ * 3 notificações locais, sem repetir o mesmo aviso no mesmo dia.
+ * Com o push ativo neste aparelho a tela não liga esta vigia, para
+ * não avisar duas vezes.
  *
  * No iPhone, Notification só existe com o app adicionado à tela
  * inicial (iOS 16.4+); no Safari comum o estado é 'unsupported'.
@@ -164,6 +166,7 @@ export async function mostrarAvisos(avisos: AvisoVencimento[]): Promise<number> 
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       lang: 'pt-BR',
+      data: { url: '/#/vencimentos' },
     }
     try {
       if (registro) {
