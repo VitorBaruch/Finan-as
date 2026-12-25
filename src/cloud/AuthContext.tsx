@@ -12,6 +12,8 @@ interface AuthNuvem {
   cadastrar: (email: string, senha: string) => Promise<'confirmar-email' | 'entrou'>
   sair: () => Promise<void>
   recuperarSenha: (email: string) => Promise<void>
+  recuperandoSenha: boolean
+  definirNovaSenha: (senha: string) => Promise<void>
 }
 
 const Contexto = createContext<AuthNuvem>({
@@ -22,6 +24,8 @@ const Contexto = createContext<AuthNuvem>({
   cadastrar: async () => 'entrou',
   sair: async () => {},
   recuperarSenha: async () => {},
+  recuperandoSenha: false,
+  definirNovaSenha: async () => {},
 })
 
 export function useAuthNuvem(): AuthNuvem {
@@ -31,6 +35,10 @@ export function useAuthNuvem(): AuthNuvem {
 export function AuthProvider({ children }: PropsWithChildren) {
   const [usuario, setUsuario] = useState<User | null>(null)
   const [carregando, setCarregando] = useState(nuvemConfigurada)
+  const [recuperandoSenha, setRecuperandoSenha] = useState(false)
+  const [novaSenha, setNovaSenha] = useState('')
+  const [erroSenha, setErroSenha] = useState('')
+  const [salvandoSenha, setSalvandoSenha] = useState(false)
   const sincronizadoPara = useRef<string | null>(null)
 
   const aoLogar = useCallback(async (user: User) => {
@@ -53,7 +61,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setCarregando(false)
       if (data.session?.user) void aoLogar(data.session.user)
     })
-    const { data: assinatura } = supabase.auth.onAuthStateChange((_evento, sessao) => {
+    const { data: assinatura } = supabase.auth.onAuthStateChange((evento, sessao) => {
+      if (evento === 'PASSWORD_RECOVERY') setRecuperandoSenha(true)
       if (sessao?.user) {
         void aoLogar(sessao.user)
       } else {
@@ -99,9 +108,52 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (error) throw new Error(traduzirErroAuth(error.message))
   }, [])
 
+  const definirNovaSenha = useCallback(async (senha: string) => {
+    if (!supabase) throw new Error('Nuvem não configurada neste build.')
+    const { error } = await supabase.auth.updateUser({ password: senha })
+    if (error) throw new Error(traduzirErroAuth(error.message))
+    setRecuperandoSenha(false)
+  }, [])
+
   return (
-    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha }}>
+    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha, recuperandoSenha, definirNovaSenha }}>
       {children}
+      {recuperandoSenha && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">
+          <form
+            className="w-full max-w-sm rounded-3xl bg-white/80 p-6 shadow-xl backdrop-blur-md dark:bg-neutral-900/80"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setErroSenha('')
+              setSalvandoSenha(true)
+              try {
+                await definirNovaSenha(novaSenha)
+              } catch (err) {
+                setErroSenha(err instanceof Error ? err.message : 'Não foi possível salvar a senha.')
+              } finally {
+                setSalvandoSenha(false)
+              }
+            }}
+          >
+            <h2 className="mb-1 text-lg font-semibold">Defina sua nova senha</h2>
+            <p className="mb-4 text-sm opacity-70">Você entrou pelo link de recuperação. Crie uma senha para usar nos próximos acessos.</p>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              placeholder="Nova senha (mínimo 6 caracteres)"
+              value={novaSenha}
+              onChange={(e) => setNovaSenha(e.target.value)}
+              className="mb-3 w-full rounded-xl bg-white/60 px-4 py-3 outline-none ring-1 ring-black/10 focus:ring-2 focus:ring-blue-500 dark:bg-white/10"
+            />
+            {erroSenha && <p className="mb-3 text-sm text-red-600">{erroSenha}</p>}
+            <button type="submit" disabled={salvandoSenha} className="w-full rounded-xl bg-gradient-to-r from-blue-500 to-blue-700 px-4 py-3 font-medium text-white disabled:opacity-60">
+              {salvandoSenha ? 'Salvando…' : 'Salvar nova senha e entrar'}
+            </button>
+          </form>
+        </div>
+      )}
     </Contexto.Provider>
   )
 }
