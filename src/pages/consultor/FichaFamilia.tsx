@@ -1,0 +1,982 @@
+import { useMemo, useState } from 'react'
+import clsx from 'clsx'
+import {
+  excluirRegistroConsultor,
+  revogarVinculoConsultor,
+  salvarNotaConsultor,
+  salvarPlanoAcao,
+  salvarReuniaoConsultor,
+  type NotaConsultor,
+  type PainelConsultorDados,
+  type PlanoAcao,
+  type ReuniaoConsultor,
+  type VinculoConsultor,
+} from '../../cloud/consultor'
+import { formatMesAno } from '../../domain/format'
+import { Button, Card, Label, Select } from '../../components/ui'
+import { Barra, EstadoVazio, Selo } from '../nova/comum'
+import { FolhaHonorario, ListaHonorarios } from './Comercial'
+import { gerarRelatorioFamiliaPdf } from './relatorioPdf'
+import { montarResumoWhatsApp, type EstadoAnalise } from './tipos'
+import {
+  BotaoTexto,
+  CampoArea,
+  CampoData,
+  CampoTexto,
+  CampoValor,
+  ErroFormulario,
+  Folha,
+  FolhaConfirmar,
+  SeloSemaforo,
+  SeloUrgencia,
+  TituloSecao,
+  copiarTexto,
+  formatarData,
+  formatarQuando,
+  formatarTaxa,
+  formatBRL,
+  mensagemErro,
+  parseValor,
+  valorParaTexto,
+} from './comum'
+
+const ROTULO_STATUS_PLANO: Record<PlanoAcao['status'], string> = {
+  combinado: 'Combinado',
+  cumprido: 'Cumprido',
+  atrasado: 'Atrasado',
+  cancelado: 'Cancelado',
+}
+const TOM_STATUS_PLANO: Record<PlanoAcao['status'], 'good' | 'warn' | 'bad' | 'neutro'> = {
+  combinado: 'warn',
+  cumprido: 'good',
+  atrasado: 'bad',
+  cancelado: 'neutro',
+}
+const ROTULO_STATUS_REUNIAO: Record<ReuniaoConsultor['status'], string> = {
+  agendada: 'Agendada',
+  realizada: 'Realizada',
+  cancelada: 'Cancelada',
+}
+
+/* ---------- formulários ---------- */
+
+function FolhaPlano({
+  vinculoId,
+  editando,
+  fechar,
+  aoSalvar,
+}: {
+  vinculoId: string
+  editando?: PlanoAcao
+  fechar: () => void
+  aoSalvar: () => Promise<void>
+}) {
+  const [titulo, setTitulo] = useState(editando?.titulo ?? '')
+  const [descricao, setDescricao] = useState(editando?.descricao ?? '')
+  const [categoriaNome, setCategoriaNome] = useState(editando?.categoriaNome ?? '')
+  const [teto, setTeto] = useState(valorParaTexto(editando?.tetoValor))
+  const [prazo, setPrazo] = useState(editando?.prazo?.slice(0, 10) ?? '')
+  const [status, setStatus] = useState<PlanoAcao['status']>(editando?.status ?? 'combinado')
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+
+  async function salvar() {
+    setErro(null)
+    if (!titulo.trim()) return setErro('Escreva o combinado em poucas palavras.')
+    const tetoValor = teto.trim() ? parseValor(teto) : null
+    if (teto.trim() && (tetoValor == null || tetoValor <= 0)) {
+      return setErro('O teto precisa ser um valor maior que zero, ou deixe em branco.')
+    }
+    setSalvando(true)
+    try {
+      await salvarPlanoAcao({
+        id: editando?.id,
+        vinculoId,
+        titulo: titulo.trim(),
+        descricao: descricao.trim(),
+        categoriaNome: categoriaNome.trim(),
+        tetoValor,
+        prazo: prazo || null,
+        status,
+      })
+      await aoSalvar()
+      fechar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <Folha titulo={editando ? 'Editar combinado' : 'Novo combinado do plano'} fechar={fechar}>
+      <div className="grid gap-3">
+        <CampoTexto
+          rotulo="Combinado"
+          valor={titulo}
+          aoMudar={setTitulo}
+          placeholder="Ex.: Segurar delivery em R$ 300 este mês"
+        />
+        <CampoArea rotulo="Detalhes (opcional)" valor={descricao} aoMudar={setDescricao} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <CampoTexto
+            rotulo="Categoria (opcional)"
+            valor={categoriaNome}
+            aoMudar={setCategoriaNome}
+            placeholder="Ex.: Alimentação"
+          />
+          <CampoValor rotulo="Teto de gasto (opcional)" valor={teto} aoMudar={setTeto} />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <CampoData rotulo="Prazo (opcional)" valor={prazo} aoMudar={setPrazo} />
+          <div>
+            <Label>Situação</Label>
+            <Select value={status} onChange={(e) => setStatus(e.target.value as PlanoAcao['status'])}>
+              {(Object.keys(ROTULO_STATUS_PLANO) as PlanoAcao['status'][]).map((s) => (
+                <option key={s} value={s}>
+                  {ROTULO_STATUS_PLANO[s]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+        <ErroFormulario erro={erro} />
+        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
+          {salvando ? 'Salvando…' : 'Salvar combinado'}
+        </Button>
+      </div>
+    </Folha>
+  )
+}
+
+function FolhaReuniao({
+  vinculoId,
+  editando,
+  fechar,
+  aoSalvar,
+}: {
+  vinculoId: string
+  editando?: ReuniaoConsultor
+  fechar: () => void
+  aoSalvar: () => Promise<void>
+}) {
+  const [quando, setQuando] = useState(editando?.quando.slice(0, 16) ?? '')
+  const [pauta, setPauta] = useState(editando?.pauta ?? '')
+  const [decisoes, setDecisoes] = useState(editando?.decisoes ?? '')
+  const [proximaData, setProximaData] = useState(editando?.proximaData?.slice(0, 10) ?? '')
+  const [status, setStatus] = useState<ReuniaoConsultor['status']>(editando?.status ?? 'agendada')
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+
+  async function salvar() {
+    setErro(null)
+    if (!quando) return setErro('Informe o dia e a hora da reunião.')
+    setSalvando(true)
+    try {
+      await salvarReuniaoConsultor({
+        id: editando?.id,
+        vinculoId,
+        quando,
+        pauta: pauta.trim(),
+        decisoes: decisoes.trim(),
+        proximaData: proximaData || null,
+        status,
+      })
+      await aoSalvar()
+      fechar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <Folha titulo={editando ? 'Editar reunião' : 'Agendar reunião'} fechar={fechar}>
+      <div className="grid gap-3">
+        <div>
+          <Label>Dia e hora</Label>
+          <input
+            type="datetime-local"
+            value={quando}
+            onChange={(e) => setQuando(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink backdrop-blur-sm transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5"
+          />
+        </div>
+        <CampoArea
+          rotulo="Pauta"
+          valor={pauta}
+          aoMudar={setPauta}
+          placeholder="O que vocês vão conversar"
+        />
+        <CampoArea
+          rotulo="Decisões (preencha depois da reunião)"
+          valor={decisoes}
+          aoMudar={setDecisoes}
+          placeholder="O que ficou combinado"
+        />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <CampoData rotulo="Próxima reunião (opcional)" valor={proximaData} aoMudar={setProximaData} />
+          <div>
+            <Label>Situação</Label>
+            <Select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as ReuniaoConsultor['status'])}
+            >
+              {(Object.keys(ROTULO_STATUS_REUNIAO) as ReuniaoConsultor['status'][]).map((s) => (
+                <option key={s} value={s}>
+                  {ROTULO_STATUS_REUNIAO[s]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+        <ErroFormulario erro={erro} />
+        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
+          {salvando ? 'Salvando…' : 'Salvar reunião'}
+        </Button>
+      </div>
+    </Folha>
+  )
+}
+
+function FolhaNota({
+  vinculoId,
+  editando,
+  fechar,
+  aoSalvar,
+}: {
+  vinculoId: string
+  editando?: NotaConsultor
+  fechar: () => void
+  aoSalvar: () => Promise<void>
+}) {
+  const [texto, setTexto] = useState(editando?.texto ?? '')
+  const [visivelFamilia, setVisivelFamilia] = useState(editando?.visivelFamilia ?? true)
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+
+  async function salvar() {
+    setErro(null)
+    if (!texto.trim()) return setErro('Escreva a orientação ou a nota.')
+    setSalvando(true)
+    try {
+      await salvarNotaConsultor({
+        id: editando?.id,
+        vinculoId,
+        texto: texto.trim(),
+        visivelFamilia,
+      })
+      await aoSalvar()
+      fechar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <Folha titulo={editando ? 'Editar nota' : 'Nova orientação / nota'} fechar={fechar}>
+      <div className="grid gap-3">
+        <CampoArea
+          rotulo="Texto"
+          valor={texto}
+          aoMudar={setTexto}
+          linhas={5}
+          placeholder="Ex.: Esta semana, foquem em lançar tudo no dia. Sem julgar o gasto, só registrar."
+        />
+        <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-surface-2/70 px-3.5 py-3">
+          <input
+            type="checkbox"
+            checked={visivelFamilia}
+            onChange={(e) => setVisivelFamilia(e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--c-accent,#2563eb)]"
+          />
+          <span className="text-sm text-ink">
+            <strong>Mostrar para a família</strong>
+            <span className="block text-ink-secondary">
+              Ligado: vira uma orientação que a família lê no app dela. Desligado: nota só sua,
+              ninguém mais vê.
+            </span>
+          </span>
+        </label>
+        <ErroFormulario erro={erro} />
+        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
+          {salvando ? 'Salvando…' : visivelFamilia ? 'Enviar orientação' : 'Salvar nota privada'}
+        </Button>
+      </div>
+    </Folha>
+  )
+}
+
+/* ---------- ficha ---------- */
+
+export function FichaFamilia({
+  vinculo,
+  estado,
+  dados,
+  recarregar,
+  relerFamilia,
+  voltar,
+}: {
+  vinculo: VinculoConsultor
+  estado: EstadoAnalise
+  dados: PainelConsultorDados
+  recarregar: () => Promise<void>
+  relerFamilia: (vinculoId: string) => void
+  voltar: () => void
+}) {
+  const plano = dados.plano.filter((p) => p.vinculoId === vinculo.id)
+  const reunioes = [...dados.reunioes.filter((r) => r.vinculoId === vinculo.id)].sort((a, b) =>
+    b.quando.localeCompare(a.quando),
+  )
+  const notas = [...dados.notas.filter((n) => n.vinculoId === vinculo.id)].sort((a, b) =>
+    b.criadoEm.localeCompare(a.criadoEm),
+  )
+  const honorarios = dados.honorarios.filter((h) => h.vinculoId === vinculo.id)
+
+  const analise = estado.estado === 'ok' ? estado.analise : null
+  const proximoPassoSugerido =
+    plano.find((p) => p.status === 'combinado')?.titulo ??
+    analise?.alertas.find((a) => a.urgencia === 'alta')?.titulo ??
+    ''
+  const [proximoPasso, setProximoPasso] = useState('')
+  const passoFinal = proximoPasso.trim() || proximoPassoSugerido
+
+  const [folha, setFolha] = useState<
+    | { tipo: 'plano'; editando?: PlanoAcao }
+    | { tipo: 'reuniao'; editando?: ReuniaoConsultor }
+    | { tipo: 'nota'; editando?: NotaConsultor }
+    | { tipo: 'honorario' }
+    | { tipo: 'revogar' }
+    | { tipo: 'excluir'; rotulo: string; acao: () => Promise<void> }
+    | null
+  >(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [gerandoPdf, setGerandoPdf] = useState(false)
+
+  const indicadores = useMemo(() => {
+    if (!analise) return []
+    const ind = analise.indicadores
+    const itens: { rotulo: string; valor: string; tom?: 'good' | 'bad' }[] = [
+      { rotulo: 'Entrou no mês', valor: formatBRL(ind.receitaMes) },
+      { rotulo: 'Saiu no mês', valor: formatBRL(ind.despesaMes) },
+      {
+        rotulo: 'Resultado do mês',
+        valor: formatBRL(ind.resultadoMes),
+        tom: ind.resultadoMes >= 0 ? 'good' : 'bad',
+      },
+      { rotulo: 'Parte da renda que sobrou', valor: formatarTaxa(ind.taxaPoupanca) },
+      { rotulo: 'Saldo de hoje', valor: formatBRL(ind.saldo), tom: ind.saldo >= 0 ? undefined : 'bad' },
+      {
+        rotulo: 'Livre por dia',
+        valor: ind.livrePorDia == null ? '—' : formatBRL(ind.livrePorDia),
+        tom: ind.livrePorDia != null && ind.livrePorDia < 0 ? 'bad' : undefined,
+      },
+      {
+        rotulo: 'Fôlego sem renda',
+        valor: ind.folegoDias == null ? '—' : `${Math.round(ind.folegoDias)} dias`,
+      },
+      { rotulo: 'Fatura de cartão no caminho', valor: formatBRL(ind.faturaCartao) },
+      {
+        rotulo: 'Contas vencidas',
+        valor: ind.vencidasQtd > 0 ? `${ind.vencidasQtd} · ${formatBRL(ind.vencidasValor)}` : 'Nenhuma',
+        tom: ind.vencidasQtd > 0 ? 'bad' : 'good',
+      },
+      { rotulo: 'Endividamento', valor: formatarTaxa(ind.endividamento) },
+      { rotulo: 'Patrimônio líquido', valor: formatBRL(ind.patrimonioLiquido) },
+      {
+        rotulo: 'Dias sem lançar',
+        valor: ind.diasSemLancar == null ? '—' : String(ind.diasSemLancar),
+        tom: ind.diasSemLancar != null && ind.diasSemLancar >= 7 ? 'bad' : undefined,
+      },
+    ]
+    if (typeof ind.dividas === 'number') {
+      itens.push({ rotulo: 'Dívidas em aberto', valor: formatBRL(ind.dividas) })
+    }
+    return itens
+  }, [analise])
+
+  async function baixarPdf() {
+    if (!analise) return
+    setErro(null)
+    setGerandoPdf(true)
+    try {
+      await gerarRelatorioFamiliaPdf({
+        perfil: dados.perfil,
+        nomeFamilia: vinculo.nomeFamilia,
+        analise,
+        proximoPasso: passoFinal || undefined,
+      })
+    } catch (e) {
+      setErro(mensagemErro(e))
+    } finally {
+      setGerandoPdf(false)
+    }
+  }
+
+  function resumoWhatsApp(): string | null {
+    if (!analise) return null
+    return montarResumoWhatsApp(vinculo.nomeFamilia, analise, passoFinal || undefined)
+  }
+
+  async function copiarResumo() {
+    const texto = resumoWhatsApp()
+    if (!texto) return
+    if (await copiarTexto(texto)) {
+      setAviso('Resumo copiado. É só colar onde quiser.')
+    } else {
+      setErro('Não consegui copiar automaticamente neste aparelho.')
+    }
+  }
+
+  async function mudarPlano(planoItem: PlanoAcao, status: PlanoAcao['status']) {
+    setErro(null)
+    try {
+      await salvarPlanoAcao({ ...planoItem, status })
+      await recarregar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+    }
+  }
+
+  const maximoEvolucao = analise
+    ? Math.max(1, ...analise.indicadores.evolucao6m.flatMap((m) => [m.receita, m.despesa]))
+    : 1
+  const maximoCategoria = analise
+    ? Math.max(1, ...analise.indicadores.maioresCategorias.map((c) => c.valor))
+    : 1
+
+  return (
+    <div className="grid gap-4">
+      <div>
+        <BotaoTexto onClick={voltar}>← Voltar para a carteira</BotaoTexto>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink">
+            {vinculo.nomeFamilia}
+          </h2>
+          {analise && <SeloSemaforo semaforo={analise.semaforo} pontuacao={analise.pontuacao} />}
+          <Selo tom="neutro">
+            {vinculo.acesso === 'pode_lancar' ? 'Você pode lançar por ela' : 'Você só vê os dados'}
+          </Selo>
+        </div>
+        <p className="mt-1 text-sm text-ink-secondary">
+          {vinculo.consentidoEm && <>Autorizou em {formatarData(vinculo.consentidoEm)}. </>}
+          {vinculo.expiraEm && <>Acesso até {formatarData(vinculo.expiraEm)}. </>}
+          {vinculo.honorarioMensal != null && (
+            <>Honorário combinado: {formatBRL(vinculo.honorarioMensal)}/mês.</>
+          )}
+        </p>
+        <p className="mt-2 rounded-2xl border border-[var(--c-accent)]/30 bg-[var(--c-accent-soft)] px-3.5 py-2.5 text-sm text-ink">
+          Você está lendo os dados que a família autorizou compartilhar, direto da nuvem. Nada
+          fica gravado neste aparelho.
+        </p>
+      </div>
+
+      <ErroFormulario erro={erro} />
+      {aviso && (
+        <p className="rounded-xl bg-[var(--c-good-soft)] px-3 py-2 text-xs font-semibold text-[var(--c-good)]">
+          {aviso}
+        </p>
+      )}
+
+      {estado.estado === 'carregando' && (
+        <Card>
+          <p className="text-sm text-ink-secondary">Lendo os dados da família…</p>
+        </Card>
+      )}
+      {estado.estado === 'sem_acesso' && (
+        <EstadoVazio
+          titulo="Ainda sem acesso aos dados"
+          texto="A família aceitou o vínculo, mas a leitura dos dados ainda não foi liberada. Peça para ela conferir em Configurações > Meu consultor."
+        />
+      )}
+      {estado.estado === 'erro' && (
+        <Card>
+          <p className="font-display font-semibold text-ink">Não consegui ler os dados desta família</p>
+          <p className="mt-1 text-sm text-ink-secondary">{estado.erro}</p>
+          <Button variant="secondary" onClick={() => relerFamilia(vinculo.id)} className="mt-3">
+            Tentar ler de novo
+          </Button>
+        </Card>
+      )}
+
+      {analise && (
+        <>
+          <Card className="hero-relatorio animar-subir" data-tom={analise.semaforo === 'verde' ? 'good' : analise.semaforo === 'amarelo' ? 'warn' : analise.semaforo === 'vermelho' ? 'bad' : 'good'}>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-ink-secondary">Resultado do mês</p>
+                <p
+                  className={clsx(
+                    'numero-grande mt-1 text-5xl font-extrabold',
+                    analise.indicadores.resultadoMes >= 0
+                      ? 'text-[var(--c-good)]'
+                      : 'text-[var(--c-bad)]',
+                  )}
+                >
+                  {formatBRL(analise.indicadores.resultadoMes)}
+                </p>
+              </div>
+              <SeloSemaforo semaforo={analise.semaforo} pontuacao={analise.pontuacao} />
+            </div>
+            {analise.motivos.length > 0 && (
+              <ul className="mt-3 grid gap-1 text-sm text-ink-secondary">
+                {analise.motivos.map((motivo) => (
+                  <li key={motivo}>• {motivo}</li>
+                ))}
+              </ul>
+            )}
+            <dl className="mt-5 grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+              {indicadores.map((item) => (
+                <div key={item.rotulo} className="rounded-2xl bg-surface-2/70 px-3 py-2.5">
+                  <dt className="text-xs text-ink-secondary">{item.rotulo}</dt>
+                  <dd
+                    className={clsx(
+                      'numero-grande mt-0.5 text-lg font-bold tabular-nums',
+                      item.tom === 'bad'
+                        ? 'text-[var(--c-bad)]'
+                        : item.tom === 'good'
+                          ? 'text-[var(--c-good)]'
+                          : 'text-ink',
+                    )}
+                  >
+                    {item.valor}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+
+          {analise.alertas.length > 0 && (
+            <Card>
+              <TituloSecao>Pontos de atenção</TituloSecao>
+              <ul className="grid gap-2">
+                {analise.alertas.map((alerta) => (
+                  <li
+                    key={alerta.chave}
+                    className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-2xl bg-surface-2/70 px-3.5 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-ink">{alerta.titulo}</p>
+                      {alerta.descricao && (
+                        <p className="mt-0.5 text-sm text-ink-secondary">{alerta.descricao}</p>
+                      )}
+                    </div>
+                    <SeloUrgencia urgencia={alerta.urgencia} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <TituloSecao>Últimos 6 meses</TituloSecao>
+              {analise.indicadores.evolucao6m.length === 0 ? (
+                <p className="text-sm text-ink-secondary">Ainda não há meses para comparar.</p>
+              ) : (
+                <ul className="grid gap-3">
+                  {analise.indicadores.evolucao6m.map((mes) => (
+                    <li key={mes.mes}>
+                      <div className="flex flex-wrap justify-between gap-2 text-xs">
+                        <span className="font-semibold text-ink">
+                          {/^\d{4}-\d{2}/.test(mes.mes) ? formatMesAno(mes.mes.slice(0, 7)) : mes.mes}
+                        </span>
+                        <span className="tabular-nums text-ink-secondary">
+                          entrou {formatBRL(mes.receita)} · saiu {formatBRL(mes.despesa)} ·{' '}
+                          <strong className={mes.resultado >= 0 ? 'text-[var(--c-good)]' : 'text-[var(--c-bad)]'}>
+                            {formatBRL(mes.resultado)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="mt-1 grid gap-1">
+                        <Barra percentual={(mes.receita / maximoEvolucao) * 100} tom="good" />
+                        <Barra percentual={(mes.despesa / maximoEvolucao) * 100} tom="bad" />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-3 text-xs text-ink-muted">Barra verde: entrou. Barra vermelha: saiu.</p>
+            </Card>
+
+            <Card>
+              <TituloSecao>Onde o dinheiro mais saiu</TituloSecao>
+              {analise.indicadores.maioresCategorias.length === 0 ? (
+                <p className="text-sm text-ink-secondary">Sem gastos lançados neste mês ainda.</p>
+              ) : (
+                <ul className="grid gap-3">
+                  {analise.indicadores.maioresCategorias.slice(0, 6).map((categoria) => (
+                    <li key={categoria.categoria}>
+                      <div className="flex justify-between gap-2 text-sm">
+                        <span className="font-medium text-ink">{categoria.categoria}</span>
+                        <span className="font-semibold tabular-nums text-ink">
+                          {formatBRL(categoria.valor)}
+                        </span>
+                      </div>
+                      <div className="mt-1">
+                        <Barra percentual={(categoria.valor / maximoCategoria) * 100} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {analise.indicadores.orcamentosEstourados.length > 0 && (
+                <div className="mt-4 rounded-2xl bg-[var(--c-bad-soft)] px-3.5 py-3">
+                  <p className="text-sm font-semibold text-[var(--c-bad)]">
+                    Orçamentos que passaram do limite
+                  </p>
+                  <ul className="mt-1 grid gap-0.5 text-sm text-ink">
+                    {analise.indicadores.orcamentosEstourados.map((orcamento) => (
+                      <li key={orcamento.categoria}>
+                        {orcamento.categoria}: {formatBRL(orcamento.gasto)} de{' '}
+                        {formatBRL(orcamento.limite)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <Card>
+            <TituloSecao>Relatório e resumo para a família</TituloSecao>
+            <CampoTexto
+              rotulo="Próximo passo combinado"
+              valor={proximoPasso}
+              aoMudar={setProximoPasso}
+              placeholder={proximoPassoSugerido || 'Ex.: Lançar tudo no dia, por 7 dias seguidos'}
+            />
+            {proximoPassoSugerido && !proximoPasso.trim() && (
+              <p className="mt-1 text-xs text-ink-muted">
+                Se deixar em branco, uso: “{proximoPassoSugerido}”.
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button onClick={baixarPdf} disabled={gerandoPdf}>
+                {gerandoPdf ? 'Gerando PDF…' : 'Baixar relatório em PDF'}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const texto = resumoWhatsApp()
+                  if (texto) {
+                    window.open(
+                      `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`,
+                      '_blank',
+                      'noopener',
+                    )
+                  }
+                }}
+              >
+                Enviar pelo WhatsApp
+              </Button>
+              <Button variant="secondary" onClick={copiarResumo}>
+                Copiar resumo
+              </Button>
+            </div>
+          </Card>
+        </>
+      )}
+
+      <Card>
+        <TituloSecao
+          acao={
+            <Button
+              variant="secondary"
+              onClick={() => setFolha({ tipo: 'plano' })}
+              className="px-3 py-1.5 text-xs"
+            >
+              Novo combinado
+            </Button>
+          }
+        >
+          Plano de ação
+        </TituloSecao>
+        {plano.length === 0 ? (
+          <p className="text-sm text-ink-secondary">
+            Nenhum combinado ainda. Comece com um passo pequeno e com prazo — é o que a família
+            consegue cumprir.
+          </p>
+        ) : (
+          <ul className="divide-y divide-hairline">
+            {plano.map((item) => (
+              <li key={item.id} className="py-3">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={clsx(
+                        'text-sm font-semibold text-ink',
+                        item.status === 'cumprido' && 'text-ink-muted line-through',
+                      )}
+                    >
+                      {item.titulo}
+                    </p>
+                    {item.descricao && (
+                      <p className="mt-0.5 text-sm text-ink-secondary">{item.descricao}</p>
+                    )}
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {[
+                        item.categoriaNome || null,
+                        item.tetoValor != null ? `teto de ${formatBRL(item.tetoValor)}` : null,
+                        item.prazo ? `até ${formatarData(item.prazo)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Sem prazo definido'}
+                    </p>
+                  </div>
+                  <Selo tom={TOM_STATUS_PLANO[item.status]}>{ROTULO_STATUS_PLANO[item.status]}</Selo>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                  {item.status !== 'cumprido' && (
+                    <BotaoTexto onClick={() => mudarPlano(item, 'cumprido')}>
+                      Marcar cumprido
+                    </BotaoTexto>
+                  )}
+                  {item.status === 'combinado' && (
+                    <BotaoTexto onClick={() => mudarPlano(item, 'atrasado')}>
+                      Marcar atrasado
+                    </BotaoTexto>
+                  )}
+                  <BotaoTexto onClick={() => setFolha({ tipo: 'plano', editando: item })}>
+                    Editar
+                  </BotaoTexto>
+                  <BotaoTexto
+                    perigo
+                    onClick={() =>
+                      setFolha({
+                        tipo: 'excluir',
+                        rotulo: `O combinado "${item.titulo}" sai do plano.`,
+                        acao: async () => {
+                          await excluirRegistroConsultor('plano', item.id)
+                          await recarregar()
+                        },
+                      })
+                    }
+                  >
+                    Excluir
+                  </BotaoTexto>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <TituloSecao
+            acao={
+              <Button
+                variant="secondary"
+                onClick={() => setFolha({ tipo: 'reuniao' })}
+                className="px-3 py-1.5 text-xs"
+              >
+                Agendar
+              </Button>
+            }
+          >
+            Reuniões
+          </TituloSecao>
+          {reunioes.length === 0 ? (
+            <p className="text-sm text-ink-secondary">Nenhuma reunião registrada ainda.</p>
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {reunioes.map((reuniao) => (
+                <li key={reuniao.id} className="py-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="flex-1 text-sm font-semibold text-ink">
+                      {formatarQuando(reuniao.quando)}
+                    </p>
+                    <Selo
+                      tom={
+                        reuniao.status === 'realizada'
+                          ? 'good'
+                          : reuniao.status === 'agendada'
+                            ? 'warn'
+                            : 'neutro'
+                      }
+                    >
+                      {ROTULO_STATUS_REUNIAO[reuniao.status]}
+                    </Selo>
+                  </div>
+                  {reuniao.pauta && (
+                    <p className="mt-1 text-sm text-ink-secondary">
+                      <strong className="text-ink">Pauta:</strong> {reuniao.pauta}
+                    </p>
+                  )}
+                  {reuniao.decisoes && (
+                    <p className="mt-1 text-sm text-ink-secondary">
+                      <strong className="text-ink">Decisões:</strong> {reuniao.decisoes}
+                    </p>
+                  )}
+                  {reuniao.proximaData && (
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Próxima: {formatarData(reuniao.proximaData)}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-x-4">
+                    <BotaoTexto onClick={() => setFolha({ tipo: 'reuniao', editando: reuniao })}>
+                      Editar / registrar decisões
+                    </BotaoTexto>
+                    <BotaoTexto
+                      perigo
+                      onClick={() =>
+                        setFolha({
+                          tipo: 'excluir',
+                          rotulo: `A reunião de ${formatarQuando(reuniao.quando)} sai do histórico.`,
+                          acao: async () => {
+                            await excluirRegistroConsultor('reuniao', reuniao.id)
+                            await recarregar()
+                          },
+                        })
+                      }
+                    >
+                      Excluir
+                    </BotaoTexto>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card>
+          <TituloSecao
+            acao={
+              <Button
+                variant="secondary"
+                onClick={() => setFolha({ tipo: 'nota' })}
+                className="px-3 py-1.5 text-xs"
+              >
+                Nova nota
+              </Button>
+            }
+          >
+            Orientações e notas
+          </TituloSecao>
+          {notas.length === 0 ? (
+            <p className="text-sm text-ink-secondary">
+              Nenhuma orientação ainda. Uma frase curta e clara vale mais que um textão.
+            </p>
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {notas.map((nota) => (
+                <li key={nota.id} className="py-3">
+                  <p className="whitespace-pre-wrap text-sm text-ink">{nota.texto}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Selo tom={nota.visivelFamilia ? 'good' : 'neutro'}>
+                      {nota.visivelFamilia ? 'A família vê' : 'Só você vê'}
+                    </Selo>
+                    <span className="text-xs text-ink-muted">{formatarData(nota.criadoEm)}</span>
+                    <BotaoTexto onClick={() => setFolha({ tipo: 'nota', editando: nota })}>
+                      Editar
+                    </BotaoTexto>
+                    <BotaoTexto
+                      perigo
+                      onClick={() =>
+                        setFolha({
+                          tipo: 'excluir',
+                          rotulo: 'Esta nota sai da ficha da família.',
+                          acao: async () => {
+                            await excluirRegistroConsultor('nota', nota.id)
+                            await recarregar()
+                          },
+                        })
+                      }
+                    >
+                      Excluir
+                    </BotaoTexto>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card>
+        <TituloSecao
+          acao={
+            <Button
+              variant="secondary"
+              onClick={() => setFolha({ tipo: 'honorario' })}
+              className="px-3 py-1.5 text-xs"
+            >
+              Lançar honorário
+            </Button>
+          }
+        >
+          Honorários desta família
+        </TituloSecao>
+        <ListaHonorarios honorarios={honorarios} aoMudar={recarregar} />
+      </Card>
+
+      <Card>
+        <TituloSecao>Encerrar o acompanhamento</TituloSecao>
+        <p className="text-sm text-ink-secondary">
+          Ao revogar, você perde o acesso aos dados desta família na hora. O plano, as reuniões e
+          os honorários que você registrou continuam no seu painel.
+        </p>
+        <Button variant="danger" onClick={() => setFolha({ tipo: 'revogar' })} className="mt-3">
+          Revogar acesso a esta família
+        </Button>
+      </Card>
+
+      {folha?.tipo === 'plano' && (
+        <FolhaPlano
+          vinculoId={vinculo.id}
+          editando={folha.editando}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregar}
+        />
+      )}
+      {folha?.tipo === 'reuniao' && (
+        <FolhaReuniao
+          vinculoId={vinculo.id}
+          editando={folha.editando}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregar}
+        />
+      )}
+      {folha?.tipo === 'nota' && (
+        <FolhaNota
+          vinculoId={vinculo.id}
+          editando={folha.editando}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregar}
+        />
+      )}
+      {folha?.tipo === 'honorario' && (
+        <FolhaHonorario
+          vinculos={[vinculo]}
+          vinculoFixo={vinculo.id}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregar}
+        />
+      )}
+      {folha?.tipo === 'revogar' && (
+        <FolhaConfirmar
+          titulo={`Revogar acesso a ${vinculo.nomeFamilia}?`}
+          texto="Você deixa de ver os dados desta família imediatamente. Para voltar a acompanhar, será preciso um novo convite e uma nova autorização dela."
+          rotuloConfirmar="Sim, revogar acesso"
+          fechar={() => setFolha(null)}
+          aoConfirmar={async () => {
+            await revogarVinculoConsultor(vinculo.id)
+            await recarregar()
+            voltar()
+          }}
+        />
+      )}
+      {folha?.tipo === 'excluir' && (
+        <FolhaConfirmar
+          titulo="Excluir mesmo?"
+          texto={folha.rotulo}
+          rotuloConfirmar="Excluir"
+          fechar={() => setFolha(null)}
+          aoConfirmar={folha.acao}
+        />
+      )}
+    </div>
+  )
+}

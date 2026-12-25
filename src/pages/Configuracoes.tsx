@@ -9,6 +9,7 @@ import type { Moeda } from '../domain/types'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import FamiliaCard from '../components/FamiliaCard'
+import ConsultorCard from '../components/ConsultorCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
 
 function CotacoesCard() {
@@ -208,6 +209,8 @@ export default function Configuracoes() {
         </Card>
 
         <FamiliaCard />
+
+        <ConsultorCard />
 
         <CotacoesCard />
 
