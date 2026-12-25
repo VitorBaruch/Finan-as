@@ -164,10 +164,10 @@ export default function Configuracoes() {
         <Card>
           <h3 className="mb-2 text-sm font-semibold text-ink">Onde ficam seus dados</h3>
           <p className="text-sm text-ink-secondary">
-            Este app não usa servidor: tudo é salvo apenas dentro deste navegador, neste computador. Isso significa que,
-            se você limpar os dados de navegação, usar aba anônima ou trocar de navegador/computador, os dados{' '}
-            <strong>não estarão lá</strong>. Faça backups com frequência e guarde o arquivo em algum lugar seguro (ex:
-            Google Drive, OneDrive).
+            Seus dados ficam salvos neste aparelho e, quando você está logado, sincronizam com a sua conta na nuvem
+            (Supabase). Sem login, vale só o aparelho: limpar os dados de navegação ou trocar de navegador apaga o
+            que não foi sincronizado. Mesmo logado, faça backup com frequência e guarde o arquivo em lugar seguro
+            (ex: Google Drive) — o backup inclui anexos e ajustes que não vão para a nuvem.
           </p>
           <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
             <div>

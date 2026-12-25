@@ -51,3 +51,19 @@ npm run lint
 | `VITE_SUPABASE_ANON_KEY` | Chave anon/publishable (pública; a proteção é o RLS) |
 
 Nunca coloque `service_role` ou segredos do Stripe no front-end.
+
+## Documentação
+
+- [`docs/sincronizacao.md`](docs/sincronizacao.md) — como funciona o sync
+  local-first com o Supabase, IDs e regras de conflito.
+- [`docs/backup-e-restauracao.md`](docs/backup-e-restauracao.md) — rotina de
+  backup (app, painel Supabase e `pg_dump`) e como restaurar.
+- [`docs/plano-pk-user-id.md`](docs/plano-pk-user-id.md) — plano (não
+  executado) para migrar a PK para `(user_id, id)` antes de abrir para
+  outros usuários.
+- [`docs/notificacoes-e-pwa.md`](docs/notificacoes-e-pwa.md) — notificações
+  locais via service worker, limites reais e o desenho de um push futuro.
+- [`supabase/migrations/`](supabase/migrations/) — esquema versionado:
+  `20260925_esquema_inicial.sql` é a reconstrução de referência das tabelas
+  sincronizadas + assinaturas (não rodar contra produção) e
+  `20261225_ids_by_default.sql` é a alteração já aplicada dos ids.

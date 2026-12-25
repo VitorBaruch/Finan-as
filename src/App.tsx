@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { ThemeProvider } from './contexts/ThemeContext'
@@ -8,36 +8,43 @@ import { AuthProvider } from './cloud/AuthContext'
 import { seedIfEmpty } from './db/seed'
 import { ativarAuditoria } from './db/auditoria'
 import { gerarLancamentosPendentes } from './domain/recorrencia'
-import Dashboard from './pages/Dashboard'
-import Lancamentos from './pages/Lancamentos'
-import PlanoDeContas from './pages/PlanoDeContas'
-import Contas from './pages/Contas'
-import Cartoes from './pages/Cartoes'
-import DRE from './pages/DRE'
-import FluxoDeCaixa from './pages/FluxoDeCaixa'
-import Metas from './pages/Metas'
-import Patrimonio from './pages/Patrimonio'
-import Indicadores from './pages/Indicadores'
-import Configuracoes from './pages/Configuracoes'
-import CalculadoraSalario from './pages/CalculadoraSalario'
-import Orcamento from './pages/Orcamento'
-import Recorrencias from './pages/Recorrencias'
-import DivisaoDespesas from './pages/DivisaoDespesas'
-import Projecao from './pages/Projecao'
-import Importar from './pages/Importar'
-import Regras from './pages/Regras'
-import Comparativo from './pages/Comparativo'
-import Auditoria from './pages/Auditoria'
-import Simulador from './pages/Simulador'
-import PlanejadorDividas from './pages/PlanejadorDividas'
-import Diagnostico from './pages/Diagnostico'
-import Academia from './pages/Academia'
-import Consultor from './pages/Consultor'
-import DiagnosticoCfo from './pages/DiagnosticoCfo'
-import SimuladorCfo from './pages/SimuladorCfo'
-import Planos from './pages/Planos'
-import Termos from './pages/Termos'
-import Privacidade from './pages/Privacidade'
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Lancamentos = lazy(() => import('./pages/Lancamentos'))
+const PlanoDeContas = lazy(() => import('./pages/PlanoDeContas'))
+const Contas = lazy(() => import('./pages/Contas'))
+const Cartoes = lazy(() => import('./pages/Cartoes'))
+const DRE = lazy(() => import('./pages/DRE'))
+const FluxoDeCaixa = lazy(() => import('./pages/FluxoDeCaixa'))
+const Metas = lazy(() => import('./pages/Metas'))
+const Patrimonio = lazy(() => import('./pages/Patrimonio'))
+const Indicadores = lazy(() => import('./pages/Indicadores'))
+const Configuracoes = lazy(() => import('./pages/Configuracoes'))
+const CalculadoraSalario = lazy(() => import('./pages/CalculadoraSalario'))
+const Orcamento = lazy(() => import('./pages/Orcamento'))
+const Recorrencias = lazy(() => import('./pages/Recorrencias'))
+const DivisaoDespesas = lazy(() => import('./pages/DivisaoDespesas'))
+const Projecao = lazy(() => import('./pages/Projecao'))
+const Importar = lazy(() => import('./pages/Importar'))
+const Regras = lazy(() => import('./pages/Regras'))
+const Comparativo = lazy(() => import('./pages/Comparativo'))
+const Auditoria = lazy(() => import('./pages/Auditoria'))
+const Simulador = lazy(() => import('./pages/Simulador'))
+const PlanejadorDividas = lazy(() => import('./pages/PlanejadorDividas'))
+const Diagnostico = lazy(() => import('./pages/Diagnostico'))
+const Academia = lazy(() => import('./pages/Academia'))
+const Consultor = lazy(() => import('./pages/Consultor'))
+const DiagnosticoCfo = lazy(() => import('./pages/DiagnosticoCfo'))
+const SimuladorCfo = lazy(() => import('./pages/SimuladorCfo'))
+const Planos = lazy(() => import('./pages/Planos'))
+const Termos = lazy(() => import('./pages/Termos'))
+const Privacidade = lazy(() => import('./pages/Privacidade'))
+
+// Experiência principal nova (quatro perguntas) — também sob demanda.
+const Hoje = lazy(() => import('./pages/nova/Hoje'))
+const Vencimentos = lazy(() => import('./pages/nova/Vencimentos'))
+const OrcamentoVivo = lazy(() => import('./pages/nova/OrcamentoVivo'))
+const Casal = lazy(() => import('./pages/nova/Casal'))
+const Fechamento = lazy(() => import('./pages/nova/Fechamento'))
 
 export default function App() {
   const [pronto, setPronto] = useState(false)
@@ -57,15 +64,21 @@ export default function App() {
       <VisaoProvider>
         <ConsultorBrandingProvider>
           <HashRouter>
+          <Suspense fallback={<p className="px-4 py-10 text-sm text-ink-secondary">Carregando…</p>}>
           <Routes>
             <Route element={<Layout />}>
-              <Route index element={<Dashboard />} />
+              <Route index element={<Hoje />} />
+              <Route path="vencimentos" element={<Vencimentos />} />
+              <Route path="orcamento" element={<OrcamentoVivo />} />
+              <Route path="casal" element={<Casal />} />
+              <Route path="fechamento" element={<Fechamento />} />
+              <Route path="dashboard" element={<Dashboard />} />
               <Route path="lancamentos" element={<Lancamentos />} />
               <Route path="calculadora-salario" element={<CalculadoraSalario />} />
               <Route path="plano-de-contas" element={<PlanoDeContas />} />
               <Route path="contas" element={<Contas />} />
               <Route path="cartoes" element={<Cartoes />} />
-              <Route path="orcamento" element={<Orcamento />} />
+              <Route path="orcamento-detalhado" element={<Orcamento />} />
               <Route path="recorrencias" element={<Recorrencias />} />
               <Route path="dre" element={<DRE />} />
               <Route path="fluxo-de-caixa" element={<FluxoDeCaixa />} />
@@ -91,6 +104,7 @@ export default function App() {
               <Route path="privacidade" element={<Privacidade />} />
             </Route>
           </Routes>
+          </Suspense>
           </HashRouter>
         </ConsultorBrandingProvider>
       </VisaoProvider>

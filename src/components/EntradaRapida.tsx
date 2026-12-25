@@ -1,132 +1,188 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import clsx from 'clsx'
 import { db } from '../db/db'
-import { interpretarEntradaRapida } from '../domain/entradaRapida'
+import { interpretarTextoLancamento } from '../domain/parseTexto'
+import { titularesDisponiveis } from '../domain/reports'
 import { atalhosFrequentes, descricoesRecentes, padroesMaisUsados, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
-import { formatBRL } from '../domain/format'
+import { formatBRL, hojeISO } from '../domain/format'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { Button, Input, Select } from './ui'
 
-function hoje() {
-  return new Date().toISOString().slice(0, 10)
-}
+type TipoEntrada = 'despesa' | 'receita'
 
 /**
- * Lançamento ultra-rápido de uma despesa (ex: "Uber 25,90"), reaproveitado tanto no card do Dashboard quanto
- * no botão flutuante disponível em qualquer tela. Enquanto o usuário digita, sugere categoria e conta com base
- * no último lançamento com a mesma descrição — pra não ter que escolher tudo de novo toda vez que repete o
- * mesmo tipo de gasto pequeno do dia a dia.
+ * Lançamento ultra-rápido por texto ("Uber 25,90", "+Salário 3260", "Mercado 180 Nicole"),
+ * reaproveitado no botão + de qualquer tela e na tela Hoje. Entende valor, receita/despesa,
+ * titular citado no texto e sugere categoria; o resto vem do último lançamento parecido ou
+ * dos padrões mais usados, pra lançar em um toque.
  */
 export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
-  const categoriasDespesa = (categorias ?? []).filter((c) => c.tipo === 'despesa')
 
-  const [textoRapido, setTextoRapido] = useState('')
-  const [contaRapida, setContaRapida] = useState(0)
-  const [categoriaRapida, setCategoriaRapida] = useState(0)
-  const [erroRapido, setErroRapido] = useState<string | null>(null)
-  const [ultimaSugestao, setUltimaSugestao] = useState<{ contaId: number; categoriaId: number } | null>(null)
-  const [dicaUltimoUso, setDicaUltimoUso] = useState<string | null>(null)
+  const [texto, setTexto] = useState('')
+  const [tipoManual, setTipoManual] = useState<TipoEntrada | null>(null)
+  const [contaId, setContaId] = useState(0)
+  const [categoriaId, setCategoriaId] = useState(0)
+  const [titular, setTitular] = useState('')
+  const [erro, setErro] = useState<string | null>(null)
   const [sucesso, setSucesso] = useState<string | null>(null)
+  const [dica, setDica] = useState<string | null>(null)
   const [padroesAplicados, setPadroesAplicados] = useState(false)
+  const [ultimaSugestao, setUltimaSugestao] = useState<{ contaId: number; categoriaId: number } | null>(null)
 
+  const titulares = useMemo(
+    () => titularesDisponiveis(contas ?? [], lancamentos ?? []),
+    [contas, lancamentos],
+  )
+  const interpretado = useMemo(
+    () => interpretarTextoLancamento(texto, categorias ?? [], titulares),
+    [texto, categorias, titulares],
+  )
+  const tipo: TipoEntrada = tipoManual ?? interpretado.tipo
+  const categoriasDoTipo = (categorias ?? []).filter((c) => c.tipo === tipo)
   const descricoes = lancamentos ? descricoesRecentes(lancamentos) : []
   const atalhos = lancamentos ? atalhosFrequentes(lancamentos) : []
 
-  // Padrão inteligente: última conta/categoria usadas (localStorage) ou as mais frequentes no histórico.
-  // Assim o lançamento do dia a dia é digitar "Uber 25,90" e tocar em Adicionar, sem escolher nada.
+  // Padrão inteligente: última conta/categoria usadas ou as mais frequentes no histórico.
   useEffect(() => {
-    if (padroesAplicados || !lancamentos || !contas) return
+    if (padroesAplicados || !lancamentos || !contas || !categorias) return
     const salvo = (() => {
       try {
-        return JSON.parse(localStorage.getItem('entrada-rapida-padroes') ?? 'null') as { contaId?: number; categoriaId?: number } | null
+        return JSON.parse(localStorage.getItem('entrada-rapida-padroes') ?? 'null') as
+          | { contaId?: number; categoriaId?: number }
+          | null
       } catch {
         return null
       }
     })()
     const frequentes = padroesMaisUsados(lancamentos)
-    const contaId = salvo?.contaId && contas.some((c) => c.id === salvo.contaId) ? salvo.contaId : frequentes.contaId
-    const categoriaId =
-      salvo?.categoriaId && categoriasDespesa.some((c) => c.id === salvo.categoriaId) ? salvo.categoriaId : frequentes.categoriaId
-    if (contaId) setContaRapida(contaId)
-    if (categoriaId) setCategoriaRapida(categoriaId)
+    const contaPadrao =
+      salvo?.contaId && contas.some((c) => c.id === salvo.contaId) ? salvo.contaId : frequentes.contaId
+    const categoriaPadrao =
+      salvo?.categoriaId && categorias.some((c) => c.id === salvo.categoriaId)
+        ? salvo.categoriaId
+        : frequentes.categoriaId
+    if (contaPadrao) setContaId(contaPadrao)
+    if (categoriaPadrao) setCategoriaId(categoriaPadrao)
     setPadroesAplicados(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lancamentos, contas, categorias])
+  }, [lancamentos, contas, categorias, padroesAplicados])
 
+  // Ao digitar, sugere conta/categoria do último lançamento com a mesma descrição
+  // e aplica titular/categoria entendidos do texto, sem atropelar escolha manual recente.
   useEffect(() => {
-    const { descricao } = interpretarEntradaRapida(textoRapido)
-    if (!descricao || !lancamentos) {
-      setDicaUltimoUso(null)
+    if (interpretado.titular) setTitular(interpretado.titular)
+    if (interpretado.categoriaSugeridaId) {
+      setCategoriaId((atual) =>
+        atual === 0 || atual === ultimaSugestao?.categoriaId ? interpretado.categoriaSugeridaId! : atual,
+      )
+    }
+    if (!interpretado.descricao || !lancamentos) {
+      setDica(null)
       return
     }
-    const match = ultimoLancamentoComDescricao(descricao, lancamentos)
+    const match = ultimoLancamentoComDescricao(interpretado.descricao, lancamentos)
     if (!match) {
-      setDicaUltimoUso(null)
+      setDica(null)
       return
     }
-
-    setContaRapida((atual) => (atual === 0 || atual === ultimaSugestao?.contaId ? match.contaId : atual))
-    setCategoriaRapida((atual) =>
-      atual === 0 || atual === ultimaSugestao?.categoriaId ? (match.categoriaId ?? atual) : atual,
-    )
+    setContaId((atual) => (atual === 0 || atual === ultimaSugestao?.contaId ? match.contaId : atual))
+    if (!interpretado.categoriaSugeridaId && match.categoriaId) {
+      setCategoriaId((atual) =>
+        atual === 0 || atual === ultimaSugestao?.categoriaId ? match.categoriaId! : atual,
+      )
+    }
     setUltimaSugestao({ contaId: match.contaId, categoriaId: match.categoriaId ?? 0 })
-
     const conta = contas?.find((c) => c.id === match.contaId)
-    setDicaUltimoUso(
+    setDica(
       `Última vez: ${formatMoeda(match.valor, moedaDaConta(conta))} · ${categorias?.find((c) => c.id === match.categoriaId)?.nome ?? '—'} · ${conta?.nome ?? '—'}`,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [textoRapido, lancamentos])
+  }, [texto, lancamentos])
 
-  async function adicionarRapido() {
-    setErroRapido(null)
+  // Se o tipo muda e a categoria escolhida é do outro tipo, limpa para não lançar errado.
+  useEffect(() => {
+    if (categoriaId && categorias && !categoriasDoTipo.some((c) => c.id === categoriaId)) {
+      setCategoriaId(interpretado.categoriaSugeridaId ?? 0)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipo])
+
+  async function adicionar() {
+    setErro(null)
     setSucesso(null)
-    const { valor, descricao } = interpretarEntradaRapida(textoRapido)
-    if (!valor || valor <= 0) return setErroRapido('Digite um valor (ex: "Uber 25,90").')
-    if (!descricao) return setErroRapido('Digite uma descrição junto com o valor.')
-    if (!contaRapida) return setErroRapido('Selecione a conta.')
-    if (!categoriaRapida) return setErroRapido('Selecione a categoria.')
+    const { valor, descricao } = interpretado
+    if (!valor || valor <= 0) return setErro('Digite um valor (ex: "Uber 25,90" ou "+Salário 3260").')
+    if (!descricao) return setErro('Digite uma descrição junto com o valor.')
+    if (!contaId) return setErro('Selecione a conta.')
+    if (!categoriaId) return setErro('Selecione a categoria.')
 
     await db.transaction('rw', [db.lancamentos, db.auditoria], () =>
       db.lancamentos.add({
-        data: hoje(),
+        data: hojeISO(),
         descricao,
         valor,
-        tipo: 'despesa',
-        categoriaId: categoriaRapida,
-        contaId: contaRapida,
+        tipo,
+        categoriaId,
+        contaId,
         status: 'realizado',
+        ...(titular ? { titular } : {}),
       }),
     )
     try {
-      localStorage.setItem('entrada-rapida-padroes', JSON.stringify({ contaId: contaRapida, categoriaId: categoriaRapida }))
+      localStorage.setItem('entrada-rapida-padroes', JSON.stringify({ contaId, categoriaId }))
     } catch {
       // sem localStorage o padrão volta a ser o mais frequente; não bloqueia o lançamento
     }
-    setTextoRapido('')
+    setTexto('')
+    setTipoManual(null)
     setUltimaSugestao(null)
-    setDicaUltimoUso(null)
-    setSucesso(`Lançado: ${descricao} · ${formatBRL(valor)}`)
+    setDica(null)
+    setSucesso(`Lançado: ${descricao} · ${tipo === 'receita' ? '+' : '−'}${formatBRL(valor)}`)
     onSucesso?.()
   }
 
-  if ((contas ?? []).length === 0) return null
+  if ((contas ?? []).length === 0) {
+    return <p className="text-sm text-ink-secondary">Cadastre uma conta em Contas para começar a lançar.</p>
+  }
 
   return (
     <div>
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Tipo de lançamento">
+        {(['despesa', 'receita'] as TipoEntrada[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tipo === t}
+            onClick={() => setTipoManual(t)}
+            className={clsx(
+              'rounded-xl px-3 py-2 text-sm font-semibold capitalize transition',
+              tipo === t
+                ? t === 'receita'
+                  ? 'bg-[var(--c-good)] text-white shadow'
+                  : 'bg-gradient-to-b from-accent to-accent-hover text-white shadow'
+                : 'text-ink-secondary hover:text-ink',
+            )}
+          >
+            {t === 'despesa' ? 'Saiu' : 'Entrou'}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-[180px] flex-1">
           <Input
-            value={textoRapido}
-            onChange={(e) => setTextoRapido(e.target.value)}
-            placeholder='Ex: "Uber 25,90"'
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            placeholder={tipo === 'receita' ? 'Ex: "+Salário 3260" ou "Freelance 400"' : 'Ex: "Uber 25,90" ou "Mercado 180"'}
             list="entrada-rapida-descricoes"
             autoFocus
             enterKeyHint="done"
-            onKeyDown={(e) => e.key === 'Enter' && adicionarRapido()}
+            aria-label="Descrição e valor do lançamento"
+            onKeyDown={(e) => e.key === 'Enter' && adicionar()}
           />
           <datalist id="entrada-rapida-descricoes">
             {descricoes.map((d) => (
@@ -134,24 +190,51 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
             ))}
           </datalist>
         </div>
-        <Select value={contaRapida || ''} onChange={(e) => setContaRapida(Number(e.target.value))} className="w-40">
+        <Select value={contaId || ''} onChange={(e) => setContaId(Number(e.target.value))} className="w-40" aria-label="Conta">
           <option value="">Conta</option>
-          {(contas ?? []).map((c) => (
+          {(contas ?? []).filter((c) => !c.arquivada).map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
             </option>
           ))}
         </Select>
-        <Select value={categoriaRapida || ''} onChange={(e) => setCategoriaRapida(Number(e.target.value))} className="w-48">
+        <Select
+          value={categoriaId || ''}
+          onChange={(e) => setCategoriaId(Number(e.target.value))}
+          className="w-48"
+          aria-label="Categoria"
+        >
           <option value="">Categoria</option>
-          {categoriasDespesa.map((c) => (
+          {categoriasDoTipo.map((c) => (
             <option key={c.id} value={c.id}>
               {c.grupo} · {c.nome}
             </option>
           ))}
         </Select>
-        <Button onClick={adicionarRapido}>Adicionar</Button>
+        {titulares.length > 0 && (
+          <Select value={titular} onChange={(e) => setTitular(e.target.value)} className="w-36" aria-label="Titular">
+            <option value="">Casal</option>
+            {titulares.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Button onClick={adicionar}>Adicionar</Button>
       </div>
+
+      {interpretado.valor != null && interpretado.descricao && (
+        <p className="mt-2 text-xs text-ink-secondary" aria-live="polite">
+          Entendi: <strong className="text-ink">{interpretado.descricao}</strong> ·{' '}
+          {tipo === 'receita' ? 'entrada' : 'saída'} de {formatBRL(interpretado.valor)}
+          {titular ? ` · ${titular}` : ''}
+          {interpretado.categoriaSugeridaId
+            ? ` · ${categorias?.find((c) => c.id === interpretado.categoriaSugeridaId)?.nome ?? ''}`
+            : ''}
+        </p>
+      )}
+
       {atalhos.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {atalhos.map((a) => (
@@ -159,9 +242,10 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
               key={a.descricao}
               type="button"
               onClick={() => {
-                setTextoRapido(`${a.descricao} ${a.valor.toFixed(2).replace('.', ',')}`)
-                setContaRapida(a.contaId)
-                if (a.categoriaId) setCategoriaRapida(a.categoriaId)
+                setTexto(`${a.descricao} ${a.valor.toFixed(2).replace('.', ',')}`)
+                setTipoManual('despesa')
+                setContaId(a.contaId)
+                if (a.categoriaId) setCategoriaId(a.categoriaId)
                 setSucesso(null)
               }}
               className="rounded-full border border-hairline-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink active:bg-hairline-strong/40"
@@ -171,10 +255,21 @@ export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
           ))}
         </div>
       )}
-      {sucesso && <p className="mt-2 text-xs font-medium text-[#0ca30c]">{sucesso}</p>}
-      {dicaUltimoUso && <p className="mt-2 text-xs text-ink-muted">{dicaUltimoUso}</p>}
-      {erroRapido && <p className="mt-2 text-xs font-medium text-[#d03b3b]">{erroRapido}</p>}
-      <p className="mt-2 text-xs text-ink-muted">Lança como despesa realizada hoje. Para receitas ou transferências, use "Lançamentos".</p>
+      {sucesso && (
+        <p className="mt-2 text-xs font-medium text-[var(--c-good)]" aria-live="polite">
+          {sucesso}
+        </p>
+      )}
+      {dica && <p className="mt-2 text-xs text-ink-muted">{dica}</p>}
+      {erro && (
+        <p className="mt-2 text-xs font-medium text-[var(--c-bad)]" role="alert">
+          {erro}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-ink-muted">
+        Lança como realizado hoje. Comece com + ou escreva "salário/freelance" para receita; cite o nome de quem
+        pagou para marcar o titular.
+      </p>
     </div>
   )
 }

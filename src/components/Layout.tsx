@@ -6,6 +6,7 @@ import { LoginNuvem } from './LoginNuvem'
 import { TelaLogin, CHAVE_MODO_LOCAL } from './TelaLogin'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { EntradaRapida } from './EntradaRapida'
+import { BoletoRapido } from './BoletoRapido'
 import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
 
@@ -15,10 +16,18 @@ interface LinkNav {
   end?: boolean
 }
 
+const LINKS_PRINCIPAIS: (LinkNav & { icone: string })[] = [
+  { to: '/', label: 'Hoje', end: true, icone: 'M3 10.5L10 4l7 6.5M5.5 9v7h9V9' },
+  { to: '/vencimentos', label: 'Vencimentos', icone: 'M4 5.5h12M4 5.5v10h12v-10M4 8.5h12M7 3.5v3M13 3.5v3' },
+  { to: '/orcamento', label: 'Orçamento', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
+  { to: '/casal', label: 'Casal', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
+  { to: '/fechamento', label: 'Fechamento', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
+]
+
 const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
   {
     titulo: null,
-    links: [{ to: '/', label: 'Dashboard', end: true }],
+    links: [{ to: '/dashboard', label: 'Dashboard clássico' }],
   },
   {
     titulo: 'Movimentação',
@@ -36,7 +45,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
     links: [
       { to: '/plano-de-contas', label: 'Plano de Contas' },
       { to: '/contas', label: 'Contas' },
-      { to: '/orcamento', label: 'Orçamento' },
+      { to: '/orcamento-detalhado', label: 'Orçamento detalhado' },
     ],
   },
   {
@@ -110,7 +119,7 @@ function itemRecolhidoClasse({ isActive }: { isActive: boolean }) {
 
 function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void; recolhido?: boolean }) {
   if (recolhido) {
-    const todos: LinkNav[] = [...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
+    const todos: LinkNav[] = [...LINKS_PRINCIPAIS, ...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
     return (
       <nav className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pb-6">
         {todos.map((link) => (
@@ -135,7 +144,20 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
         <p className="mb-1 px-0 text-xs font-semibold uppercase tracking-wide text-ink-muted">Visão</p>
         <SeletorVisao />
       </div>
-      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6">
+      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6" aria-label="Navegação principal e mais ferramentas">
+        <div className="flex flex-col gap-1">
+          {LINKS_PRINCIPAIS.map((link) => (
+            <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar}>
+              <span className="flex items-center gap-2.5">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                  <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {link.label}
+              </span>
+            </NavLink>
+          ))}
+        </div>
+        <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Mais</p>
         {GRUPOS_NAV.map((grupo, i) => (
           <div key={i} className="flex flex-col gap-1">
             {grupo.titulo && (
@@ -213,47 +235,110 @@ function MarcaApp({ comSubtitulo = true }: { comSubtitulo?: boolean }) {
   )
 }
 
-function BotaoFlutuanteEntradaRapida() {
-  const [aberto, setAberto] = useState(false)
-
+function ModalLancamento({ aberto, fechar }: { aberto: boolean; fechar: () => void }) {
+  const [aba, setAba] = useState<'texto' | 'boleto'>('texto')
+  if (!aberto) return null
   return (
-    <>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8 sm:items-center" role="dialog" aria-modal="true" aria-label="Novo lançamento">
+      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white/85 p-5 shadow-xl backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/90">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="font-display text-lg font-semibold text-ink">Novo lançamento</h3>
+          <button onClick={fechar} aria-label="Fechar" className="rounded-md p-1 text-ink-secondary hover:bg-surface-2">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Forma de lançar">
+          {([['texto', 'Escrevendo'], ['boleto', 'Boleto']] as const).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              role="tab"
+              aria-selected={aba === valor}
+              onClick={() => setAba(valor)}
+              className={clsx(
+                'rounded-xl px-3 py-2 text-sm font-semibold transition',
+                aba === valor ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow' : 'text-ink-secondary hover:text-ink',
+              )}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} /> : <BoletoRapido onSucesso={fechar} />}
+      </div>
+    </div>
+  )
+}
+
+function BotaoFlutuanteEntradaRapida({ abrir }: { abrir: () => void }) {
+  return (
+    <button
+      onClick={abrir}
+      aria-label="Novo lançamento"
+      title="Novo lançamento"
+      className="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
+    >
+      <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M10 3v14M3 10h14" strokeLinecap="round" />
+      </svg>
+    </button>
+  )
+}
+
+/** Barra inferior do celular: as quatro perguntas + lançar no centro. "Mais" abre a gaveta completa. */
+function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => void; abrirMenu: () => void }) {
+  const itens = LINKS_PRINCIPAIS.slice(0, 4)
+  const classe = ({ isActive }: { isActive: boolean }) =>
+    clsx(
+      'flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[11px] font-semibold transition',
+      isActive ? 'text-accent' : 'text-ink-muted hover:text-ink',
+    )
+  return (
+    <nav
+      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-end gap-1 rounded-3xl border border-hairline bg-surface/92 px-2 py-1.5 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur-xl lg:hidden"
+      aria-label="Navegação principal"
+    >
+      {itens.slice(0, 2).map((link) => (
+        <NavLink key={link.to} to={link.to} end={link.end} className={classe}>
+          <svg width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {link.label}
+        </NavLink>
+      ))}
       <button
-        onClick={() => setAberto(true)}
-        aria-label="Adicionar gasto rápido"
-        title="Adicionar gasto rápido"
-        className="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 hover:opacity-90"
+        type="button"
+        onClick={abrirLancamento}
+        aria-label="Novo lançamento"
+        className="-mt-7 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/40 ring-4 ring-[var(--c-page)] transition active:scale-95"
       >
-        <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9">
           <path d="M10 3v14M3 10h14" strokeLinecap="round" />
         </svg>
       </button>
-
-      {aberto && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-10 sm:items-center">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white/80 p-5 shadow-xl backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/85">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-ink">Gasto rápido</h3>
-              <button
-                onClick={() => setAberto(false)}
-                aria-label="Fechar"
-                className="rounded-md p-1 text-ink-secondary hover:bg-surface-2"
-              >
-                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
-                </svg>
-              </button>
-            </div>
-            <EntradaRapida onSucesso={() => setAberto(false)} />
-          </div>
-        </div>
-      )}
-    </>
+      {itens.slice(2).map((link) => (
+        <NavLink key={link.to} to={link.to} end={link.end} className={classe}>
+          <svg width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {link.label}
+        </NavLink>
+      ))}
+      <button type="button" onClick={abrirMenu} className="flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[11px] font-semibold text-ink-muted transition hover:text-ink" aria-label="Mais ferramentas">
+        <svg width="21" height="21" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
+        </svg>
+        Mais
+      </button>
+    </nav>
   )
 }
 
 export function Layout() {
   const [menuAberto, setMenuAberto] = useState(false)
+  const [lancamentoAberto, setLancamentoAberto] = useState(false)
   const [recolhido, setRecolhido] = useState(() => {
     try {
       return localStorage.getItem('financas-familiares:menu-recolhido') === '1'
@@ -369,13 +454,15 @@ export function Layout() {
         <ConteudoNav recolhido={recolhido} />
       </aside>
 
-      <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10">
+      <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
         <div className="mx-auto max-w-6xl min-w-0">
           <Outlet />
         </div>
       </main>
 
-      <BotaoFlutuanteEntradaRapida />
+      <BotaoFlutuanteEntradaRapida abrir={() => setLancamentoAberto(true)} />
+      <BarraInferior abrirLancamento={() => setLancamentoAberto(true)} abrirMenu={() => setMenuAberto(true)} />
+      <ModalLancamento aberto={lancamentoAberto} fechar={() => setLancamentoAberto(false)} />
     </div>
   )
 }

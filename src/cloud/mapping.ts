@@ -12,7 +12,8 @@ import type {
 /**
  * Mapeamento Dexie (camelCase) <-> Supabase (snake_case).
  *
- * IDs: as tabelas remotas usam `id bigint` SEM valor padrão e chave primária
+ * IDs: as tabelas remotas usam `id bigint` identity BY DEFAULT (desde 25/12/2026;
+ * antes era GENERATED ALWAYS e recusava o id do cliente) e chave primária
  * só em `id` — ou seja, o desenho original já era o cliente enviar o mesmo id
  * numérico do Dexie. Mantemos isso: id local == id remoto, sem tabela de
  * correspondência. Consequência conhecida: ids são globais entre usuários
