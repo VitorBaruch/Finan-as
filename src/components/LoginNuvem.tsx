@@ -39,7 +39,7 @@ export function LoginNuvem() {
 
   if (usuario) {
     return (
-      <div className="space-y-1 px-3 py-3">
+      <div className="space-y-1 px-3 py-2">
         <p className="truncate text-xs font-medium text-ink" title={usuario.email}>{usuario.email}</p>
         <p className={estado === 'erro' ? 'text-xs text-red-600 dark:text-red-300' : 'text-xs text-ink-muted'}>{rotuloEstado}</p>
         <Button

@@ -123,7 +123,7 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
   if (recolhido) {
     const todos: LinkNav[] = [...LINKS_PRINCIPAIS, ...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
     return (
-      <nav className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pb-6">
+      <nav className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pb-6">
         {todos.map((link) => (
           <NavLink
             key={link.to}
@@ -142,11 +142,11 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
   }
   return (
     <>
-      <div className="px-3 pb-3">
+      <div className="shrink-0 px-3 pb-3">
         <p className="mb-1 px-0 text-xs font-semibold uppercase tracking-wide text-ink-muted">Visão</p>
         <SeletorVisao />
       </div>
-      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6" aria-label="Navegação principal e mais ferramentas">
+      <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6" aria-label="Navegação principal e mais ferramentas">
         <div className="flex flex-col gap-1">
           {LINKS_PRINCIPAIS.map((link) => (
             <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar}>
@@ -172,17 +172,18 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
             ))}
           </div>
         ))}
-      </nav>
-      <div className="border-t border-hairline px-3 py-3">
-        <ThemeToggle />
-      </div>
-      <nav className="flex flex-col gap-1 border-t border-hairline px-3 py-3">
+        <div className="flex flex-col gap-0.5 border-t border-hairline pt-3" aria-label="Links secundários">
         {LINKS_SECUNDARIOS.map((link) => (
-          <NavLink key={link.to} to={link.to} className={itemClasse} onClick={onNavegar}>
+          <NavLink
+            key={link.to}
+            to={link.to}
+            className={(estado) => itemClasse(estado) + ' py-1.5'}
+            onClick={onNavegar}
+          >
             {link.label}
           </NavLink>
         ))}
-        <p className="px-3 pt-2 text-xs text-ink-muted">
+        <p className="px-3 pt-1.5 text-xs text-ink-muted">
           <NavLink to="/termos" className="hover:text-ink hover:underline" onClick={onNavegar}>
             Termos de Uso
           </NavLink>
@@ -191,8 +192,12 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
             Privacidade
           </NavLink>
         </p>
+        </div>
       </nav>
-      <div className="border-t border-hairline">
+      <div className="shrink-0 border-t border-hairline px-3 py-2">
+        <ThemeToggle />
+      </div>
+      <div className="shrink-0 border-t border-hairline">
         <LoginNuvem />
       </div>
     </>
@@ -415,8 +420,8 @@ export function Layout() {
       {menuAberto && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMenuAberto(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface/95 shadow-xl backdrop-blur-xl">
-            <div className="flex items-center justify-between px-6 py-5">
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-hidden bg-surface/95 shadow-xl backdrop-blur-xl">
+            <div className="flex shrink-0 items-center justify-between px-6 py-5">
               <MarcaApp />
               <button
                 onClick={() => setMenuAberto(false)}
@@ -436,11 +441,11 @@ export function Layout() {
       {/* Sidebar fixa recolhível — só em telas grandes */}
       <aside
         className={clsx(
-          'sticky top-0 hidden h-dvh shrink-0 flex-col bg-surface/90 shadow-[6px_0_30px_-12px_rgba(15,23,42,0.15)] backdrop-blur-xl transition-[width] duration-200 lg:flex',
+          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden bg-surface/90 shadow-[6px_0_30px_-12px_rgba(15,23,42,0.15)] backdrop-blur-xl transition-[width] duration-200 lg:flex',
           recolhido ? 'w-16' : 'w-64',
         )}
       >
-        <div className={clsx('flex items-start gap-2 py-5', recolhido ? 'flex-col items-center px-2' : 'px-6')}>
+        <div className={clsx('flex shrink-0 items-start gap-2 py-5', recolhido ? 'flex-col items-center px-2' : 'px-6')}>
           <div className="min-w-0 flex-1">{!recolhido && <MarcaApp />}</div>
           <button
             onClick={() => setRecolhido((v) => !v)}

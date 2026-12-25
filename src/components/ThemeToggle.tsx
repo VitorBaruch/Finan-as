@@ -32,7 +32,7 @@ function Segmentado<T extends string>({
           aria-pressed={valor === op.valor}
           onClick={() => aoEscolher(op.valor)}
           className={clsx(
-            'flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors',
+            'flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors',
             valor === op.valor ? 'bg-accent text-accent-ink shadow-sm' : 'text-ink-secondary hover:text-ink',
           )}
         >
@@ -47,7 +47,7 @@ function Segmentado<T extends string>({
 export function ThemeToggle({ comDescricao = false }: { comDescricao?: boolean }) {
   const { preferencia, definirPreferencia, aparencia, definirAparencia } = useTema()
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <Segmentado opcoes={APARENCIAS} valor={aparencia} aoEscolher={definirAparencia} rotulo="Aparência" />
       {comDescricao && (
         <p className="text-xs text-ink-muted">{APARENCIAS.find((a) => a.valor === aparencia)?.descricao}. A escolha fica lembrada neste aparelho.</p>
