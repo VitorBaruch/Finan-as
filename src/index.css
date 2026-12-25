@@ -132,3 +132,171 @@ body {
   outline: 2px solid var(--c-accent);
   outline-offset: 2px;
 }
+
+/* ===== Aparência COLORIDO (padrão) — o protótipo aprovado, literal =====
+   Fundo com personalidade, primária violeta, lima de folga, coral de atenção.
+   A aparência ESSENCIAL não redefine nada: é exatamente o visual anterior. */
+html[data-aparencia="colorido"] {
+  --c-page: #fdf3e3;
+  --c-surface: #fffaf0;
+  --c-surface-2: #f6e8d2;
+  --c-hairline: #ead9bd;
+  --c-hairline-strong: #d9bf92;
+  --c-ink: #221a12;
+  --c-ink-secondary: #5d4c38;
+  --c-ink-muted: #8a755a;
+  --c-accent: #6d28d9;
+  --c-accent-hover: #5b21b6;
+  --c-accent-soft: #ede9fe;
+  --c-accent-ink: #ffffff;
+  --c-good: #15803d;
+  --c-lime: #65a30d;
+  --c-coral: #ea580c;
+  --c-rosa: #db2777;
+}
+html[data-aparencia="colorido"].dark {
+  --c-page: #171126;
+  --c-surface: #221838;
+  --c-surface-2: #2e2149;
+  --c-hairline: #ffffff22;
+  --c-hairline-strong: #ffffff3d;
+  --c-ink: #f5eedd;
+  --c-ink-secondary: #d8c9ae;
+  --c-ink-muted: #a89478;
+  --c-accent: #a78bfa;
+  --c-accent-hover: #c4b5fd;
+  --c-accent-soft: #6d28d955;
+  --c-accent-ink: #22103f;
+  --c-good: #4ade80;
+  --c-lime: #a3e635;
+  --c-coral: #fb923c;
+  --c-rosa: #f472b6;
+}
+html[data-aparencia="colorido"] body {
+  background-color: var(--c-page);
+  background-image:
+    radial-gradient(42rem 30rem at -10% -10%, rgb(163 230 53 / 0.35), transparent 60%),
+    radial-gradient(46rem 34rem at 110% 0%, rgb(167 139 250 / 0.45), transparent 60%),
+    radial-gradient(40rem 30rem at 50% 115%, rgb(251 146 60 / 0.32), transparent 60%),
+    linear-gradient(165deg, #fff6e5 0%, #fdeeda 45%, #f3e8ff 100%);
+  background-attachment: fixed;
+}
+html[data-aparencia="colorido"].dark body {
+  background-image:
+    radial-gradient(42rem 30rem at -10% -10%, rgb(101 163 13 / 0.28), transparent 60%),
+    radial-gradient(46rem 34rem at 110% 0%, rgb(109 40 217 / 0.5), transparent 60%),
+    radial-gradient(40rem 30rem at 50% 115%, rgb(219 39 119 / 0.25), transparent 60%),
+    linear-gradient(165deg, #1b1230 0%, #171126 55%, #21102a 100%);
+}
+html[data-aparencia="colorido"] .cartao {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.92), rgb(255 248 235 / 0.78));
+  border-color: rgb(217 191 146 / 0.55);
+  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.9) inset, 0 24px 45px -18px rgb(109 40 217 / 0.35);
+}
+html[data-aparencia="colorido"].dark .cartao {
+  background: linear-gradient(160deg, rgb(46 33 73 / 0.9), rgb(28 19 48 / 0.85));
+  border-color: rgb(167 139 250 / 0.28);
+  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.08) inset, 0 24px 50px -18px rgb(0 0 0 / 0.7);
+}
+
+/* Hero da tela Hoje: bloco de cor forte por tom, número gigante branco. */
+html[data-aparencia="colorido"] .hero-hoje {
+  position: relative;
+  overflow: hidden;
+  border: none;
+  color: #fff;
+}
+html[data-aparencia="colorido"] .hero-hoje::before,
+html[data-aparencia="colorido"] .hero-hoje::after {
+  content: "";
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+html[data-aparencia="colorido"] .hero-hoje::before {
+  width: 22rem; height: 22rem; right: -8rem; top: -12rem;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.28), transparent 65%);
+}
+html[data-aparencia="colorido"] .hero-hoje::after {
+  width: 16rem; height: 16rem; left: -6rem; bottom: -10rem;
+  background: radial-gradient(circle, rgb(163 230 53 / 0.45), transparent 65%);
+}
+html[data-aparencia="colorido"] .hero-hoje[data-tom="good"] {
+  background: linear-gradient(135deg, #14532d 0%, #15803d 45%, #65a30d 110%);
+  box-shadow: 0 30px 55px -20px rgb(21 128 61 / 0.65);
+}
+html[data-aparencia="colorido"] .hero-hoje[data-tom="warn"] {
+  background: linear-gradient(135deg, #7c2d12 0%, #ea580c 55%, #f59e0b 115%);
+  box-shadow: 0 30px 55px -20px rgb(234 88 12 / 0.6);
+}
+html[data-aparencia="colorido"] .hero-hoje[data-tom="bad"] {
+  background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #db2777 120%);
+  box-shadow: 0 30px 55px -20px rgb(220 38 38 / 0.6);
+}
+html[data-aparencia="colorido"] .hero-hoje > * { position: relative; z-index: 1; }
+html[data-aparencia="colorido"] .hero-hoje :is(.text-ink, .numero-grande) { color: #fff !important; }
+html[data-aparencia="colorido"] .hero-hoje :is(.text-ink-secondary, .text-ink-muted) { color: rgb(255 255 255 / 0.85) !important; }
+html[data-aparencia="colorido"] .hero-hoje dl > div {
+  background: rgb(255 255 255 / 0.16) !important;
+  backdrop-filter: blur(4px);
+}
+html[data-aparencia="colorido"] .hero-hoje dl dd { color: #fff !important; }
+
+/* Título-pergunta com ponto colorido e gradiente no texto. */
+html[data-aparencia="colorido"] .titulo-pergunta h2 {
+  background: linear-gradient(92deg, var(--c-ink) 55%, var(--c-accent) 90%, var(--c-rosa));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-aparencia="colorido"] .titulo-pergunta::before {
+  content: "";
+  display: block;
+  width: 3rem; height: 0.45rem;
+  margin-bottom: 0.7rem;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--c-lime), var(--c-accent), var(--c-rosa));
+}
+
+/* Navegação colorida: ativo em gradiente violeta→rosa, + central lima→verde. */
+html[data-aparencia="colorido"] .item-nav-ativo {
+  background: linear-gradient(120deg, #6d28d9, #db2777) !important;
+  color: #fff !important;
+  box-shadow: 0 12px 24px -10px rgb(109 40 217 / 0.7);
+}
+html[data-aparencia="colorido"] .botao-mais {
+  background: linear-gradient(140deg, #a3e635, #16a34a) !important;
+  color: #14532d !important;
+  box-shadow: 0 16px 30px -10px rgb(101 163 13 / 0.75);
+}
+html[data-aparencia="colorido"] .barra-inferior {
+  background: rgb(255 250 240 / 0.92);
+  border-color: rgb(217 191 146 / 0.6);
+}
+html[data-aparencia="colorido"].dark .barra-inferior {
+  background: rgb(34 24 56 / 0.92);
+  border-color: rgb(167 139 250 / 0.3);
+}
+html[data-aparencia="colorido"] .barra-inferior .item-nav-ativo {
+  background: var(--c-accent-soft) !important;
+  color: var(--c-accent) !important;
+  box-shadow: none;
+}
+
+/* Avatares do casal e acentos por seção. */
+.avatar-titular {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2rem; height: 2rem; border-radius: 9999px;
+  font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; color: #fff;
+  flex-shrink: 0;
+}
+html[data-aparencia="colorido"] .avatar-titular[data-cor="0"] { background: linear-gradient(140deg, #6d28d9, #db2777); }
+html[data-aparencia="colorido"] .avatar-titular[data-cor="1"] { background: linear-gradient(140deg, #ea580c, #f59e0b); }
+html[data-aparencia="colorido"] .avatar-titular[data-cor="2"] { background: linear-gradient(140deg, #0891b2, #65a30d); }
+html[data-aparencia="essencial"] .avatar-titular { background: var(--c-surface-2); color: var(--c-ink-secondary); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-aparencia="colorido"] .cartao { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+  html[data-aparencia="colorido"] .botao-mais { transition: transform 0.2s ease; }
+  html[data-aparencia="colorido"] .botao-mais:active { transform: scale(0.92); }
+}

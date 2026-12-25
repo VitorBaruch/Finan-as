@@ -2,8 +2,19 @@ import { createContext, useContext, useEffect, useMemo, useState, type PropsWith
 
 export type PreferenciaTema = 'light' | 'dark' | 'system'
 export type TemaResolvido = 'light' | 'dark'
+/** Família visual: 'colorido' é o protótipo aprovado (padrão); 'essencial' é a opção anterior, sem cores. */
+export type Aparencia = 'colorido' | 'essencial'
 
 const CHAVE_STORAGE = 'financas-familiares:tema'
+const CHAVE_APARENCIA = 'financas-familiares:aparencia'
+
+export function resolverAparencia(salvo: string | null): Aparencia {
+  return salvo === 'essencial' ? 'essencial' : 'colorido'
+}
+
+export function resolverTema(preferencia: PreferenciaTema, sistemaEscuro: boolean): TemaResolvido {
+  return preferencia === 'system' ? (sistemaEscuro ? 'dark' : 'light') : preferencia
+}
 
 function lerPreferenciaSalva(): PreferenciaTema {
   const salvo = localStorage.getItem(CHAVE_STORAGE)
@@ -18,12 +29,15 @@ interface ContextoTema {
   preferencia: PreferenciaTema
   resolvido: TemaResolvido
   definirPreferencia: (p: PreferenciaTema) => void
+  aparencia: Aparencia
+  definirAparencia: (a: Aparencia) => void
 }
 
 const ThemeContext = createContext<ContextoTema | null>(null)
 
 export function ThemeProvider({ children }: PropsWithChildren) {
   const [preferencia, setPreferencia] = useState<PreferenciaTema>(lerPreferenciaSalva)
+  const [aparencia, setAparencia] = useState<Aparencia>(() => resolverAparencia(localStorage.getItem(CHAVE_APARENCIA)))
   const [sistemaEscuro, setSistemaEscuro] = useState(sistemaPrefereEscuro)
 
   useEffect(() => {
@@ -33,18 +47,30 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     return () => mql.removeEventListener('change', ouvir)
   }, [])
 
-  const resolvido: TemaResolvido = preferencia === 'system' ? (sistemaEscuro ? 'dark' : 'light') : preferencia
+  const resolvido: TemaResolvido = resolverTema(preferencia, sistemaEscuro)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvido === 'dark')
   }, [resolvido])
+
+  useEffect(() => {
+    document.documentElement.dataset.aparencia = aparencia
+  }, [aparencia])
 
   function definirPreferencia(p: PreferenciaTema) {
     setPreferencia(p)
     localStorage.setItem(CHAVE_STORAGE, p)
   }
 
-  const valor = useMemo(() => ({ preferencia, resolvido, definirPreferencia }), [preferencia, resolvido])
+  function definirAparencia(a: Aparencia) {
+    setAparencia(a)
+    localStorage.setItem(CHAVE_APARENCIA, a)
+  }
+
+  const valor = useMemo(
+    () => ({ preferencia, resolvido, definirPreferencia, aparencia, definirAparencia }),
+    [preferencia, resolvido, aparencia],
+  )
 
   return <ThemeContext.Provider value={valor}>{children}</ThemeContext.Provider>
 }

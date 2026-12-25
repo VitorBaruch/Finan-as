@@ -188,14 +188,14 @@ export default function Casal() {
             <Card className="animar-subir animar-subir-2">
               <h3 className="font-display text-lg font-semibold text-ink">Como cada um ficou</h3>
               <ul className="mt-3 space-y-4">
-                {titulares.map((t) => {
+                {titulares.map((t, indice) => {
                   const pago = gastoPorTitular.get(t) ?? 0
                   const ideal = ideais.get(t) ?? 0
                   const diferenca = pago - ideal
                   return (
                     <li key={t}>
                       <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <span className="font-semibold text-ink">{t}</span>
+                        <span className="flex items-center gap-2 font-semibold text-ink"><span className="avatar-titular" data-cor={indice % 3} aria-hidden="true">{t.trim().charAt(0).toUpperCase()}</span>{t}</span>
                         <span className="tabular-nums text-ink-secondary">
                           pagou <strong className="text-ink">{formatBRL(pago)}</strong> · ideal {formatBRL(ideal)}
                         </span>

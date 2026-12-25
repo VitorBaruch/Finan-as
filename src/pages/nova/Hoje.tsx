@@ -126,7 +126,7 @@ export default function Hoje() {
         />
       ) : (
         <>
-          <Card className="animar-subir animar-subir-1">
+          <Card className="hero-hoje animar-subir animar-subir-1" data-tom={tomLivre}>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-sm font-medium text-ink-secondary">Livre por dia, pelos próximos {resumo.dias} dia(s)</p>

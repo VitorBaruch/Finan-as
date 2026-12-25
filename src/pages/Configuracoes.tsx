@@ -7,6 +7,7 @@ import { definirOperadorAtual, obterOperadorAtual } from '../domain/operador'
 import { buscarCotacaoOnline, cotacaoAtual, MOEDAS_ESTRANGEIRAS, NOME_MOEDA } from '../domain/moeda'
 import type { Moeda } from '../domain/types'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
+import { ThemeToggle } from '../components/ThemeToggle'
 
 function CotacoesCard() {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
@@ -161,6 +162,15 @@ export default function Configuracoes() {
       <PageHeader title="Configurações" subtitle="Backup, restauração e informações sobre os dados do app." />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <h3 className="mb-2 text-sm font-semibold text-ink">Aparência</h3>
+          <p className="mb-3 text-sm text-ink-secondary">
+            <strong>Colorido</strong> é o visual novo, com cor por significado. <strong>Essencial</strong> é a opção
+            anterior, sem cores. Nos dois dá para usar claro, escuro ou seguir o aparelho.
+          </p>
+          <ThemeToggle comDescricao />
+        </Card>
+
         <Card>
           <h3 className="mb-2 text-sm font-semibold text-ink">Onde ficam seus dados</h3>
           <p className="text-sm text-ink-secondary">

@@ -93,8 +93,8 @@ const LINKS_SECUNDARIOS = [
 
 function itemClasse({ isActive }: { isActive: boolean }) {
   return clsx(
-    'whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-colors',
-    isActive ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20' : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
+    'item-nav whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+    isActive ? 'item-nav-ativo ' + 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20' : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
   )
 }
 
@@ -110,9 +110,9 @@ function iniciais(label: string) {
 
 function itemRecolhidoClasse({ isActive }: { isActive: boolean }) {
   return clsx(
-    'flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-semibold uppercase transition-colors',
+    'item-nav flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-semibold uppercase transition-colors',
     isActive
-      ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20'
+      ? 'item-nav-ativo ' + 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20'
       : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
   )
 }
@@ -278,7 +278,7 @@ function BotaoFlutuanteEntradaRapida({ abrir }: { abrir: () => void }) {
       onClick={abrir}
       aria-label="Novo lançamento"
       title="Novo lançamento"
-      className="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
+      className="botao-mais fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
     >
       <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
         <path d="M10 3v14M3 10h14" strokeLinecap="round" />
@@ -293,11 +293,11 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
   const classe = ({ isActive }: { isActive: boolean }) =>
     clsx(
       'flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[11px] font-semibold transition',
-      isActive ? 'text-accent' : 'text-ink-muted hover:text-ink',
+      isActive ? 'item-nav-ativo text-accent' : 'text-ink-muted hover:text-ink',
     )
   return (
     <nav
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-end gap-1 rounded-3xl border border-hairline bg-surface/92 px-2 py-1.5 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur-xl lg:hidden"
+      className="barra-inferior fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-end gap-1 rounded-3xl border border-hairline bg-surface/92 px-2 py-1.5 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur-xl lg:hidden"
       aria-label="Navegação principal"
     >
       {itens.slice(0, 2).map((link) => (
@@ -312,7 +312,7 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
         type="button"
         onClick={abrirLancamento}
         aria-label="Novo lançamento"
-        className="-mt-7 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/40 ring-4 ring-[var(--c-page)] transition active:scale-95"
+        className="botao-mais -mt-7 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/40 ring-4 ring-[var(--c-page)] transition active:scale-95"
       >
         <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9">
           <path d="M10 3v14M3 10h14" strokeLinecap="round" />

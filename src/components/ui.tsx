@@ -1,9 +1,9 @@
 import type { PropsWithChildren, ReactNode } from 'react'
 import clsx from 'clsx'
 
-export function Card({ children, className }: PropsWithChildren<{ className?: string }>) {
+export function Card({ children, className, ...props }: PropsWithChildren<{ className?: string }> & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={clsx('rounded-3xl border border-slate-200 bg-white/70 p-5 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78 dark:shadow-[0_1px_0_0_rgb(255_255_255/0.06)_inset,0_25px_55px_-20px_rgb(0_0_0/0.6)]', className)}>
+    <div {...props} className={clsx('cartao rounded-3xl border border-slate-200 bg-white/70 p-5 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78 dark:shadow-[0_1px_0_0_rgb(255_255_255/0.06)_inset,0_25px_55px_-20px_rgb(0_0_0/0.6)]', className)}>
       {children}
     </div>
   )
