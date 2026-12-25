@@ -35,6 +35,9 @@ import Academia from './pages/Academia'
 import Consultor from './pages/Consultor'
 import DiagnosticoCfo from './pages/DiagnosticoCfo'
 import SimuladorCfo from './pages/SimuladorCfo'
+import Planos from './pages/Planos'
+import Termos from './pages/Termos'
+import Privacidade from './pages/Privacidade'
 
 export default function App() {
   const [pronto, setPronto] = useState(false)
@@ -83,6 +86,9 @@ export default function App() {
               <Route path="simulador-cfo" element={<SimuladorCfo />} />
               <Route path="auditoria" element={<Auditoria />} />
               <Route path="configuracoes" element={<Configuracoes />} />
+              <Route path="planos" element={<Planos />} />
+              <Route path="termos" element={<Termos />} />
+              <Route path="privacidade" element={<Privacidade />} />
             </Route>
           </Routes>
           </HashRouter>

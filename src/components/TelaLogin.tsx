@@ -1,0 +1,158 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuthNuvem } from '../cloud/AuthContext'
+import { Button, Input, Label } from './ui'
+
+export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
+
+type Modo = 'entrar' | 'cadastrar' | 'recuperar'
+
+const TITULOS: Record<Modo, string> = {
+  entrar: 'Entre com sua conta na nuvem.',
+  cadastrar: 'Crie uma conta pra acessar essa área.',
+  recuperar: 'Informe o e-mail da conta pra receber um link de redefinição de senha.',
+}
+
+/**
+ * Porta de entrada do app (padrão da versão antiga): card de vidro centrado
+ * sobre o gradiente, sem menu exposto antes do login. O modo local continua
+ * disponível como opção discreta.
+ */
+export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
+  const { entrar, cadastrar, recuperarSenha } = useAuthNuvem()
+  const [modo, setModo] = useState<Modo>('entrar')
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [erro, setErro] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [enviando, setEnviando] = useState(false)
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault()
+    setErro(null)
+    setAviso(null)
+    setEnviando(true)
+    try {
+      if (modo === 'entrar') {
+        await entrar(email.trim(), senha)
+      } else if (modo === 'cadastrar') {
+        const resultado = await cadastrar(email.trim(), senha)
+        if (resultado === 'confirmar-email') {
+          setAviso('Conta criada! Verifique seu e-mail (e a caixa de spam) e clique no link de confirmação antes de entrar.')
+          setModo('entrar')
+        }
+      } else {
+        await recuperarSenha(email.trim())
+        setAviso('Se esse e-mail tiver conta, o link de redefinição chega em instantes. Confira também o spam.')
+        setModo('entrar')
+      }
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível completar a operação.')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  function trocarModo(novo: Modo) {
+    setModo(novo)
+    setErro(null)
+    setAviso(null)
+  }
+
+  return (
+    <div className="grid min-h-dvh place-items-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 text-center">
+          <img src="/favicon.svg" alt="" className="mx-auto mb-3 h-14 w-14" />
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Finanças da Família</h1>
+          <p className="mt-1 text-sm whitespace-nowrap text-ink-secondary">Gestão como uma empresa</p>
+        </div>
+
+        <form
+          onSubmit={enviar}
+          className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78"
+        >
+          <p className="text-sm text-ink-secondary">{TITULOS[modo]}</p>
+          <div>
+            <Label>E-mail</Label>
+            <Input
+              type="email"
+              required
+              autoComplete="email"
+              autoFocus
+              placeholder="Seu e-mail"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          {modo !== 'recuperar' && (
+            <div>
+              <Label>Senha</Label>
+              <Input
+                type="password"
+                required
+                autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'}
+                placeholder="Sua senha"
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+              />
+            </div>
+          )}
+          {erro && (
+            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-600 dark:bg-red-950/50 dark:text-red-300">
+              {erro}
+            </p>
+          )}
+          {aviso && (
+            <p className="rounded-xl bg-accent-soft px-3 py-2 text-xs font-medium text-ink">{aviso}</p>
+          )}
+          <Button type="submit" className="w-full py-2.5" disabled={enviando}>
+            {enviando
+              ? 'Aguarde…'
+              : modo === 'entrar'
+                ? 'Entrar'
+                : modo === 'cadastrar'
+                  ? 'Criar conta'
+                  : 'Enviar link de recuperação'}
+          </Button>
+
+          <div className="space-y-1.5 text-center text-sm">
+            {modo === 'entrar' && (
+              <>
+                <button type="button" className="block w-full text-ink-secondary hover:text-ink hover:underline" onClick={() => trocarModo('recuperar')}>
+                  Esqueci minha senha
+                </button>
+                <button type="button" className="block w-full text-ink-secondary hover:text-ink hover:underline" onClick={() => trocarModo('cadastrar')}>
+                  Não tem conta? Criar uma agora
+                </button>
+              </>
+            )}
+            {modo === 'cadastrar' && (
+              <button type="button" className="block w-full text-ink-secondary hover:text-ink hover:underline" onClick={() => trocarModo('entrar')}>
+                Já tem conta? Entrar
+              </button>
+            )}
+            {modo === 'recuperar' && (
+              <button type="button" className="block w-full text-ink-secondary hover:text-ink hover:underline" onClick={() => trocarModo('entrar')}>
+                Voltar pro login
+              </button>
+            )}
+          </div>
+        </form>
+
+        <button
+          type="button"
+          onClick={onModoLocal}
+          className="mt-4 block w-full text-center text-xs text-ink-muted hover:text-ink hover:underline"
+        >
+          Continuar sem conta, só neste aparelho
+        </button>
+        <p className="mt-3 text-center text-xs text-ink-muted">
+          <Link to="/termos" className="hover:text-ink hover:underline">Termos de Uso</Link>
+          {' · '}
+          <Link to="/privacidade" className="hover:text-ink hover:underline">Privacidade</Link>
+        </p>
+      </div>
+    </div>
+  )
+}

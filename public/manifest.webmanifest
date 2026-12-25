@@ -1,0 +1,19 @@
+{
+  "background_color": "#eef4fd",
+  "description": "Gestão financeira da família como uma empresa, com sincronização opcional na nuvem.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/icons/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "pt-BR",
+  "name": "Finanças da Família",
+  "scope": "/",
+  "short_name": "Finanças",
+  "start_url": "/",
+  "theme_color": "#2a78d6"
+}

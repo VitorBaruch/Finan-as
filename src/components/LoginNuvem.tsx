@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { assinarEstadoSync, lerEstadoSync } from '../cloud/sync'
 import { Button, Input } from './ui'
+import { CHAVE_MODO_LOCAL } from './TelaLogin'
 
 /**
  * Bloco de conta na nuvem (rodapé da navegação). Sem login o app funciona
@@ -41,7 +42,16 @@ export function LoginNuvem() {
       <div className="space-y-1 px-3 py-3">
         <p className="truncate text-xs font-medium text-ink" title={usuario.email}>{usuario.email}</p>
         <p className={estado === 'erro' ? 'text-xs text-red-600 dark:text-red-300' : 'text-xs text-ink-muted'}>{rotuloEstado}</p>
-        <Button variant="secondary" className="w-full" onClick={() => void sair()}>Sair da conta</Button>
+        <Button
+          variant="secondary"
+          className="w-full"
+          onClick={() => {
+            try { localStorage.removeItem(CHAVE_MODO_LOCAL) } catch { /* segue */ }
+            void sair().then(() => window.location.reload())
+          }}
+        >
+          Sair da conta
+        </Button>
       </div>
     )
   }

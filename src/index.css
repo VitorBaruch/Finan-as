@@ -6,36 +6,36 @@
 :root {
   color-scheme: light;
 
-  /* Modo claro — creme quente, tipo app Apple. Nada de branco estourado. */
-  --c-page: #f5efe2;
-  --c-surface: #fbf8f2;
-  --c-surface-2: #efe7d6;
-  --c-hairline: #e5dac2;
-  --c-hairline-strong: #d5c6a4;
-  --c-ink: #2b241d;
-  --c-ink-secondary: #6d6255;
-  --c-ink-muted: #988a76;
-  --c-accent: #2a78d6;
-  --c-accent-hover: #1c5cab;
-  --c-accent-soft: #e6edf9;
+  /* Paleta da versão publicada em 29/09 (extraída do bundle antigo):
+     azul-acinzentado claro, superfícies translúcidas sobre gradiente pastel. */
+  --c-page: #f9fbfd;
+  --c-surface: #f0f4f9;
+  --c-surface-2: #e8eef6;
+  --c-hairline: #e2e8f099;
+  --c-hairline-strong: #cbd5e1;
+  --c-ink: #1f1f1f;
+  --c-ink-secondary: #5f6368;
+  --c-ink-muted: #80868b;
+  --c-accent: #4285f4;
+  --c-accent-hover: #3367d6;
+  --c-accent-soft: #e8f0fe;
   --c-accent-ink: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
 
-  /* Modo escuro — café/carvão coeso, nunca preto puro nem contraste gritante. */
-  --c-page: #191510;
-  --c-surface: #241f18;
-  --c-surface-2: #2e281f;
-  --c-hairline: #392f24;
-  --c-hairline-strong: #4a3d2e;
-  --c-ink: #ece2d2;
-  --c-ink-secondary: #b6a891;
-  --c-ink-muted: #8a7c68;
-  --c-accent: #5b9bf0;
-  --c-accent-hover: #7fb1f4;
-  --c-accent-soft: #223350;
+  --c-page: #131314;
+  --c-surface: #1e1f20;
+  --c-surface-2: #2d2e30;
+  --c-hairline: #ffffff1a;
+  --c-hairline-strong: #ffffff2e;
+  --c-ink: #e3e3e3;
+  --c-ink-secondary: #c4c7c5;
+  --c-ink-muted: #9aa0a6;
+  --c-accent: #669df6;
+  --c-accent-hover: #8ab4f8;
+  --c-accent-soft: #4285f42e;
   --c-accent-ink: #ffffff;
 }
 
@@ -56,6 +56,22 @@
 
 body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background-color: var(--c-page);
   color: var(--c-ink);
+  /* Gradiente pastel azul → roxo → rosa da versão antiga, fixo atrás de tudo. */
+  background-color: var(--c-page);
+  background-image:
+    radial-gradient(60rem 40rem at 0% 0%, rgb(147 197 253 / 0.45), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 0%, rgb(196 181 253 / 0.45), transparent 60%),
+    radial-gradient(55rem 40rem at 50% 110%, rgb(249 168 212 / 0.35), transparent 60%),
+    linear-gradient(160deg, #eef4fd 0%, #f3eefd 55%, #fdf0f5 100%);
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(60rem 40rem at 0% 0%, rgb(37 99 235 / 0.22), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 0%, rgb(124 58 237 / 0.2), transparent 60%),
+    radial-gradient(55rem 40rem at 50% 110%, rgb(219 39 119 / 0.14), transparent 60%),
+    linear-gradient(160deg, #10131c 0%, #16121f 55%, #1a1118 100%);
 }

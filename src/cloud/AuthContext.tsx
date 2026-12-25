@@ -11,6 +11,7 @@ interface AuthNuvem {
   entrar: (email: string, senha: string) => Promise<void>
   cadastrar: (email: string, senha: string) => Promise<'confirmar-email' | 'entrou'>
   sair: () => Promise<void>
+  recuperarSenha: (email: string) => Promise<void>
 }
 
 const Contexto = createContext<AuthNuvem>({
@@ -20,6 +21,7 @@ const Contexto = createContext<AuthNuvem>({
   entrar: async () => {},
   cadastrar: async () => 'entrou',
   sair: async () => {},
+  recuperarSenha: async () => {},
 })
 
 export function useAuthNuvem(): AuthNuvem {
@@ -89,8 +91,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
     pararSync()
   }, [])
 
+  const recuperarSenha = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Nuvem não configurada neste build.')
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin + window.location.pathname,
+    })
+    if (error) throw new Error(traduzirErroAuth(error.message))
+  }, [])
+
   return (
-    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair }}>
+    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha }}>
       {children}
     </Contexto.Provider>
   )

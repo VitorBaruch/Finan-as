@@ -3,6 +3,8 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import clsx from 'clsx'
 import { ThemeToggle } from './ThemeToggle'
 import { LoginNuvem } from './LoginNuvem'
+import { TelaLogin, CHAVE_MODO_LOCAL } from './TelaLogin'
+import { useAuthNuvem } from '../cloud/AuthContext'
 import { EntradaRapida } from './EntradaRapida'
 import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
@@ -74,6 +76,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
 ]
 
 const LINKS_SECUNDARIOS = [
+  { to: '/planos', label: 'Planos' },
   { to: '/auditoria', label: 'Auditoria' },
   { to: '/consultor', label: 'Painel do Consultor' },
   { to: '/configuracoes', label: 'Configurações' },
@@ -81,12 +84,51 @@ const LINKS_SECUNDARIOS = [
 
 function itemClasse({ isActive }: { isActive: boolean }) {
   return clsx(
-    'whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors',
-    isActive ? 'bg-accent text-accent-ink' : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
+    'whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+    isActive ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20' : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
   )
 }
 
-function ConteudoNav({ onNavegar }: { onNavegar?: () => void }) {
+function iniciais(label: string) {
+  return label
+    .split(' ')
+    .filter((p) => p.length > 2)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+}
+
+function itemRecolhidoClasse({ isActive }: { isActive: boolean }) {
+  return clsx(
+    'flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-semibold uppercase transition-colors',
+    isActive
+      ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/20'
+      : 'text-ink-secondary hover:bg-surface-2 hover:text-ink',
+  )
+}
+
+function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void; recolhido?: boolean }) {
+  if (recolhido) {
+    const todos: LinkNav[] = [...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
+    return (
+      <nav className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pb-6">
+        {todos.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className={itemRecolhidoClasse}
+            onClick={onNavegar}
+            title={link.label}
+            aria-label={link.label}
+          >
+            {iniciais(link.label)}
+          </NavLink>
+        ))}
+      </nav>
+    )
+  }
   return (
     <>
       <div className="px-3 pb-3">
@@ -116,6 +158,15 @@ function ConteudoNav({ onNavegar }: { onNavegar?: () => void }) {
             {link.label}
           </NavLink>
         ))}
+        <p className="px-3 pt-2 text-xs text-ink-muted">
+          <NavLink to="/termos" className="hover:text-ink hover:underline" onClick={onNavegar}>
+            Termos de Uso
+          </NavLink>
+          {' · '}
+          <NavLink to="/privacidade" className="hover:text-ink hover:underline" onClick={onNavegar}>
+            Privacidade
+          </NavLink>
+        </p>
       </nav>
       <div className="border-t border-hairline">
         <LoginNuvem />
@@ -171,7 +222,7 @@ function BotaoFlutuanteEntradaRapida() {
         onClick={() => setAberto(true)}
         aria-label="Adicionar gasto rápido"
         title="Adicionar gasto rápido"
-        className="fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-ink shadow-lg hover:bg-accent-hover"
+        className="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 hover:opacity-90"
       >
         <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M10 3v14M3 10h14" strokeLinecap="round" />
@@ -180,7 +231,7 @@ function BotaoFlutuanteEntradaRapida() {
 
       {aberto && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-10 sm:items-center">
-          <div className="w-full max-w-lg rounded-xl border border-hairline bg-surface p-5 shadow-xl">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white/80 p-5 shadow-xl backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/85">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">Gasto rápido</h3>
               <button
@@ -203,16 +254,64 @@ function BotaoFlutuanteEntradaRapida() {
 
 export function Layout() {
   const [menuAberto, setMenuAberto] = useState(false)
+  const [recolhido, setRecolhido] = useState(() => {
+    try {
+      return localStorage.getItem('financas-familiares:menu-recolhido') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [modoLocal, setModoLocal] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_MODO_LOCAL) === '1'
+    } catch {
+      return false
+    }
+  })
   const location = useLocation()
+  const { configurada, usuario, carregando } = useAuthNuvem()
 
   useEffect(() => {
     setMenuAberto(false)
   }, [location.pathname])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('financas-familiares:menu-recolhido', recolhido ? '1' : '0')
+    } catch {
+      /* sem persistência, segue só na sessão */
+    }
+  }, [recolhido])
+
+  // Porta de entrada (padrão antigo): deslogado vê o card de login, sem menu.
+  // Termos/Privacidade abrem direto; modo local é opção discreta e lembrada.
+  const paginaPublica = location.pathname === '/termos' || location.pathname === '/privacidade'
+  if (configurada && !carregando && !usuario && !modoLocal && !paginaPublica) {
+    return (
+      <TelaLogin
+        onModoLocal={() => {
+          try {
+            localStorage.setItem(CHAVE_MODO_LOCAL, '1')
+          } catch {
+            /* segue só nesta sessão */
+          }
+          setModoLocal(true)
+        }}
+      />
+    )
+  }
+  if (configurada && carregando && !usuario && !modoLocal && !paginaPublica) {
+    return (
+      <div className="grid min-h-dvh place-items-center px-4">
+        <p className="text-sm text-ink-secondary">Carregando…</p>
+      </div>
+    )
+  }
+
   return (
-    <div className="min-h-screen bg-page text-ink lg:flex">
+    <div className="min-h-dvh text-ink lg:flex">
       {/* Barra superior — só em telas pequenas */}
-      <div className="flex items-center justify-between border-b border-hairline bg-surface px-4 py-3 lg:hidden">
+      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-hairline bg-surface/90 px-4 py-3 backdrop-blur-xl lg:hidden">
         <MarcaApp comSubtitulo={false} />
         <button
           onClick={() => setMenuAberto(true)}
@@ -229,7 +328,7 @@ export function Layout() {
       {menuAberto && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMenuAberto(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface shadow-xl">
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface/95 shadow-xl backdrop-blur-xl">
             <div className="flex items-center justify-between px-6 py-5">
               <MarcaApp />
               <button
@@ -247,22 +346,36 @@ export function Layout() {
         </div>
       )}
 
-      {/* Sidebar fixa — só em telas grandes */}
-      <aside className="hidden border-hairline bg-surface lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r">
-        <div className="px-6 py-5">
-          <MarcaApp />
+      {/* Sidebar fixa recolhível — só em telas grandes */}
+      <aside
+        className={clsx(
+          'sticky top-0 hidden h-dvh shrink-0 flex-col bg-surface/90 shadow-[6px_0_30px_-12px_rgba(15,23,42,0.15)] backdrop-blur-xl transition-[width] duration-200 lg:flex',
+          recolhido ? 'w-16' : 'w-64',
+        )}
+      >
+        <div className={clsx('flex items-start gap-2 py-5', recolhido ? 'flex-col items-center px-2' : 'px-6')}>
+          <div className="min-w-0 flex-1">{!recolhido && <MarcaApp />}</div>
+          <button
+            onClick={() => setRecolhido((v) => !v)}
+            aria-label={recolhido ? 'Expandir menu' : 'Recolher menu'}
+            title={recolhido ? 'Expandir menu' : 'Recolher menu'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink"
+          >
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d={recolhido ? 'M7 4l6 6-6 6' : 'M13 4l-6 6 6 6'} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </div>
-        <ConteudoNav />
+        <ConteudoNav recolhido={recolhido} />
       </aside>
 
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+      <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-6xl min-w-0">
           <Outlet />
         </div>
       </main>
 
-      {/* No Dashboard já existe o card "Entrada rápida" embutido — o botão flutuante ficaria redundante e sobrepondo o campo. */}
-      {location.pathname !== '/' && <BotaoFlutuanteEntradaRapida />}
+      <BotaoFlutuanteEntradaRapida />
     </div>
   )
 }
