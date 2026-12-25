@@ -12,6 +12,7 @@ import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } fro
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
 import { formatBRL, formatDataCurta, hojeISO } from '../../domain/format'
 import { EstadoVazio, Selo, TituloPergunta, useDados } from './comum'
+import { useReceitasTrabalho } from '../../components/useReceitasTrabalho'
 
 const CHAVE_LIMITES = 'financas-familia:limites-cartao'
 
@@ -70,17 +71,28 @@ function GraficoSaldo({ pontos }: { pontos: { data: string; saldoProjetado: numb
 export default function Hoje() {
   const { contas, categorias, lancamentos, orcamentos, carregando } = useDados()
   const recorrentes = useLiveQuery(() => db.recorrentes.toArray(), [])
+  const trabalho = useReceitasTrabalho()
   const [valorCompra, setValorCompra] = useState('')
   const [diasAtraso, setDiasAtraso] = useState(5)
   const [reducao, setReducao] = useState(0)
   const [limites, setLimites] = useState<Record<number, number>>(lerLimites)
 
-  const resumo = useMemo(() => calcularLivrePorDia(contas, lancamentos), [contas, lancamentos])
-  const folego = useMemo(
-    () => calcularFolego(contas, categorias, lancamentos, recorrentes ?? [], orcamentos),
-    [contas, categorias, lancamentos, recorrentes, orcamentos],
+  const lancamentosComTrabalho = useMemo(
+    () => [...lancamentos, ...trabalho.lancamentosVirtuais],
+    [lancamentos, trabalho.lancamentosVirtuais],
   )
-  const projecao = useMemo(() => projetarSaldoDiario(contas, lancamentos, 30), [contas, lancamentos])
+  const resumo = useMemo(
+    () => calcularLivrePorDia(contas, lancamentosComTrabalho),
+    [contas, lancamentosComTrabalho],
+  )
+  const folego = useMemo(
+    () => calcularFolego(contas, categorias, lancamentosComTrabalho, recorrentes ?? [], orcamentos),
+    [contas, categorias, lancamentosComTrabalho, recorrentes, orcamentos],
+  )
+  const projecao = useMemo(
+    () => projetarSaldoDiario(contas, lancamentosComTrabalho, 30),
+    [contas, lancamentosComTrabalho],
+  )
   const pagar = useMemo(() => contasAPagar(lancamentos, 7), [lancamentos])
   const cartoes = useMemo(() => limitesCartoes(contas, lancamentos, limites), [contas, lancamentos, limites])
   const compra = useMemo(() => {
@@ -88,8 +100,8 @@ export default function Hoje() {
     return valor > 0 ? simularCompra(resumo, valor) : null
   }, [valorCompra, resumo])
   const atraso = useMemo(
-    () => simularAtraso(contas, lancamentos, { diasAtraso, reducaoReceitaPercentual: reducao }),
-    [contas, lancamentos, diasAtraso, reducao],
+    () => simularAtraso(contas, lancamentosComTrabalho, { diasAtraso, reducaoReceitaPercentual: reducao }),
+    [contas, lancamentosComTrabalho, diasAtraso, reducao],
   )
 
   if (carregando) return <p className="text-sm text-ink-secondary">Carregando seus dados…</p>
@@ -183,6 +195,26 @@ export default function Hoje() {
           </Card>
 
           <CardDadosVelhos lancamentos={lancamentos} />
+
+          <Link to="/meu-trabalho" className="animar-subir animar-subir-2 mt-4 block">
+            <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">
+              <div>
+                <p className="text-sm font-medium text-ink-secondary">Meu trabalho</p>
+                <p className="mt-0.5 text-base font-semibold text-ink">
+                  {trabalho.ajustes
+                    ? `Você já ganhou ${formatBRL(trabalho.ganhoMes)} este mês${
+                        trabalho.proximoPagamento
+                          ? ` · próximo pagamento ${formatDataCurta(trabalho.proximoPagamento.data)}: ${formatBRL(trabalho.proximoPagamento.valor)} (estimativa)`
+                          : ''
+                      }.`
+                    : 'Bata o ponto, veja as horas extras e saiba quanto vai cair e quando.'}
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-accent">
+                {trabalho.ajustes ? 'Abrir meu ponto →' : 'Começar →'}
+              </span>
+            </Card>
+          </Link>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card className="animar-subir animar-subir-2">

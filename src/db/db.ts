@@ -19,6 +19,12 @@ import type {
   RegraCategorizacao,
   SimulacaoFinanciamento,
 } from '../domain/types'
+import type {
+  AjustesTrabalho,
+  Freelance,
+  PagamentoConfirmado,
+  RegistroPonto,
+} from '../domain/ponto'
 
 export const db = new Dexie('financas-familiares') as Dexie & {
   contas: EntityTable<ContaFinanceira, 'id'>
@@ -40,6 +46,12 @@ export const db = new Dexie('financas-familiares') as Dexie & {
   consultorTenants: EntityTable<ConsultorTenant, 'id'>
   consultorMetas: EntityTable<ConsultorMeta, 'id'>
   consultorConfig: EntityTable<ConfiguracaoConsultoria, 'id'>
+  // Controle de ponto (frente ponto): registros do dia, freelances,
+  // ajustes do emprego (linha unica) e pagamentos confirmados.
+  pontoRegistros: EntityTable<RegistroPonto, 'id'>
+  freelances: EntityTable<Freelance, 'id'>
+  ajustesTrabalho: EntityTable<AjustesTrabalho, 'id'>
+  pontoPagamentos: EntityTable<PagamentoConfirmado, 'id'>
 }
 
 db.version(1).stores({
@@ -165,4 +177,30 @@ db.version(10).stores({
   consultorTenants: '++id',
   consultorMetas: '++id, tenantId',
   consultorConfig: '++id',
+})
+
+// Controle de ponto: nao altera nenhuma tabela existente acima.
+db.version(11).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
 })

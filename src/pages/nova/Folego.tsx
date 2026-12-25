@@ -7,15 +7,21 @@ import { Card } from '../../components/ui'
 import { calcularFolego } from '../../domain/folego'
 import { formatBRL } from '../../domain/format'
 import { Barra, EstadoVazio, HeroRelatorio, Selo, TituloPergunta, useDados } from './comum'
+import { useReceitasTrabalho } from '../../components/useReceitasTrabalho'
 
 export default function Folego() {
   const { contas, categorias, lancamentos, orcamentos, carregando } = useDados()
   const recorrentes = useLiveQuery(() => db.recorrentes.toArray(), [])
+  const trabalho = useReceitasTrabalho()
   const [percentual, setPercentual] = useState(25)
 
+  const lancamentosComTrabalho = useMemo(
+    () => [...lancamentos, ...trabalho.lancamentosVirtuais],
+    [lancamentos, trabalho.lancamentosVirtuais],
+  )
   const f = useMemo(
-    () => calcularFolego(contas, categorias, lancamentos, recorrentes ?? [], orcamentos),
-    [contas, categorias, lancamentos, recorrentes, orcamentos],
+    () => calcularFolego(contas, categorias, lancamentosComTrabalho, recorrentes ?? [], orcamentos),
+    [contas, categorias, lancamentosComTrabalho, recorrentes, orcamentos],
   )
 
   if (carregando || recorrentes === undefined) {
@@ -88,6 +94,17 @@ export default function Folego() {
           { rotulo: 'Seu fôlego hoje', valor: `${f.diasFolego} dia(s)` },
         ]}
       />
+
+      {trabalho.lancamentosVirtuais.length > 0 && (
+        <p className="animar-subir mb-6 -mt-2 text-sm text-ink-secondary">
+          A conta inclui {trabalho.lancamentosVirtuais.length} receita(s) estimada(s) do controle de ponto
+          (salário/freelance a caminho).{' '}
+          <Link to="/meu-trabalho" className="font-semibold text-accent hover:underline">
+            Ver em Meu trabalho
+          </Link>
+          .
+        </p>
+      )}
 
       <Card className="animar-subir animar-subir-2">
         <h3 className="font-display text-xl font-bold tracking-tight text-ink">E se as contas subirem?</h3>

@@ -23,7 +23,7 @@ import {
  * membro conferido pelo RLS ('so_ver' não escreve; nem tentamos enviar).
  * Sem família, é exatamente o comportamento de sempre. A PK remota é
  * (user_id, id) desde 25/12/2026: ids de donos diferentes coexistem.
- * Atualização quase em tempo real: Realtime nas 8 tabelas + recarregar ao
+ * Atualização quase em tempo real: Realtime nas tabelas de ORDEM_TABELAS + recarregar ao
  * focar a aba e a cada minuto (reserva, caso o Realtime caia).
  * Erro de uma tabela/linha não bloqueia as demais, e o status final
  * reflete o resultado: sucesso posterior limpa o erro.

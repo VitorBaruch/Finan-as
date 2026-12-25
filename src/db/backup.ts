@@ -11,6 +11,7 @@ import type {
   OrcamentoCategoria,
   RegraCategorizacao,
 } from '../domain/types'
+import type { AjustesTrabalho, Freelance, PagamentoConfirmado, RegistroPonto } from '../domain/ponto'
 
 const VERSAO_BACKUP = 2
 
@@ -39,6 +40,10 @@ export interface BackupDados {
   regrasCategorizacao?: RegraCategorizacao[]
   anexos?: AnexoBackup[]
   cotacoes?: Cotacao[]
+  pontoRegistros?: RegistroPonto[]
+  freelances?: Freelance[]
+  ajustesTrabalho?: AjustesTrabalho[]
+  pontoPagamentos?: PagamentoConfirmado[]
   // Não inclui "auditoria" de propósito: a trilha de auditoria é um histórico local desse navegador, e restaurar
   // um backup já é, em si, um evento novo — não faz sentido herdar (nem duplicar) o histórico de outro momento/navegador.
 }
@@ -74,6 +79,10 @@ export async function montarBackup(): Promise<BackupDados> {
     regrasCategorizacao,
     anexosBrutos,
     cotacoes,
+    pontoRegistros,
+    freelances,
+    ajustesTrabalho,
+    pontoPagamentos,
   ] = await Promise.all([
     db.contas.toArray(),
     db.categorias.toArray(),
@@ -86,6 +95,10 @@ export async function montarBackup(): Promise<BackupDados> {
     db.regrasCategorizacao.toArray(),
     db.anexos.toArray(),
     db.cotacoes.toArray(),
+    db.pontoRegistros.toArray(),
+    db.freelances.toArray(),
+    db.ajustesTrabalho.toArray(),
+    db.pontoPagamentos.toArray(),
   ])
 
   const anexos: AnexoBackup[] = await Promise.all(
@@ -114,6 +127,10 @@ export async function montarBackup(): Promise<BackupDados> {
     regrasCategorizacao,
     anexos,
     cotacoes,
+    pontoRegistros,
+    freelances,
+    ajustesTrabalho,
+    pontoPagamentos,
   }
 }
 
@@ -172,6 +189,10 @@ export async function restaurarBackup(json: unknown): Promise<void> {
     db.regrasCategorizacao,
     db.anexos,
     db.cotacoes,
+    db.pontoRegistros,
+    db.freelances,
+    db.ajustesTrabalho,
+    db.pontoPagamentos,
   ]
 
   await db.transaction('rw', tabelas, async () => {
@@ -195,6 +216,10 @@ export async function restaurarBackup(json: unknown): Promise<void> {
       restaurarTabelaOpcional(db.orcamentos, json.orcamentos),
       restaurarTabelaOpcional(db.regrasCategorizacao, json.regrasCategorizacao),
       restaurarTabelaOpcional(db.cotacoes, json.cotacoes),
+      restaurarTabelaOpcional(db.pontoRegistros, json.pontoRegistros),
+      restaurarTabelaOpcional(db.freelances, json.freelances),
+      restaurarTabelaOpcional(db.ajustesTrabalho, json.ajustesTrabalho),
+      restaurarTabelaOpcional(db.pontoPagamentos, json.pontoPagamentos),
     ])
     // Sempre limpa (mesmo sem anexos no backup): como os lançamentos são recriados com os IDs originais do
     // backup, manter anexos antigos aqui os deixaria "grudados" em lançamentos errados que calharem de reusar o mesmo ID.
@@ -228,6 +253,10 @@ export async function limparTodosOsDados(): Promise<void> {
     db.regrasCategorizacao,
     db.anexos,
     db.cotacoes,
+    db.pontoRegistros,
+    db.freelances,
+    db.ajustesTrabalho,
+    db.pontoPagamentos,
     db.auditoria,
   ]
 
@@ -244,6 +273,10 @@ export async function limparTodosOsDados(): Promise<void> {
       db.regrasCategorizacao.clear(),
       db.anexos.clear(),
       db.cotacoes.clear(),
+      db.pontoRegistros.clear(),
+      db.freelances.clear(),
+      db.ajustesTrabalho.clear(),
+      db.pontoPagamentos.clear(),
       db.auditoria.clear(),
     ])
   })

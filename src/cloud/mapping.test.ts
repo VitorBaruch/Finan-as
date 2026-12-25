@@ -46,6 +46,10 @@ describe('mapeamento Dexie <-> Supabase', () => {
       metas: { id: 1, nome: 'Reserva', contaId: 1, valorAlvo: 10000, dataAlvo: '2027-12-31', cor: '#0f0', tipo: 'reserva_emergencia', prioridade: 1 },
       regras_categorizacao: { id: 1, palavraChave: 'mercado', categoriaId: 1, ativa: true },
       itens_patrimoniais: { id: 1, nome: 'Carro', tipo: 'ativo', categoria: 'veiculo', classificacao: 'nao_circulante', valor: 50000 },
+      ponto_registros: { id: 1, data: '2026-12-22', tipo: 'trabalho', entrada: '08:00', saidaAlmoco: '12:00', voltaAlmoco: '13:00', saida: '17:30', observacao: 'extra' },
+      freelances: { id: 1, data: '2026-12-20', cliente: 'Pizzaria', descricao: 'entrega', horas: 5, inicio: '18:00', fim: '23:00', valor: 150, recebido: 150, transporte: 20, alimentacao: 0, pago: true },
+      ajustes_trabalho: { id: 1, salarioBase: 2260.33, salarioNovo: 3260, dataSalarioNovo: '2027-03-21', dataInicio: '2026-12-21', divisor: 220, horaEntrada: '08:00', horaSaida: '17:00', almocoMin: 60, extraDiaUtilPct: 50, extraFimSemanaPct: 100, diaAdiantamento: 15, pctAdiantamento: 40, diaSalario: 30, corteAdiantamento: 15, corteSalario: 30, vtPct: 0, dependentesIrrf: 0, feriados: ['2026-12-25'], folgas: [], primeiroPagamentoExcepcional: { data: '2027-01-08', competencia: '2026-12' }, metaMes: 3000 },
+      ponto_pagamentos: { id: 1, dataPagamento: '2027-01-08', competencia: '2026-12', tipo: 'salario', valorPrevisto: 946.07, valorReal: 946.07 },
     }
     for (const tabela of ORDEM_TABELAS) {
       const remoto = paraRemoto(tabela, exemplos[tabela], USER)

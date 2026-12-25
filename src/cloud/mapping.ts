@@ -8,6 +8,12 @@ import type {
   OrcamentoCategoria,
   RegraCategorizacao,
 } from '../domain/types'
+import type {
+  AjustesTrabalho,
+  Freelance,
+  PagamentoConfirmado,
+  RegistroPonto,
+} from '../domain/ponto'
 
 /**
  * Mapeamento Dexie (camelCase) <-> Supabase (snake_case).
@@ -31,6 +37,10 @@ export type TabelaNuvem =
   | 'metas'
   | 'regras_categorizacao'
   | 'itens_patrimoniais'
+  | 'ponto_registros'
+  | 'freelances'
+  | 'ajustes_trabalho'
+  | 'ponto_pagamentos'
 
 /** Ordem de envio/download respeitando as FKs remotas (categorias e contas primeiro). */
 export const ORDEM_TABELAS: TabelaNuvem[] = [
@@ -42,6 +52,11 @@ export const ORDEM_TABELAS: TabelaNuvem[] = [
   'metas',
   'regras_categorizacao',
   'itens_patrimoniais',
+  // Ponto: sem FK entre si nem para as 8; ordem no fim basta.
+  'ajustes_trabalho',
+  'ponto_registros',
+  'freelances',
+  'ponto_pagamentos',
 ]
 
 /** Nome da tabela correspondente no Dexie. */
@@ -54,6 +69,10 @@ export const TABELA_LOCAL: Record<TabelaNuvem, string> = {
   metas: 'metas',
   regras_categorizacao: 'regrasCategorizacao',
   itens_patrimoniais: 'itensPatrimoniais',
+  ponto_registros: 'pontoRegistros',
+  freelances: 'freelances',
+  ajustes_trabalho: 'ajustesTrabalho',
+  ponto_pagamentos: 'pontoPagamentos',
 }
 
 type Linha = Record<string, unknown>
@@ -124,6 +143,47 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
         taxa_juros_mensal: numOuNull(i.taxaJurosMensal), valor_original: numOuNull(i.valorOriginal),
       }
     }
+    case 'ponto_registros': {
+      const r = local as unknown as RegistroPonto
+      return {
+        ...base, data: r.data, tipo: r.tipo,
+        entrada: textoOuNull(r.entrada), saida_almoco: textoOuNull(r.saidaAlmoco),
+        volta_almoco: textoOuNull(r.voltaAlmoco), saida: textoOuNull(r.saida),
+        observacao: textoOuNull(r.observacao),
+      }
+    }
+    case 'freelances': {
+      const f = local as unknown as Freelance
+      return {
+        ...base, data: f.data, cliente: f.cliente, descricao: textoOuNull(f.descricao),
+        horas: numOuNull(f.horas), inicio: textoOuNull(f.inicio), fim: textoOuNull(f.fim),
+        valor: f.valor, recebido: f.recebido, transporte: f.transporte,
+        alimentacao: f.alimentacao, pago: !!f.pago,
+      }
+    }
+    case 'ajustes_trabalho': {
+      const a = local as unknown as AjustesTrabalho
+      return {
+        ...base, salario_base: a.salarioBase, salario_novo: numOuNull(a.salarioNovo),
+        data_salario_novo: textoOuNull(a.dataSalarioNovo), data_inicio: a.dataInicio,
+        divisor: a.divisor, hora_entrada: a.horaEntrada, hora_saida: a.horaSaida,
+        almoco_min: a.almocoMin, extra_dia_util_pct: a.extraDiaUtilPct,
+        extra_fim_semana_pct: a.extraFimSemanaPct, dia_adiantamento: a.diaAdiantamento,
+        pct_adiantamento: a.pctAdiantamento, dia_salario: a.diaSalario,
+        corte_adiantamento: a.corteAdiantamento, corte_salario: a.corteSalario,
+        vt_pct: a.vtPct, dependentes_irrf: a.dependentesIrrf,
+        feriados: a.feriados ?? [], folgas: a.folgas ?? [],
+        primeiro_pagamento_excepcional: a.primeiroPagamentoExcepcional ?? null,
+        meta_mes: numOuNull(a.metaMes),
+      }
+    }
+    case 'ponto_pagamentos': {
+      const pg = local as unknown as PagamentoConfirmado
+      return {
+        ...base, data_pagamento: pg.dataPagamento, competencia: pg.competencia,
+        tipo: pg.tipo, valor_previsto: pg.valorPrevisto, valor_real: pg.valorReal,
+      }
+    }
   }
 }
 
@@ -176,6 +236,44 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
         valor: num(remoto.valor), observacao: remoto.observacao ?? undefined,
         taxaJurosMensal: remoto.taxa_juros_mensal == null ? undefined : num(remoto.taxa_juros_mensal),
         valorOriginal: remoto.valor_original == null ? undefined : num(remoto.valor_original),
+      }
+    case 'ponto_registros':
+      return {
+        id, data: remoto.data, tipo: remoto.tipo,
+        entrada: remoto.entrada ?? undefined, saidaAlmoco: remoto.saida_almoco ?? undefined,
+        voltaAlmoco: remoto.volta_almoco ?? undefined, saida: remoto.saida ?? undefined,
+        observacao: remoto.observacao ?? undefined,
+      }
+    case 'freelances':
+      return {
+        id, data: remoto.data, cliente: remoto.cliente, descricao: remoto.descricao ?? undefined,
+        horas: remoto.horas == null ? undefined : num(remoto.horas),
+        inicio: remoto.inicio ?? undefined, fim: remoto.fim ?? undefined,
+        valor: num(remoto.valor), recebido: num(remoto.recebido),
+        transporte: num(remoto.transporte), alimentacao: num(remoto.alimentacao),
+        pago: !!remoto.pago,
+      }
+    case 'ajustes_trabalho':
+      return {
+        id, salarioBase: num(remoto.salario_base),
+        salarioNovo: remoto.salario_novo == null ? undefined : num(remoto.salario_novo),
+        dataSalarioNovo: remoto.data_salario_novo ?? undefined, dataInicio: remoto.data_inicio,
+        divisor: num(remoto.divisor), horaEntrada: remoto.hora_entrada, horaSaida: remoto.hora_saida,
+        almocoMin: num(remoto.almoco_min), extraDiaUtilPct: num(remoto.extra_dia_util_pct),
+        extraFimSemanaPct: num(remoto.extra_fim_semana_pct), diaAdiantamento: num(remoto.dia_adiantamento),
+        pctAdiantamento: num(remoto.pct_adiantamento), diaSalario: num(remoto.dia_salario),
+        corteAdiantamento: num(remoto.corte_adiantamento), corteSalario: num(remoto.corte_salario),
+        vtPct: num(remoto.vt_pct), dependentesIrrf: num(remoto.dependentes_irrf),
+        feriados: (remoto.feriados as string[] | null) ?? [],
+        folgas: (remoto.folgas as string[] | null) ?? [],
+        primeiroPagamentoExcepcional:
+          (remoto.primeiro_pagamento_excepcional as AjustesTrabalho['primeiroPagamentoExcepcional']) ?? null,
+        metaMes: remoto.meta_mes == null ? undefined : num(remoto.meta_mes),
+      }
+    case 'ponto_pagamentos':
+      return {
+        id, dataPagamento: remoto.data_pagamento, competencia: remoto.competencia,
+        tipo: remoto.tipo, valorPrevisto: num(remoto.valor_previsto), valorReal: num(remoto.valor_real),
       }
   }
 }

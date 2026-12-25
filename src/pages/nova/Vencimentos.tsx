@@ -8,6 +8,8 @@ import { contasAPagar, type VencimentoProximo } from '../../domain/projecao'
 import { formatBRL, formatDataCurta, hojeISO } from '../../domain/format'
 import type { Lancamento } from '../../domain/types'
 import { EstadoVazio, Selo, TituloPergunta, useDados } from './comum'
+import { Link } from 'react-router-dom'
+import { useReceitasTrabalho } from '../../components/useReceitasTrabalho'
 
 function rotuloPrazo(dias: number): { texto: string; tom: 'bad' | 'warn' | 'neutro' } {
   if (dias < 0) return { texto: `venceu há ${Math.abs(dias)} dia(s)`, tom: 'bad' }
@@ -22,14 +24,15 @@ export default function Vencimentos() {
   const [pagando, setPagando] = useState<number | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
+  const trabalho = useReceitasTrabalho()
   const pagar = useMemo(() => contasAPagar(lancamentos, horizonte), [lancamentos, horizonte])
   const receitasPrevistas = useMemo(
     () =>
-      lancamentos
+      [...lancamentos, ...trabalho.lancamentosVirtuais]
         .filter((l) => l.tipo === 'receita' && l.status === 'previsto' && l.data >= hojeISO())
         .sort((a, b) => a.data.localeCompare(b.data))
-        .slice(0, 5),
-    [lancamentos],
+        .slice(0, 8),
+    [lancamentos, trabalho.lancamentosVirtuais],
   )
 
   async function marcarPago(l: Lancamento) {
@@ -167,8 +170,21 @@ export default function Vencimentos() {
             {receitasPrevistas.map((l) => (
               <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
                 <span>
-                  <span className="font-medium text-ink">{l.descricao}</span>
-                  <span className="block text-xs text-ink-muted">{formatDataCurta(l.data)}</span>
+                  <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                    {l.descricao}
+                    {l.id != null && l.id < 0 && <Selo tom="warn">Estimativa do ponto</Selo>}
+                  </span>
+                  <span className="block text-xs text-ink-muted">
+                    {formatDataCurta(l.data)}
+                    {l.id != null && l.id < 0 && (
+                      <>
+                        {' · '}
+                        <Link to="/meu-trabalho" className="font-semibold text-accent hover:underline">
+                          caiu? confirmar em Meu trabalho
+                        </Link>
+                      </>
+                    )}
+                  </span>
                 </span>
                 <span className="font-semibold tabular-nums text-[var(--c-good)]">+{formatBRL(l.valor)}</span>
               </li>

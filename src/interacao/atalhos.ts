@@ -38,6 +38,7 @@ export const SEQUENCIA_G: Record<string, string> = {
   d: '/dre',
   b: '/balanco',
   l: '/lancamentos',
+  t: '/meu-trabalho',
 }
 
 /** O elemento focado é um campo de digitação? */
