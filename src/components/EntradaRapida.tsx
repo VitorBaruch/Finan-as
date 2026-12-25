@@ -17,13 +17,19 @@ type TipoEntrada = 'despesa' | 'receita'
  * titular citado no texto e sugere categoria; o resto vem do último lançamento parecido ou
  * dos padrões mais usados, pra lançar em um toque.
  */
-export function EntradaRapida({ onSucesso }: { onSucesso?: () => void }) {
+export function EntradaRapida({
+  onSucesso,
+  tipoInicial,
+}: {
+  onSucesso?: () => void
+  tipoInicial?: TipoEntrada
+}) {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
 
   const [texto, setTexto] = useState('')
-  const [tipoManual, setTipoManual] = useState<TipoEntrada | null>(null)
+  const [tipoManual, setTipoManual] = useState<TipoEntrada | null>(tipoInicial ?? null)
   const [contaId, setContaId] = useState(0)
   const [categoriaId, setCategoriaId] = useState(0)
   const [titular, setTitular] = useState('')

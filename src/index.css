@@ -307,3 +307,14 @@ html[data-aparencia="essencial"] .hero-relatorio[data-tom="good"] .numero-grande
 html[data-aparencia="essencial"] .hero-relatorio[data-tom="warn"] .numero-grande { color: var(--c-warn); }
 html[data-aparencia="essencial"] .hero-relatorio[data-tom="bad"] .numero-grande { color: var(--c-bad); }
 .numero-grande { font-family: "Bricolage Grotesque", "Archivo", sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+/* Gaveta do celular: desliza ao abrir/fechar; durante o arrasto o dedo manda (transition: none inline). */
+.gaveta-movel {
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0.24, 1);
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaveta-movel {
+    transition: none;
+  }
+}

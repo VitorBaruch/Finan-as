@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { ThemeToggle } from './ThemeToggle'
 import { LoginNuvem } from './LoginNuvem'
@@ -9,6 +9,10 @@ import { EntradaRapida } from './EntradaRapida'
 import { BoletoRapido } from './BoletoRapido'
 import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
+import { useTema } from '../contexts/ThemeContext'
+import { AjudaAtalhos, BuscaRapida, type ItemBusca } from './BuscaRapida'
+import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
+import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
 interface LinkNav {
   to: string
@@ -16,12 +20,12 @@ interface LinkNav {
   end?: boolean
 }
 
-const LINKS_PRINCIPAIS: (LinkNav & { icone: string })[] = [
-  { to: '/', label: 'Hoje', end: true, icone: 'M3 10.5L10 4l7 6.5M5.5 9v7h9V9' },
-  { to: '/vencimentos', label: 'Vencimentos', icone: 'M4 5.5h12M4 5.5v10h12v-10M4 8.5h12M7 3.5v3M13 3.5v3' },
-  { to: '/orcamento', label: 'Orçamento', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
-  { to: '/casal', label: 'Casal', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
-  { to: '/fechamento', label: 'Fechamento', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
+const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho: string })[] = [
+  { to: '/', label: 'Hoje', end: true, atalho: 'G H', icone: 'M3 10.5L10 4l7 6.5M5.5 9v7h9V9' },
+  { to: '/vencimentos', label: 'Vencimentos', atalho: 'G V', icone: 'M4 5.5h12M4 5.5v10h12v-10M4 8.5h12M7 3.5v3M13 3.5v3' },
+  { to: '/orcamento', label: 'Orçamento', atalho: 'G O', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
+  { to: '/casal', label: 'Casal', atalho: 'G C', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
+  { to: '/fechamento', label: 'Fechamento', atalho: 'G F', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
 ]
 
 const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
@@ -119,7 +123,7 @@ function itemRecolhidoClasse({ isActive }: { isActive: boolean }) {
   )
 }
 
-function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void; recolhido?: boolean }) {
+function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?: () => void; recolhido?: boolean; abrirAjuda?: () => void }) {
   if (recolhido) {
     const todos: LinkNav[] = [...LINKS_PRINCIPAIS, ...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
     return (
@@ -149,12 +153,15 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
       <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6" aria-label="Navegação principal e mais ferramentas">
         <div className="flex flex-col gap-1">
           {LINKS_PRINCIPAIS.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar}>
+            <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar} title={`${link.label} (${link.atalho})`}>
               <span className="flex items-center gap-2.5">
                 <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                   <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                {link.label}
+                <span className="flex-1">{link.label}</span>
+                <kbd className="hidden rounded border border-hairline-strong px-1 text-[10px] font-semibold text-ink-muted lg:inline" aria-hidden="true">
+                  {link.atalho}
+                </kbd>
               </span>
             </NavLink>
           ))}
@@ -183,6 +190,16 @@ function ConteudoNav({ onNavegar, recolhido = false }: { onNavegar?: () => void;
             {link.label}
           </NavLink>
         ))}
+        {abrirAjuda && (
+          <button
+            type="button"
+            onClick={abrirAjuda}
+            className="flex items-center justify-between rounded-xl px-3 py-1.5 text-left text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            Teclado e gestos
+            <kbd className="hidden rounded border border-hairline-strong px-1 text-[10px] font-semibold text-ink-muted lg:inline" aria-hidden="true">?</kbd>
+          </button>
+        )}
         <p className="px-3 pt-1.5 text-xs text-ink-muted">
           <NavLink to="/termos" className="hover:text-ink hover:underline" onClick={onNavegar}>
             Termos de Uso
@@ -242,7 +259,7 @@ function MarcaApp({ comSubtitulo = true }: { comSubtitulo?: boolean }) {
   )
 }
 
-function ModalLancamento({ aberto, fechar }: { aberto: boolean; fechar: () => void }) {
+function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fechar: () => void; tipoInicial?: 'despesa' | 'receita' }) {
   const [aba, setAba] = useState<'texto' | 'boleto'>('texto')
   if (!aberto) return null
   return (
@@ -273,7 +290,7 @@ function ModalLancamento({ aberto, fechar }: { aberto: boolean; fechar: () => vo
             </button>
           ))}
         </div>
-        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} /> : <BoletoRapido onSucesso={fechar} />}
+        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : <BoletoRapido onSucesso={fechar} />}
       </div>
     </div>
   )
@@ -284,7 +301,7 @@ function BotaoFlutuanteEntradaRapida({ abrir }: { abrir: () => void }) {
     <button
       onClick={abrir}
       aria-label="Novo lançamento"
-      title="Novo lançamento"
+      title="Novo lançamento (N)"
       className="botao-mais fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
     >
       <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -346,6 +363,15 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
 export function Layout() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [lancamentoAberto, setLancamentoAberto] = useState(false)
+  const [tipoLancamento, setTipoLancamento] = useState<'despesa' | 'receita'>('despesa')
+  const [buscaAberta, setBuscaAberta] = useState(false)
+  const [ajudaAberta, setAjudaAberta] = useState(false)
+  /** Progresso do arrasto da gaveta (0..1); null = sem dedo na tela. */
+  const [arrasto, setArrasto] = useState<number | null>(null)
+  const focoAnterior = useRef<Element | null>(null)
+  const sequenciaG = useRef(0)
+  const navegar = useNavigate()
+  const tema = useTema()
   const [recolhido, setRecolhido] = useState(() => {
     try {
       return localStorage.getItem('financas-familiares:menu-recolhido') === '1'
@@ -374,6 +400,186 @@ export function Layout() {
       /* sem persistência, segue só na sessão */
     }
   }, [recolhido])
+
+  function guardarFoco() {
+    focoAnterior.current = document.activeElement
+  }
+  function devolverFoco() {
+    const el = focoAnterior.current as HTMLElement | null
+    if (el && typeof el.focus === 'function') el.focus()
+    focoAnterior.current = null
+  }
+  function abrirLancamento(tipo: 'despesa' | 'receita' = 'despesa') {
+    guardarFoco()
+    setTipoLancamento(tipo)
+    setLancamentoAberto(true)
+  }
+  function alternarMenu() {
+    if (window.matchMedia('(min-width: 1024px)').matches) setRecolhido((v) => !v)
+    else setMenuAberto((v) => !v)
+  }
+
+  const itensBusca: ItemBusca[] = useMemo(() => {
+    const telas: ItemBusca[] = [
+      ...LINKS_PRINCIPAIS.map((l) => ({
+        id: l.to, label: l.label, grupo: 'Principal', atalho: l.atalho,
+        executar: () => navegar(l.to),
+      })),
+      ...GRUPOS_NAV.flatMap((g) =>
+        g.links.map((l) => ({
+          id: l.to, label: l.label, grupo: g.titulo ?? 'Mais',
+          executar: () => navegar(l.to),
+        })),
+      ),
+      ...LINKS_SECUNDARIOS.map((l) => ({
+        id: l.to, label: l.label, grupo: 'Sistema',
+        executar: () => navegar(l.to),
+      })),
+    ]
+    const acoes: ItemBusca[] = [
+      { id: 'acao-lancamento', label: 'Novo lançamento', grupo: 'Ação', atalho: 'N', executar: () => abrirLancamento('despesa') },
+      { id: 'acao-receita', label: 'Nova receita', grupo: 'Ação', atalho: 'R', executar: () => abrirLancamento('receita') },
+      { id: 'acao-menu', label: 'Abrir/fechar menu', grupo: 'Ação', atalho: 'M', executar: alternarMenu },
+      {
+        id: 'acao-tema', label: tema.resolvido === 'dark' ? 'Tema claro' : 'Tema escuro', grupo: 'Ação', atalho: 'T',
+        executar: () => tema.definirPreferencia(tema.resolvido === 'dark' ? 'light' : 'dark'),
+      },
+      {
+        id: 'acao-aparencia', label: tema.aparencia === 'colorido' ? 'Aparência Essencial' : 'Aparência Colorido',
+        grupo: 'Ação', atalho: 'Shift+T',
+        executar: () => tema.definirAparencia(tema.aparencia === 'colorido' ? 'essencial' : 'colorido'),
+      },
+      { id: 'acao-ajuda', label: 'Teclado e gestos', grupo: 'Ação', atalho: '?', executar: () => { guardarFoco(); setAjudaAberta(true) } },
+    ]
+    return [...acoes, ...telas]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navegar, tema.resolvido, tema.aparencia])
+
+  // Atalhos de teclado globais (PC). Não disparam digitando, exceto Esc e Ctrl/Cmd+K.
+  useEffect(() => {
+    function aoTeclar(e: KeyboardEvent) {
+      const acao = classificarTecla({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        emCampo: ehCampoDeDigitacao(document.activeElement),
+        sequenciaG: Date.now() - sequenciaG.current < 900,
+      })
+      if (!acao) {
+        sequenciaG.current = 0
+        return
+      }
+      if (acao.tipo !== 'aguardar-sequencia') sequenciaG.current = 0
+      switch (acao.tipo) {
+        case 'aguardar-sequencia':
+          sequenciaG.current = Date.now()
+          break
+        case 'busca':
+          e.preventDefault()
+          guardarFoco()
+          setBuscaAberta((v) => !v)
+          break
+        case 'fechar':
+          if (buscaAberta) { setBuscaAberta(false); devolverFoco() }
+          else if (ajudaAberta) { setAjudaAberta(false); devolverFoco() }
+          else if (lancamentoAberto) { setLancamentoAberto(false); devolverFoco() }
+          else if (menuAberto) setMenuAberto(false)
+          break
+        case 'novo-lancamento':
+          e.preventDefault()
+          abrirLancamento('despesa')
+          break
+        case 'nova-receita':
+          e.preventDefault()
+          abrirLancamento('receita')
+          break
+        case 'menu':
+          e.preventDefault()
+          alternarMenu()
+          break
+        case 'tema':
+          tema.definirPreferencia(tema.resolvido === 'dark' ? 'light' : 'dark')
+          break
+        case 'aparencia':
+          tema.definirAparencia(tema.aparencia === 'colorido' ? 'essencial' : 'colorido')
+          break
+        case 'ajuda':
+          guardarFoco()
+          setAjudaAberta(true)
+          break
+        case 'navegar':
+          navegar(acao.rota)
+          break
+      }
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscaAberta, ajudaAberta, lancamentoAberto, menuAberto, tema.resolvido, tema.aparencia, navegar])
+
+  // Gesto de arrastar a gaveta no celular: borda esquerda abre, arrastar fecha.
+  useEffect(() => {
+    if (lancamentoAberto || buscaAberta || ajudaAberta) return
+    let inicio: PontoToque | null = null
+    let ultimo: PontoToque | null = null
+    let capturado = false
+    let ignorado = false
+    const largura = () => Math.min(288, window.innerWidth * 0.85)
+    const ehCelular = () => !window.matchMedia('(min-width: 1024px)').matches
+
+    function comecar(e: TouchEvent) {
+      if (!ehCelular() || e.touches.length !== 1) return
+      const t = e.touches[0]
+      if (!podeIniciarGesto(menuAberto, t.clientX, largura())) return
+      inicio = { x: t.clientX, y: t.clientY, t: performance.now() }
+      ultimo = inicio
+      capturado = false
+      ignorado = false
+    }
+    function mover(e: TouchEvent) {
+      if (!inicio || ignorado || e.touches.length !== 1) return
+      const t = e.touches[0]
+      const dx = t.clientX - inicio.x
+      const dy = t.clientY - inicio.y
+      if (!capturado) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+          ignorado = true // rolagem vertical manda
+          return
+        }
+        if (!ehHorizontal(dx, dy)) return
+        // Fechada só captura arrastando para a direita; aberta, para a esquerda.
+        if (!menuAberto && dx <= 0) { ignorado = true; return }
+        if (menuAberto && dx >= 0) { ignorado = true; return }
+        capturado = true
+      }
+      e.preventDefault()
+      ultimo = { x: t.clientX, y: t.clientY, t: performance.now() }
+      setArrasto(progressoArrasto(menuAberto, dx, largura()))
+    }
+    function terminar() {
+      if (!inicio) return
+      if (capturado && ultimo) {
+        const progresso = progressoArrasto(menuAberto, ultimo.x - inicio.x, largura())
+        setMenuAberto(decidirGesto(progresso, velocidadeX(inicio, ultimo)) === 'abrir')
+      }
+      inicio = null
+      ultimo = null
+      capturado = false
+      setArrasto(null)
+    }
+    document.addEventListener('touchstart', comecar, { passive: true })
+    document.addEventListener('touchmove', mover, { passive: false })
+    document.addEventListener('touchend', terminar)
+    document.addEventListener('touchcancel', terminar)
+    return () => {
+      document.removeEventListener('touchstart', comecar)
+      document.removeEventListener('touchmove', mover)
+      document.removeEventListener('touchend', terminar)
+      document.removeEventListener('touchcancel', terminar)
+    }
+  }, [menuAberto, lancamentoAberto, buscaAberta, ajudaAberta])
 
   // Porta de entrada (padrão antigo): deslogado vê o card de login, sem menu.
   // Termos/Privacidade abrem direto; modo local é opção discreta e lembrada.
@@ -416,11 +622,23 @@ export function Layout() {
         </button>
       </div>
 
-      {/* Menu deslizante — só em telas pequenas */}
-      {menuAberto && (
+      {/* Menu deslizante — só em telas pequenas; segue o dedo no gesto de arrastar */}
+      {(menuAberto || arrasto !== null) && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMenuAberto(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-hidden bg-surface/95 shadow-xl backdrop-blur-xl">
+          <div
+            className="absolute inset-0 bg-black"
+            style={{ opacity: 0.4 * (arrasto ?? 1) }}
+            onClick={() => setMenuAberto(false)}
+            aria-hidden="true"
+          />
+          <div
+            className="gaveta-movel absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-hidden bg-surface/95 shadow-xl backdrop-blur-xl"
+            style={{
+              transform: `translateX(${((arrasto ?? 1) - 1) * 100}%)`,
+              transition: arrasto === null ? undefined : 'none',
+              touchAction: 'pan-y',
+            }}
+          >
             <div className="flex shrink-0 items-center justify-between px-6 py-5">
               <MarcaApp />
               <button
@@ -433,7 +651,7 @@ export function Layout() {
                 </svg>
               </button>
             </div>
-            <ConteudoNav onNavegar={() => setMenuAberto(false)} />
+            <ConteudoNav onNavegar={() => setMenuAberto(false)} abrirAjuda={() => { setMenuAberto(false); guardarFoco(); setAjudaAberta(true) }} />
           </div>
         </div>
       )}
@@ -450,7 +668,7 @@ export function Layout() {
           <button
             onClick={() => setRecolhido((v) => !v)}
             aria-label={recolhido ? 'Expandir menu' : 'Recolher menu'}
-            title={recolhido ? 'Expandir menu' : 'Recolher menu'}
+            title={recolhido ? 'Expandir menu (M)' : 'Recolher menu (M)'}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink"
           >
             <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -458,7 +676,7 @@ export function Layout() {
             </svg>
           </button>
         </div>
-        <ConteudoNav recolhido={recolhido} />
+        <ConteudoNav recolhido={recolhido} abrirAjuda={() => { guardarFoco(); setAjudaAberta(true) }} />
       </aside>
 
       <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
@@ -467,9 +685,17 @@ export function Layout() {
         </div>
       </main>
 
-      <BotaoFlutuanteEntradaRapida abrir={() => setLancamentoAberto(true)} />
-      <BarraInferior abrirLancamento={() => setLancamentoAberto(true)} abrirMenu={() => setMenuAberto(true)} />
-      <ModalLancamento aberto={lancamentoAberto} fechar={() => setLancamentoAberto(false)} />
+      <BotaoFlutuanteEntradaRapida abrir={() => abrirLancamento('despesa')} />
+      <BarraInferior abrirLancamento={() => abrirLancamento('despesa')} abrirMenu={() => setMenuAberto(true)} />
+      <ModalLancamento
+        aberto={lancamentoAberto}
+        tipoInicial={tipoLancamento}
+        fechar={() => { setLancamentoAberto(false); devolverFoco() }}
+      />
+      {buscaAberta && (
+        <BuscaRapida itens={itensBusca} fechar={() => { setBuscaAberta(false); devolverFoco() }} />
+      )}
+      {ajudaAberta && <AjudaAtalhos fechar={() => { setAjudaAberta(false); devolverFoco() }} />}
     </div>
   )
 }
