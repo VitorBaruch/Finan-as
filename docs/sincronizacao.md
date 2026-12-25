@@ -1,0 +1,82 @@
+# Sincronização com a nuvem (Supabase)
+
+## Como funciona
+
+O app é **local-first**: as telas leem e escrevem no Dexie (IndexedDB do
+navegador). Sem login — ou sem as variáveis `VITE_SUPABASE_URL` /
+`VITE_SUPABASE_ANON_KEY` — ele funciona 100% local, como sempre funcionou.
+
+Ao entrar com e-mail e senha (Supabase Auth), acontece a sincronização
+inicial (`src/cloud/sync.ts`):
+
+1. Baixa as 8 tabelas principais do usuário: `categorias`, `contas`,
+   `recorrentes`, `lancamentos`, `orcamentos`, `metas`,
+   `regras_categorizacao`, `itens_patrimoniais` (nessa ordem, por causa das
+   chaves estrangeiras).
+2. Mescla com o que já existe no aparelho (regras abaixo).
+3. A partir daí, cada criar/editar/excluir nessas tabelas é enfileirado e
+   enviado como `upsert`/`delete` para o Supabase, em ordem, sem travar a
+   tela. O estado (sincronizando / sincronizado / erro) aparece no rodapé do
+   menu.
+
+Ao sair da conta, a sincronização para e **os dados locais permanecem** no
+aparelho.
+
+## IDs
+
+As tabelas remotas usam `id bigint` sem valor padrão e chave primária só no
+`id`: o desenho original já era o cliente enviar o mesmo id numérico do
+Dexie. Mantemos isso — **id local = id remoto**, sem tabela de
+correspondência, e as referências (`categoria_id`, `conta_id` etc.) valem
+nos dois lados.
+
+⚠️ Consequência: ids são globais entre usuários. Se um segundo usuário
+criar uma categoria com `id=1`, colide com a do primeiro. Para o uso atual
+(um usuário real) não é problema. **Antes de abrir para outros usuários**,
+migrar a chave primária para `(user_id, id)` (e as FKs junto) ou para UUID.
+
+## Conflitos (regras da mescla inicial)
+
+- Linha com o mesmo id nos dois lados: **a da nuvem vence**.
+- Linha só na nuvem: entra no aparelho.
+- Linha só local: sobe para a nuvem — exceto categorias/contas quando a
+  nuvem já tem dados e nada local as referencia: nesse caso são o seed de um
+  navegador novo e são descartadas para não duplicar o plano de contas.
+- Depois da mescla, vale o último que escreveu: editar o mesmo lançamento
+  em dois aparelhos ao mesmo tempo faz o segundo envio sobrescrever o
+  primeiro. Não há `updated_at` nas tabelas para detectar conflito fino.
+
+Exclusões propagam: apagar no app apaga na nuvem. Apagar uma conta na nuvem
+apaga em cascata os lançamentos dela (FK `ON DELETE CASCADE`) — o mesmo
+cuidado que já existia no banco.
+
+## O que NÃO sincroniza (por enquanto)
+
+Anexos (arquivos), cotações, auditoria local, Academia CFO, diagnóstico,
+simulações e painel do consultor continuam só no aparelho. As tabelas
+correspondentes existem no Supabase, mas ficaram fora desta reconstrução
+para priorizar o uso diário: lançamentos, contas a pagar, orçamento e
+importação.
+
+## Segurança
+
+- Só a chave **anon/publishable** vai no cliente (`.env.local` / variáveis da
+  Vercel). Ela é pública por desenho; quem protege é o RLS
+  (`auth.uid() = user_id` nas tabelas).
+- `service_role` e segredos do Stripe nunca entram no front-end.
+- Planos/limites (30 lançamentos/mês no básico etc.) continuam impostos por
+  gatilhos no banco; um erro de limite aparece como "Erro de sincronização"
+  no rodapé do menu.
+
+## Antes de publicar com segurança
+
+1. Definir `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` no ambiente de
+   produção (Vercel) — sem isso o build publicado fica em modo local.
+2. Testar o login com a conta real num deploy de preview, conferindo se os
+   dados de set–nov/2026 baixam e se uma edição de teste sobe.
+3. Fazer backup do banco (export) antes do primeiro login em produção.
+4. Versionar o esquema do Supabase (migrações) no repositório — hoje ele só
+   existe no painel.
+5. Se for abrir para outros usuários: resolver a colisão de ids acima,
+   política de privacidade/LGPD, exclusão de conta e plano pago do Supabase
+   (o gratuito pausa por inatividade).

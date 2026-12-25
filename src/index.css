@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Dark mode ativado por classe .dark na <html>, não só por preferência do sistema. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+
+  /* Modo claro — creme quente, tipo app Apple. Nada de branco estourado. */
+  --c-page: #f5efe2;
+  --c-surface: #fbf8f2;
+  --c-surface-2: #efe7d6;
+  --c-hairline: #e5dac2;
+  --c-hairline-strong: #d5c6a4;
+  --c-ink: #2b241d;
+  --c-ink-secondary: #6d6255;
+  --c-ink-muted: #988a76;
+  --c-accent: #2a78d6;
+  --c-accent-hover: #1c5cab;
+  --c-accent-soft: #e6edf9;
+  --c-accent-ink: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Modo escuro — café/carvão coeso, nunca preto puro nem contraste gritante. */
+  --c-page: #191510;
+  --c-surface: #241f18;
+  --c-surface-2: #2e281f;
+  --c-hairline: #392f24;
+  --c-hairline-strong: #4a3d2e;
+  --c-ink: #ece2d2;
+  --c-ink-secondary: #b6a891;
+  --c-ink-muted: #8a7c68;
+  --c-accent: #5b9bf0;
+  --c-accent-hover: #7fb1f4;
+  --c-accent-soft: #223350;
+  --c-accent-ink: #ffffff;
+}
+
+@theme inline {
+  --color-page: var(--c-page);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-hairline: var(--c-hairline);
+  --color-hairline-strong: var(--c-hairline-strong);
+  --color-ink: var(--c-ink);
+  --color-ink-secondary: var(--c-ink-secondary);
+  --color-ink-muted: var(--c-ink-muted);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-accent-ink: var(--c-accent-ink);
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background-color: var(--c-page);
+  color: var(--c-ink);
+}

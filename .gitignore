@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Variáveis de ambiente (a chave anon vai no .env.local / na Vercel)
+.env
+.env.*
+!.env.example

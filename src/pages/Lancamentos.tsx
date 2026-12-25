@@ -1,0 +1,660 @@
+﻿import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { db } from '../db/db'
+import type { Lancamento, StatusLancamento, TipoLancamento } from '../domain/types'
+import { categoriaPermitidaNaConta, contaRestrita, filtrarPorVisao, titularesDisponiveis } from '../domain/reports'
+import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
+import { formatMoeda, moedaDaConta } from '../domain/moeda'
+import { formatBRL } from '../domain/format'
+import { descricoesRecentes, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
+import { formatarTags, parseTags, tagsDisponiveis } from '../domain/tags'
+import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
+import { AnexoLancamento } from '../components/AnexoLancamento'
+import clsx from 'clsx'
+
+function hoje() {
+  return new Date().toISOString().slice(0, 10)
+}
+
+const vazio: Omit<Lancamento, 'id'> = {
+  data: hoje(),
+  descricao: '',
+  valor: 0,
+  tipo: 'despesa',
+  categoriaId: undefined,
+  contaId: 0,
+  contaDestinoId: undefined,
+  status: 'realizado',
+  titular: '',
+}
+
+interface PrefillLancamento {
+  tipo: TipoLancamento
+  descricao: string
+  valor: number
+}
+
+export default function Lancamentos() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const contas = useLiveQuery(() => db.contas.toArray(), [])
+  const categorias = useLiveQuery(() => db.categorias.toArray(), [])
+  const lancamentos = useLiveQuery(() => db.lancamentos.orderBy('data').reverse().toArray(), [])
+  const anexos = useLiveQuery(() => db.anexos.toArray(), [])
+
+  const { visao } = useVisao()
+  const [form, setForm] = useState(vazio)
+  const [editandoId, setEditandoId] = useState<number | null>(null)
+  const [filtroMes, setFiltroMes] = useState(hoje().slice(0, 7))
+  const [filtroTag, setFiltroTag] = useState('')
+  const [anexoAbertoId, setAnexoAbertoId] = useState<number | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [tagsTexto, setTagsTexto] = useState('')
+  const [divisaoAtiva, setDivisaoAtiva] = useState(false)
+  const [linhasDivisao, setLinhasDivisao] = useState<{ titular: string; percentual: number }[]>([
+    { titular: '', percentual: 50 },
+    { titular: '', percentual: 50 },
+  ])
+  const [prefillPendente, setPrefillPendente] = useState<PrefillLancamento | null>(
+    (location.state as { prefill?: PrefillLancamento } | null)?.prefill ?? null,
+  )
+
+  useEffect(() => {
+    if (!prefillPendente || !categorias) return
+    const categoriaSugerida = categorias.find(
+      (c) => c.tipo === prefillPendente.tipo && c.nome.toLowerCase() === prefillPendente.descricao.toLowerCase(),
+    )
+    setForm({
+      ...vazio,
+      tipo: prefillPendente.tipo,
+      descricao: prefillPendente.descricao,
+      valor: prefillPendente.valor,
+      categoriaId: categoriaSugerida?.id,
+    })
+    setPrefillPendente(null)
+    navigate(location.pathname, { replace: true })
+  }, [prefillPendente, categorias, location.pathname, navigate])
+
+  // Repetir último: ao digitar uma descrição igual a um lançamento anterior, preenche categoria/conta/valor/titular
+  // com o que foi usado da última vez — só quando esses campos ainda estão nos valores padrão (não sobrescreve o
+  // que a pessoa já escolheu manualmente).
+  const [ultimaSugestaoLancamento, setUltimaSugestaoLancamento] = useState<Partial<Lancamento> | null>(null)
+  useEffect(() => {
+    if (editandoId != null || !lancamentos || form.tipo === 'transferencia') return
+    const match = ultimoLancamentoComDescricao(form.descricao, lancamentos)
+    if (!match || match.tipo !== form.tipo) return
+
+    setForm((atual) => ({
+      ...atual,
+      categoriaId:
+        atual.categoriaId === undefined || atual.categoriaId === ultimaSugestaoLancamento?.categoriaId
+          ? match.categoriaId
+          : atual.categoriaId,
+      contaId: atual.contaId === 0 || atual.contaId === ultimaSugestaoLancamento?.contaId ? match.contaId : atual.contaId,
+      valor: atual.valor === 0 || atual.valor === ultimaSugestaoLancamento?.valor ? match.valor : atual.valor,
+      titular:
+        !atual.titular || atual.titular === ultimaSugestaoLancamento?.titular ? (match.titular ?? atual.titular) : atual.titular,
+    }))
+    setUltimaSugestaoLancamento({ categoriaId: match.categoriaId, contaId: match.contaId, valor: match.valor, titular: match.titular })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.descricao, form.tipo, editandoId, lancamentos])
+
+  const contaSelecionada = (contas ?? []).find((c) => c.id === form.contaId)
+  const categoriasDoTipo = (categorias ?? [])
+    .filter((c) => c.tipo === form.tipo)
+    .filter((c) => form.tipo !== 'despesa' || !contaSelecionada || categoriaPermitidaNaConta(contaSelecionada, c.id))
+
+  const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [])
+  const tags = tagsDisponiveis(lancamentos ?? [])
+
+  const listaFiltrada = useMemo(() => {
+    return filtrarPorVisao(lancamentos ?? [], contas ?? [], visao)
+      .filter((l) => l.data.startsWith(filtroMes))
+      .filter((l) => !filtroTag || (l.tags ?? []).includes(filtroTag))
+  }, [lancamentos, filtroMes, filtroTag, contas, visao])
+
+  const totalFiltroTag = useMemo(() => {
+    if (!filtroTag) return 0
+    return listaFiltrada.filter((l) => l.tipo === 'despesa').reduce((a, l) => a + l.valor, 0)
+  }, [listaFiltrada, filtroTag])
+
+  function nomeConta(id?: number) {
+    return contas?.find((c) => c.id === id)?.nome ?? '—'
+  }
+  function nomeCategoria(id?: number) {
+    return categorias?.find((c) => c.id === id)?.nome ?? '—'
+  }
+
+  function contagemAnexos(lancamentoId: number) {
+    return (anexos ?? []).filter((a) => a.lancamentoId === lancamentoId).length
+  }
+
+  async function salvar() {
+    setErro(null)
+
+    if (!form.descricao.trim()) return setErro('Informe uma descrição.')
+    if (!Number.isFinite(form.valor) || form.valor <= 0) return setErro('O valor deve ser maior que zero.')
+    if (!form.data) return setErro('Informe a data.')
+    if (!form.contaId) return setErro(form.tipo === 'transferencia' ? 'Selecione a conta de origem.' : 'Selecione a conta.')
+    if (form.tipo !== 'transferencia' && !form.categoriaId) return setErro('Selecione uma categoria.')
+    if (form.tipo === 'transferencia' && !form.contaDestinoId) return setErro('Selecione a conta de destino.')
+    if (form.tipo === 'transferencia' && form.contaDestinoId === form.contaId) {
+      return setErro('A conta de destino precisa ser diferente da conta de origem.')
+    }
+    if (form.tipo === 'despesa' && contaSelecionada && !categoriaPermitidaNaConta(contaSelecionada, form.categoriaId)) {
+      return setErro('Essa conta só aceita despesas de categorias específicas. Escolha uma categoria permitida.')
+    }
+
+    let divisaoPersonalizada: Lancamento['divisaoPersonalizada']
+    if (divisaoAtiva && form.tipo === 'despesa') {
+      const linhasValidas = linhasDivisao.filter((l) => l.titular.trim())
+      if (linhasValidas.length < 2) return setErro('Informe pelo menos duas pessoas na divisão personalizada.')
+      const soma = linhasValidas.reduce((a, l) => a + l.percentual, 0)
+      if (Math.round(soma) !== 100) return setErro(`As porcentagens da divisão somam ${soma}%, precisam somar 100%.`)
+      divisaoPersonalizada = linhasValidas.map((l) => ({ titular: l.titular.trim(), percentual: l.percentual }))
+    }
+
+    const payload: Omit<Lancamento, 'id'> = {
+      ...form,
+      categoriaId: form.tipo === 'transferencia' ? undefined : form.categoriaId,
+      contaDestinoId: form.tipo === 'transferencia' ? form.contaDestinoId : undefined,
+      titular: form.titular?.trim() || undefined,
+      tags: parseTags(tagsTexto),
+      divisaoPersonalizada,
+    }
+
+    await db.transaction('rw', [db.lancamentos, db.auditoria], async () => {
+      if (editandoId != null) {
+        await db.lancamentos.update(editandoId, payload)
+      } else {
+        await db.lancamentos.add(payload)
+      }
+    })
+    setEditandoId(null)
+    setForm({ ...vazio, contaId: form.contaId })
+    setTagsTexto('')
+    setDivisaoAtiva(false)
+    setLinhasDivisao([
+      { titular: '', percentual: 50 },
+      { titular: '', percentual: 50 },
+    ])
+  }
+
+  function editar(l: Lancamento) {
+    setErro(null)
+    setEditandoId(l.id!)
+    setForm({
+      data: l.data,
+      descricao: l.descricao,
+      valor: l.valor,
+      tipo: l.tipo,
+      categoriaId: l.categoriaId,
+      contaId: l.contaId,
+      contaDestinoId: l.contaDestinoId,
+      status: l.status,
+      titular: l.titular ?? '',
+    })
+    setTagsTexto(formatarTags(l.tags))
+    if (l.divisaoPersonalizada && l.divisaoPersonalizada.length > 0) {
+      setDivisaoAtiva(true)
+      setLinhasDivisao(l.divisaoPersonalizada.map((d) => ({ ...d })))
+    } else {
+      setDivisaoAtiva(false)
+      setLinhasDivisao([
+        { titular: '', percentual: 50 },
+        { titular: '', percentual: 50 },
+      ])
+    }
+  }
+
+  async function excluir(id: number) {
+    // Cascateia pros anexos: sem isso, o comprovante fica órfão no IndexedDB pra sempre (nunca mais aparece em lugar nenhum, mas nunca é liberado).
+    await db.transaction('rw', [db.lancamentos, db.anexos, db.auditoria], async () => {
+      await db.lancamentos.delete(id)
+      await db.anexos.where('lancamentoId').equals(id).delete()
+    })
+  }
+
+  function proximaData(dataISO: string): string {
+    const [ano, mes, dia] = dataISO.split('-').map(Number)
+    const ultimoDiaDoMesAlvo = new Date(ano, mes + 1, 0).getDate()
+    const dataAlvo = new Date(ano, mes, Math.min(dia, ultimoDiaDoMesAlvo))
+    return `${dataAlvo.getFullYear()}-${String(dataAlvo.getMonth() + 1).padStart(2, '0')}-${String(dataAlvo.getDate()).padStart(2, '0')}`
+  }
+
+  async function duplicarParaProximoMes(l: Lancamento) {
+    const novaData = proximaData(l.data)
+    const { id: _id, recorrenteId: _recorrenteId, numeroParcela: _numeroParcela, ...copia } = l
+    await db.transaction('rw', [db.lancamentos, db.auditoria], () =>
+      db.lancamentos.add({ ...copia, data: novaData, status: 'previsto' }),
+    )
+    setFiltroMes(novaData.slice(0, 7))
+  }
+
+  async function alternarStatus(l: Lancamento) {
+    await db.transaction('rw', [db.lancamentos, db.auditoria], () =>
+      db.lancamentos.update(l.id!, { status: l.status === 'previsto' ? 'realizado' : 'previsto' } as Partial<Lancamento>),
+    )
+  }
+
+  const contasProntas = (contas ?? []).length > 0
+
+  return (
+    <div>
+      <PageHeader title="Lançamentos" subtitle="Receitas, despesas e transferências entre contas." />
+
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Label>Mês</Label>
+              <Input type="month" value={filtroMes} onChange={(e) => setFiltroMes(e.target.value)} className="w-40" />
+            </div>
+            {visao !== VISAO_CASAL && (
+              <p className="text-xs text-ink-secondary">
+                Mostrando só lançamentos de <strong>{visao}</strong> (mude a visão na barra lateral).
+              </p>
+            )}
+            {tags.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Label>Tag</Label>
+                <Select value={filtroTag} onChange={(e) => setFiltroTag(e.target.value)} className="w-40">
+                  <option value="">Todas</option>
+                  {tags.map((t) => (
+                    <option key={t} value={t}>
+                      #{t}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            {filtroTag && (
+              <p className="text-xs text-ink-secondary">
+                Total em despesas com <strong>#{filtroTag}</strong>: {formatBRL(totalFiltroTag)}
+              </p>
+            )}
+          </div>
+
+          <Card className="overflow-x-auto p-0">
+            <table className="w-full min-w-[680px] text-sm">
+              <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-ink-secondary">
+                <tr>
+                  <th className="px-3 py-2">Data</th>
+                  <th className="px-3 py-2">Descrição</th>
+                  <th className="px-3 py-2">Categoria / Conta</th>
+                  <th className="px-3 py-2 text-right">Valor</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {listaFiltrada.map((l) => (
+                  <Fragment key={l.id}>
+                  <tr className="hover:bg-surface-2">
+                    <td className="whitespace-nowrap px-3 py-2 text-ink-secondary">
+                      {new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR')}
+                    </td>
+                    <td className="px-3 py-2 font-medium text-ink">
+                      {l.descricao}
+                      {(l.tags ?? []).length > 0 && (
+                        <span className="ml-2 inline-flex flex-wrap gap-1">
+                          {(l.tags ?? []).map((t) => (
+                            <span
+                              key={t}
+                              className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
+                            >
+                              #{t}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      {l.divisaoPersonalizada && l.divisaoPersonalizada.length > 0 && (
+                        <span
+                          className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
+                          title={l.divisaoPersonalizada.map((d) => `${d.titular}: ${d.percentual}%`).join(' · ')}
+                        >
+                          {l.divisaoPersonalizada.map((d) => `${d.percentual}%`).join('/')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-ink-secondary">
+                      {l.tipo === 'transferencia'
+                        ? `${nomeConta(l.contaId)} → ${nomeConta(l.contaDestinoId)}`
+                        : `${nomeCategoria(l.categoriaId)} · ${nomeConta(l.contaId)}`}
+                    </td>
+                    <td
+                      className={clsx(
+                        'whitespace-nowrap px-3 py-2 text-right tabular-nums font-medium',
+                        l.tipo === 'receita' && 'text-[#0ca30c]',
+                        l.tipo === 'despesa' && 'text-[#d03b3b]',
+                        l.tipo === 'transferencia' && 'text-ink-secondary',
+                      )}
+                    >
+                      {l.tipo === 'despesa' ? '-' : l.tipo === 'receita' ? '+' : ''}
+                      {formatMoeda(l.valor, moedaDaConta(contas?.find((c) => c.id === l.contaId)))}
+                    </td>
+                    <td className="px-3 py-2">
+                      <button
+                        onClick={() => alternarStatus(l)}
+                        className={clsx(
+                          'rounded-full px-2 py-0.5 text-xs font-medium',
+                          l.status === 'realizado'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+                        )}
+                      >
+                        {l.status === 'realizado' ? 'Realizado' : 'Previsto'}
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right">
+                      {l.tipo !== 'transferencia' && (
+                        <button
+                          onClick={() => duplicarParaProximoMes(l)}
+                          className="mr-2 text-xs font-medium text-ink-secondary hover:text-accent hover:underline"
+                          title="Repete este lançamento no mês seguinte, como previsto"
+                        >
+                          Repetir
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setAnexoAbertoId(anexoAbertoId === l.id ? null : l.id!)}
+                        className={clsx(
+                          'mr-2 text-xs font-medium hover:underline',
+                          contagemAnexos(l.id!) > 0 ? 'text-accent' : 'text-ink-secondary hover:text-accent',
+                        )}
+                        title="Anexar comprovante (recibo, nota fiscal, print de PIX)"
+                      >
+                        Anexo{contagemAnexos(l.id!) > 0 ? ` (${contagemAnexos(l.id!)})` : ''}
+                      </button>
+                      <button onClick={() => editar(l)} className="mr-2 text-xs font-medium text-accent hover:underline">
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => excluir(l.id!)}
+                        className="text-xs font-medium text-ink-muted hover:text-red-600 hover:underline"
+                      >
+                        Excluir
+                      </button>
+                    </td>
+                  </tr>
+                  {anexoAbertoId === l.id && (
+                    <tr>
+                      <td colSpan={6} className="p-0">
+                        <AnexoLancamento lancamentoId={l.id!} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                ))}
+                {listaFiltrada.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-ink-muted">
+                      Nenhum lançamento neste mês.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+
+        <Card className="h-fit lg:w-56 lg:shrink-0">
+          <h3 className="mb-3 text-sm font-semibold text-ink">
+            {editandoId != null ? 'Editar lançamento' : 'Novo lançamento'}
+          </h3>
+
+          {!contasProntas ? (
+            <p className="text-sm text-ink-secondary">Cadastre uma conta em "Contas" antes de lançar.</p>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <Label>Tipo</Label>
+                <Select
+                  value={form.tipo}
+                  onChange={(e) => setForm({ ...form, tipo: e.target.value as TipoLancamento, categoriaId: undefined })}
+                >
+                  <option value="despesa">Despesa</option>
+                  <option value="receita">Receita</option>
+                  <option value="transferencia">Transferência entre contas</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Descrição</Label>
+                <Input
+                  value={form.descricao}
+                  onChange={(e) => setForm({ ...form, descricao: e.target.value })}
+                  placeholder="Ex: Supermercado"
+                  list="descricoes-lancamento"
+                />
+                <datalist id="descricoes-lancamento">
+                  {(lancamentos ? descricoesRecentes(lancamentos) : []).map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label>Data</Label>
+                  <Input type="date" value={form.data} onChange={(e) => setForm({ ...form, data: e.target.value })} />
+                </div>
+                <div>
+                  <Label>Valor ({moedaDaConta(contaSelecionada)})</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={form.valor || ''}
+                    onChange={(e) => setForm({ ...form, valor: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label>{form.tipo === 'transferencia' ? 'Conta de origem' : 'Conta'}</Label>
+                <Select
+                  value={form.contaId || ''}
+                  onChange={(e) => {
+                    const novaContaId = Number(e.target.value)
+                    const novaConta = (contas ?? []).find((c) => c.id === novaContaId)
+                    const categoriaAindaValida =
+                      form.tipo !== 'despesa' || !novaConta || categoriaPermitidaNaConta(novaConta, form.categoriaId)
+                    setForm({ ...form, contaId: novaContaId, categoriaId: categoriaAindaValida ? form.categoriaId : undefined })
+                  }}
+                >
+                  <option value="">Selecione</option>
+                  {(contas ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nome}
+                      {contaRestrita(c) ? ' (uso restrito)' : ''}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {form.tipo !== 'transferencia' ? (
+                <div>
+                  <Label>Categoria</Label>
+                  <Select
+                    value={form.categoriaId ?? ''}
+                    onChange={(e) => setForm({ ...form, categoriaId: Number(e.target.value) })}
+                  >
+                    <option value="">Selecione</option>
+                    {categoriasDoTipo.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.grupo} · {c.nome}
+                      </option>
+                    ))}
+                  </Select>
+                  {form.tipo === 'despesa' && contaSelecionada && contaRestrita(contaSelecionada) && (
+                    <p className="mt-1 text-xs text-violet-600">
+                      Esta conta só aceita despesas nas categorias permitidas.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {form.tipo === 'transferencia' && (
+                <div>
+                  <Label>Conta de destino</Label>
+                  <Select
+                    value={form.contaDestinoId ?? ''}
+                    onChange={(e) => setForm({ ...form, contaDestinoId: Number(e.target.value) })}
+                  >
+                    <option value="">Selecione</option>
+                    {(contas ?? [])
+                      .filter((c) => c.id !== form.contaId)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nome}
+                        </option>
+                      ))}
+                  </Select>
+                  {form.contaDestinoId &&
+                    moedaDaConta(contaSelecionada) !== moedaDaConta((contas ?? []).find((c) => c.id === form.contaDestinoId)) && (
+                      <p className="mt-1 text-xs text-violet-600">
+                        Contas em moedas diferentes: o valor digitado é usado sem conversão nos dois lados (ex:
+                        transferir "100" debita 100 {moedaDaConta(contaSelecionada)} e credita 100{' '}
+                        {moedaDaConta((contas ?? []).find((c) => c.id === form.contaDestinoId))}).
+                      </p>
+                    )}
+                </div>
+              )}
+
+              <div>
+                <Label>Titular (opcional)</Label>
+                <Input
+                  value={form.titular}
+                  onChange={(e) => setForm({ ...form, titular: e.target.value })}
+                  placeholder={contaSelecionada?.titular || 'Casal'}
+                  list="titulares-lancamento"
+                />
+                <datalist id="titulares-lancamento">
+                  {titulares.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <Label>Tags (opcional)</Label>
+                <Input
+                  value={tagsTexto}
+                  onChange={(e) => setTagsTexto(e.target.value)}
+                  placeholder="Ex: #mercado #pet"
+                  list="tags-lancamento"
+                />
+                <datalist id="tags-lancamento">
+                  {tags.map((t) => (
+                    <option key={t} value={`#${t}`} />
+                  ))}
+                </datalist>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Pra cruzar despesas além da categoria — ex: uma compra de mercado que também tem coisa de pet.
+                </p>
+              </div>
+
+              {form.tipo === 'despesa' && (
+                <div className="border-t border-hairline pt-3">
+                  <label className="flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" checked={divisaoAtiva} onChange={(e) => setDivisaoAtiva(e.target.checked)} />
+                    Dividir esta despesa entre pessoas específicas
+                  </label>
+                  {divisaoAtiva && (
+                    <div className="mt-2 space-y-2 rounded-md border border-hairline p-2">
+                      {linhasDivisao.map((linha, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <Input
+                            value={linha.titular}
+                            onChange={(e) => {
+                              const novas = [...linhasDivisao]
+                              novas[i] = { ...novas[i], titular: e.target.value }
+                              setLinhasDivisao(novas)
+                            }}
+                            placeholder="Pessoa"
+                            list="titulares-lancamento"
+                            className="flex-1"
+                          />
+                          <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={linha.percentual}
+                            onChange={(e) => {
+                              const novas = [...linhasDivisao]
+                              novas[i] = { ...novas[i], percentual: Number(e.target.value) }
+                              setLinhasDivisao(novas)
+                            }}
+                            className="w-16"
+                          />
+                          <span className="text-xs text-ink-muted">%</span>
+                          {linhasDivisao.length > 2 && (
+                            <button
+                              onClick={() => setLinhasDivisao(linhasDivisao.filter((_, idx) => idx !== i))}
+                              className="text-xs text-ink-muted hover:text-red-600"
+                              title="Remover"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <button
+                        onClick={() => setLinhasDivisao([...linhasDivisao, { titular: '', percentual: 0 }])}
+                        className="text-xs font-medium text-accent hover:underline"
+                      >
+                        + Adicionar pessoa
+                      </button>
+                      <p
+                        className={clsx(
+                          'text-xs',
+                          Math.round(linhasDivisao.reduce((a, l) => a + l.percentual, 0)) === 100
+                            ? 'text-ink-muted'
+                            : 'font-medium text-[#d03b3b]',
+                        )}
+                      >
+                        Soma: {linhasDivisao.reduce((a, l) => a + l.percentual, 0)}% (precisa ser 100%)
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <Label>Status</Label>
+                <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as StatusLancamento })}>
+                  <option value="realizado">Realizado</option>
+                  <option value="previsto">Previsto (planejado)</option>
+                </Select>
+              </div>
+
+              <FormError>{erro}</FormError>
+
+              <div className="flex gap-2 pt-1">
+                <Button onClick={salvar}>{editandoId != null ? 'Salvar' : 'Adicionar'}</Button>
+                {editandoId != null && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setErro(null)
+                      setEditandoId(null)
+                      setForm(vazio)
+                      setTagsTexto('')
+                      setDivisaoAtiva(false)
+                      setLinhasDivisao([
+                        { titular: '', percentual: 50 },
+                        { titular: '', percentual: 50 },
+                      ])
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  )
+}

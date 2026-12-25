@@ -1,0 +1,168 @@
+import Dexie, { type EntityTable } from 'dexie'
+import type {
+  Anexo,
+  AulaAcademia,
+  Categoria,
+  ConfiguracaoConsultoria,
+  ConfiguracaoImpostos,
+  ConsultorMeta,
+  ConsultorTenant,
+  ContaFinanceira,
+  Cotacao,
+  DiagnosticoFinanceiro,
+  ItemPatrimonial,
+  Lancamento,
+  LancamentoRecorrente,
+  Meta,
+  OrcamentoCategoria,
+  RegistroAuditoria,
+  RegraCategorizacao,
+  SimulacaoFinanciamento,
+} from '../domain/types'
+
+export const db = new Dexie('financas-familiares') as Dexie & {
+  contas: EntityTable<ContaFinanceira, 'id'>
+  categorias: EntityTable<Categoria, 'id'>
+  lancamentos: EntityTable<Lancamento, 'id'>
+  metas: EntityTable<Meta, 'id'>
+  itensPatrimoniais: EntityTable<ItemPatrimonial, 'id'>
+  configuracoesImpostos: EntityTable<ConfiguracaoImpostos, 'id'>
+  recorrentes: EntityTable<LancamentoRecorrente, 'id'>
+  orcamentos: EntityTable<OrcamentoCategoria, 'id'>
+  regrasCategorizacao: EntityTable<RegraCategorizacao, 'id'>
+  anexos: EntityTable<Anexo, 'id'>
+  cotacoes: EntityTable<Cotacao, 'id'>
+  auditoria: EntityTable<RegistroAuditoria, 'id'>
+  // Tabelas novas e isoladas da "Academia CFO" — nenhuma delas referencia ou altera as tabelas acima.
+  cfoDiagnosticos: EntityTable<DiagnosticoFinanceiro, 'id'>
+  cfoAulas: EntityTable<AulaAcademia, 'id'>
+  cfoSimulacoes: EntityTable<SimulacaoFinanciamento, 'id'>
+  consultorTenants: EntityTable<ConsultorTenant, 'id'>
+  consultorMetas: EntityTable<ConsultorMeta, 'id'>
+  consultorConfig: EntityTable<ConfiguracaoConsultoria, 'id'>
+}
+
+db.version(1).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status',
+})
+
+db.version(2).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status',
+  metas: '++id, nome, contaId',
+})
+
+db.version(3).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+})
+
+db.version(4).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+})
+
+db.version(5).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+})
+
+db.version(6).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+})
+
+db.version(7).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+})
+
+db.version(8).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+})
+
+// Tabelas isoladas da Academia CFO (diagnóstico, aulas, simulações) e do cadastro de clientes do consultor.
+// Não alteram nenhuma tabela existente acima.
+db.version(9).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+})
+
+// Tabelas isoladas do painel White-Label do consultor: metas/diretrizes por cliente e configuração de marca.
+// Não alteram nenhuma tabela existente acima.
+db.version(10).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+})

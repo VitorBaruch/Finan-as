@@ -1,32 +1,53 @@
-# React + TypeScript + Vite
+# Finanças da Família
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Gestão financeira da família como uma empresa: lançamentos, contas a pagar e
+receber, recorrências e parcelamentos, cartões com ciclo de fatura,
+orçamento por categoria, fluxo de caixa, DRE pessoal, projeção, divisão de
+despesas do casal, metas, patrimônio e importação de extrato (OFX/CSV) com
+categorização automática por regras.
 
-Currently, two official plugins are available:
+## Como roda
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Local-first:** os dados vivem no navegador (Dexie/IndexedDB). Sem conta,
+  o app funciona 100% offline no aparelho.
+- **Nuvem opcional (Supabase):** ao entrar com e-mail e senha, os dados
+  baixam do Supabase e cada alteração sincroniza de volta automaticamente.
+  Detalhes e regras de conflito em [`docs/sincronizacao.md`](docs/sincronizacao.md).
 
-## React Compiler
+## Desenvolvimento
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm install
+cp .env.example .env.local   # preencha URL e chave anon do Supabase (opcional)
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Sem o `.env.local`, o app sobe em modo local.
+
+## Testes e build
+
+```sh
+npm test        # regras de dinheiro: conciliação/importação, recorrência,
+                # fatura de cartão, projeção, divisão, categorização, mapeamento nuvem
+npm run build   # tsc + vite build
+npm run lint
+```
+
+## Estrutura
+
+- `src/domain/` — regras de negócio puras (dinheiro, cartão, recorrência,
+  projeção, importação, conciliação, categorização…), cobertas por testes em
+  `src/domain/__tests__/`.
+- `src/db/` — Dexie: tabelas, seed inicial, backup e auditoria local.
+- `src/cloud/` — Supabase: cliente, autenticação, mapeamento
+  Dexie↔Postgres e motor de sincronização.
+- `src/pages/` e `src/components/` — telas e componentes.
+
+## Variáveis de ambiente
+
+| Variável | Uso |
+| --- | --- |
+| `VITE_SUPABASE_URL` | URL do projeto Supabase |
+| `VITE_SUPABASE_ANON_KEY` | Chave anon/publishable (pública; a proteção é o RLS) |
+
+Nunca coloque `service_role` ou segredos do Stripe no front-end.
