@@ -146,14 +146,14 @@ export function AjudaAtalhos({ fechar }: { fechar: () => void }) {
   }, [])
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8 sm:items-center"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center sm:overflow-y-auto sm:px-4 sm:py-8"
       role="dialog"
       aria-modal="true"
       aria-label="Atalhos de teclado e gestos"
       onClick={fechar}
     >
       <div
-        className="w-full max-w-lg rounded-3xl border border-hairline bg-surface p-5 shadow-2xl"
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl border border-hairline bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-1 flex items-center justify-between">
@@ -162,7 +162,7 @@ export function AjudaAtalhos({ fechar }: { fechar: () => void }) {
             ref={botaoRef}
             onClick={fechar}
             aria-label="Fechar ajuda"
-            className="rounded-md p-1 text-ink-secondary hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+            className="hidden rounded-md p-1 text-ink-secondary hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent sm:block"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
               <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
@@ -172,7 +172,7 @@ export function AjudaAtalhos({ fechar }: { fechar: () => void }) {
         <p className="mb-4 text-sm text-ink-secondary">
           No celular: arraste da borda esquerda para abrir o menu e arraste o menu para a esquerda para fechar.
         </p>
-        <ul className="flex flex-col divide-y divide-hairline">
+        <ul className="flex min-h-0 flex-col divide-y divide-hairline overflow-y-auto">
           {ATALHOS_AJUDA.map((a) => (
             <li key={a.teclas} className="flex items-center justify-between gap-4 py-2">
               <span className="text-sm text-ink">{a.descricao}</span>
@@ -185,6 +185,12 @@ export function AjudaAtalhos({ fechar }: { fechar: () => void }) {
         <p className="mt-3 text-xs text-ink-muted">
           Os atalhos de letra não disparam enquanto você digita num campo. Esc e Ctrl/⌘+K funcionam sempre.
         </p>
+        <button
+          onClick={fechar}
+          className="mt-4 w-full shrink-0 rounded-2xl bg-accent px-4 py-3.5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:hidden"
+        >
+          Fechar
+        </button>
       </div>
     </div>
   )
