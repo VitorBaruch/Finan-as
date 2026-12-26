@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import {
   aceitarConsultor,
@@ -110,6 +111,14 @@ export default function ConsultorCard() {
                 {p.status === 'cumprido' ? '✓ ' : '• '}
                 {p.titulo}
                 {p.prazo ? ` — até ${p.prazo.split('-').reverse().join('/')}` : ''}
+                {p.categoriaNome === 'Academia CFO' && p.status !== 'cumprido' && (
+                  <>
+                    {' '}
+                    <Link to="/academia" className="font-semibold text-accent underline">
+                      Abrir a Academia CFO
+                    </Link>
+                  </>
+                )}
               </li>
             ))}
           </ul>

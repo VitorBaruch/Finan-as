@@ -26,6 +26,25 @@ import type {
   RegistroPonto,
 } from '../domain/ponto'
 
+/**
+ * Progresso local da Academia CFO (modos 'casa' e 'zero'), uma linha por
+ * modo + aula. É o espelho local de src/cloud/academia.ts: sem login, é
+ * aqui que o progresso fica; com login, a tela sincroniza com a nuvem.
+ * Não substitui cfoAulas (histórico antigo, preservado).
+ */
+export interface ProgressoAcademiaLocal {
+  id?: number
+  modo: 'casa' | 'zero'
+  aulaSlug: string
+  status: 'em-andamento' | 'concluida' | 'missao-concluida'
+  xp: number
+  quizPontos?: number | null
+  missaoStatus?: string | null
+  membroNome?: string | null
+  concluidaEm?: string | null
+  atualizadoEm: string // ISO datetime
+}
+
 export const db = new Dexie('financas-familiares') as Dexie & {
   contas: EntityTable<ContaFinanceira, 'id'>
   categorias: EntityTable<Categoria, 'id'>
@@ -52,6 +71,8 @@ export const db = new Dexie('financas-familiares') as Dexie & {
   freelances: EntityTable<Freelance, 'id'>
   ajustesTrabalho: EntityTable<AjustesTrabalho, 'id'>
   pontoPagamentos: EntityTable<PagamentoConfirmado, 'id'>
+  // Academia CFO (frente nuvem/consultor): progresso local dos dois modos.
+  academiaProgresso: EntityTable<ProgressoAcademiaLocal, 'id'>
 }
 
 db.version(1).stores({
@@ -203,4 +224,33 @@ db.version(11).stores({
   freelances: '++id, data',
   ajustesTrabalho: '++id',
   pontoPagamentos: '++id, dataPagamento, competencia',
+})
+
+// Academia CFO: progresso local dos modos 'casa' e 'zero' (espelho de
+// src/cloud/academia.ts). Só acrescenta a tabela nova; cfoAulas e todas
+// as outras ficam exatamente como estavam.
+db.version(12).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
 })

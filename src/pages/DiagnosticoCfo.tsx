@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react'
-import { calcularDiagnosticoCfo, type EntradaDiagnosticoCfo } from '../utils/cfoDiagnostics'
-import { Card, Input, Label, PageHeader } from '../components/ui'
+import { Link } from 'react-router-dom'
 import clsx from 'clsx'
+import { calcularDiagnosticoCfo, type EntradaDiagnosticoCfo } from '../utils/cfoDiagnostics'
+import { Button, Card, Input, Label } from '../components/ui'
+import { TituloPergunta } from './nova/comum'
+import { useAcademia } from './academia/dados'
+import { HeroDiagnostico, SemDadosCasa } from './academia/componentes'
 
 const COR_NIVEL: Record<'vermelho' | 'amarelo' | 'verde', string> = {
   vermelho: 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30',
@@ -22,26 +26,84 @@ const vazio: EntradaDiagnosticoCfo = {
   totalPoupado: 0,
 }
 
+/**
+ * Diagnóstico CFO ligado aos dados reais: foto da casa com nota, motivos,
+ * próximo passo e comparação com o diagnóstico anterior. A estimativa manual
+ * antiga continua disponível, rotulada, para quem ainda não lançou nada.
+ */
 export default function DiagnosticoCfo() {
-  const [entrada, setEntrada] = useState<EntradaDiagnosticoCfo>(vazio)
+  const dados = useAcademia()
+  const [mostrarManual, setMostrarManual] = useState(false)
+  const temDados = !!dados.resumo?.temDados
 
+  return (
+    <div>
+      <TituloPergunta
+        pergunta="Como está a saúde do dinheiro da casa?"
+        apoio="Foto de hoje com os seus números reais: nota, motivos, próximo passo e comparação com o diagnóstico anterior."
+      />
+
+      {dados.carregandoDados ? (
+        <Card>
+          <p className="text-sm text-ink-secondary">Carregando os números da casa…</p>
+        </Card>
+      ) : temDados ? (
+        <div className="space-y-4">
+          <HeroDiagnostico dados={dados} />
+          <Card className="animar-subir animar-subir-2">
+            <h3 className="font-display text-lg font-semibold text-ink">E agora, o que fazer com essa nota?</h3>
+            <p className="mt-1 text-sm text-ink-secondary">
+              A trilha da casa já vem ordenada pelo seu momento: a primeira missão é a que mais ajuda a nota a subir.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                to="/academia?modo=casa"
+                className="rounded-xl bg-gradient-to-b from-accent to-accent-hover px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                Abrir a trilha da casa
+              </Link>
+              <Link
+                to="/simulador-cfo"
+                className="rounded-xl bg-surface-2 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-hairline-strong/40"
+              >
+                Simular cenários
+              </Link>
+            </div>
+          </Card>
+        </div>
+      ) : (
+        <SemDadosCasa />
+      )}
+
+      <div className="mt-6">
+        <Button variant="secondary" onClick={() => setMostrarManual((v) => !v)} aria-expanded={mostrarManual}>
+          {mostrarManual ? 'Esconder estimativa manual' : 'Sem dados no app? Fazer uma estimativa manual'}
+        </Button>
+        {mostrarManual && <DiagnosticoManual />}
+      </div>
+    </div>
+  )
+}
+
+/** Versão antiga, com números digitados — estimativa genérica, sem cadastro. */
+function DiagnosticoManual() {
+  const [entrada, setEntrada] = useState<EntradaDiagnosticoCfo>(vazio)
   const resultado = useMemo(() => calcularDiagnosticoCfo(entrada), [entrada])
 
   function campo(chave: keyof EntradaDiagnosticoCfo) {
     return {
       value: entrada[chave] || '',
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEntrada({ ...entrada, [chave]: Number(e.target.value) }),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+        setEntrada({ ...entrada, [chave]: Number(e.target.value) }),
     }
   }
 
   return (
-    <div>
-      <PageHeader
-        title="Diagnóstico CFO"
-        subtitle='Versão com entrada manual — digite os números pra ter "o veredito do CFO" sem precisar cadastrar nada no app.'
-      />
-
-      <Card className="mb-6">
+    <div className="mt-4 space-y-4">
+      <p className="text-sm text-ink-secondary">
+        Estimativa genérica com os números que você digitar aqui — não usa nem altera os lançamentos da casa.
+      </p>
+      <Card>
         <h3 className="mb-3 text-sm font-semibold text-ink">Números do mês</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div>
@@ -67,13 +129,12 @@ export default function DiagnosticoCfo() {
         </div>
       </Card>
 
-      <Card className={clsx('mb-6 border-2', COR_NIVEL[resultado.corTema])}>
+      <Card className={clsx('border-2', COR_NIVEL[resultado.corTema])}>
         <p className={clsx('text-xs font-semibold uppercase tracking-wide', TEXTO_NIVEL[resultado.corTema])}>
           Nível {resultado.nivel} de 3
         </p>
         <p className={clsx('mt-1 text-3xl font-bold', TEXTO_NIVEL[resultado.corTema])}>{resultado.rotulo}</p>
         <p className="mt-2 text-sm text-ink-secondary">{resultado.descricao}</p>
-
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <p className="text-xs font-medium text-ink-secondary">Taxa de poupança</p>
@@ -84,11 +145,12 @@ export default function DiagnosticoCfo() {
           <div>
             <p className="text-xs font-medium text-ink-secondary">Comprometimento com moradia</p>
             <p className="text-lg font-semibold text-ink">
-              {resultado.comprometimentoMoradia == null ? '—' : `${(resultado.comprometimentoMoradia * 100).toFixed(0)}%`}
+              {resultado.comprometimentoMoradia == null
+                ? '—'
+                : `${(resultado.comprometimentoMoradia * 100).toFixed(0)}%`}
             </p>
           </div>
         </div>
-
         {resultado.alertas.length > 0 && (
           <ul className="mt-4 list-inside list-disc space-y-1 text-sm text-ink-secondary">
             {resultado.alertas.map((a) => (

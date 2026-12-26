@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { calcularSimulacaoCfo, type EntradaSimuladorCfo } from '../utils/cfoSimulador'
 import { formatBRL } from '../domain/format'
-import { Card, Input, Label, PageHeader, StatCard } from '../components/ui'
+import { simularAulaCasa } from '../domain/academiaPersonalizada'
+import { Card, Input, Label, StatCard } from '../components/ui'
+import { TituloPergunta } from './nova/comum'
+import { useAcademia } from './academia/dados'
+import { GradeNumerosCasa, SemDadosCasa, SimuladorSlider } from './academia/componentes'
 
 const vazio: EntradaSimuladorCfo = {
   valorBem: 0,
@@ -11,27 +16,107 @@ const vazio: EntradaSimuladorCfo = {
   rendimentoEsperadoMensal: 1,
 }
 
+/**
+ * Simulador CFO: primeiro os simuladores das aulas da casa, com os números
+ * reais da família; depois o simulador genérico antigo (à vista × financiado
+ * × investido), rotulado como genérico.
+ */
 export default function SimuladorCfo() {
-  const [entrada, setEntrada] = useState<EntradaSimuladorCfo>(vazio)
+  const dados = useAcademia()
+  const temDados = !!dados.resumo?.temDados
+  const aulasComSimulador = dados.aulasCasa.filter((aula) => aula.simulador)
 
-  const resultado = useMemo(() => (entrada.valorBem > 0 ? calcularSimulacaoCfo(entrada) : null), [entrada])
+  return (
+    <div>
+      <TituloPergunta
+        pergunta="E se a gente fizer diferente?"
+        apoio="Simuladores com os números reais da casa primeiro. Arrastar o controle não muda nenhum lançamento — é só para enxergar o efeito antes de decidir."
+      />
+
+      {dados.carregandoDados ? (
+        <Card>
+          <p className="text-sm text-ink-secondary">Carregando os números da casa…</p>
+        </Card>
+      ) : temDados ? (
+        <div className="space-y-4">
+          <Card className="animar-subir animar-subir-1">
+            <h3 className="font-display mb-3 text-lg font-semibold text-ink">De onde a simulação parte</h3>
+            <GradeNumerosCasa dados={dados} />
+          </Card>
+
+          {aulasComSimulador.length > 0 ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {aulasComSimulador.map((aula) => (
+                <Card key={aula.slug} className="animar-subir animar-subir-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Da aula</p>
+                  <h3 className="font-display mt-1 text-base font-semibold leading-snug text-ink">{aula.titulo}</h3>
+                  <div className="mt-3">
+                    <SimuladorSlider
+                      titulo={aula.simulador!.titulo}
+                      rotuloValor={aula.simulador!.rotuloValor}
+                      valorInicial={aula.simulador!.valorInicial}
+                      min={aula.simulador!.min}
+                      max={aula.simulador!.max}
+                      passo={aula.simulador!.passo}
+                      calcular={(valor) => simularAulaCasa(aula.simulador!.tipo, dados.resumo!, valor)}
+                    />
+                  </div>
+                  <Link
+                    to="/academia?modo=casa"
+                    className="mt-3 inline-block text-sm font-semibold text-accent hover:underline"
+                  >
+                    Abrir a aula e a missão →
+                  </Link>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <p className="text-sm text-ink-secondary">
+                Nenhuma aula da casa trouxe simulador com os dados de hoje. Use o simulador genérico abaixo ou abra a{' '}
+                <Link to="/academia?modo=casa" className="font-semibold text-accent hover:underline">
+                  trilha da casa
+                </Link>
+                .
+              </p>
+            </Card>
+          )}
+        </div>
+      ) : (
+        <SemDadosCasa />
+      )}
+
+      <SimuladorGenerico />
+    </div>
+  )
+}
+
+/** Simulador antigo, com números digitados — genérico, sem tocar na casa. */
+function SimuladorGenerico() {
+  const [entrada, setEntrada] = useState<EntradaSimuladorCfo>(vazio)
+  const resultado = useMemo(
+    () => (entrada.valorBem > 0 ? calcularSimulacaoCfo(entrada) : null),
+    [entrada],
+  )
 
   function campo(chave: keyof EntradaSimuladorCfo) {
     return {
       value: entrada[chave] || '',
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEntrada({ ...entrada, [chave]: Number(e.target.value) }),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+        setEntrada({ ...entrada, [chave]: Number(e.target.value) }),
     }
   }
 
   return (
-    <div>
-      <PageHeader
-        title="Simulador CFO"
-        subtitle='Versão com entrada manual — compare à vista, financiado e investido sem precisar cadastrar nada no app.'
-      />
+    <section className="mt-8" aria-label="Simulador genérico">
+      <h3 className="font-display text-xl font-bold text-ink">Simulador genérico: à vista, financiado ou investido?</h3>
+      <p className="mt-1 max-w-xl text-sm text-ink-secondary">
+        Genérico de propósito: usa só os números que você digitar aqui, sem olhar os lançamentos da casa. Bom para
+        comparar uma compra grande antes de decidir.
+      </p>
 
-      <Card className="mb-6">
-        <h3 className="mb-3 text-sm font-semibold text-ink">Dados da compra</h3>
+      <Card className="mt-4">
+        <h4 className="mb-3 text-sm font-semibold text-ink">Dados da compra</h4>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <Label>Valor do bem</Label>
@@ -58,12 +143,16 @@ export default function SimuladorCfo() {
 
       {resultado && (
         <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard label="Preço à vista (com desconto)" value={formatBRL(resultado.precoAVista)} tone="good" />
             <StatCard label="Parcela mensal do financiamento" value={formatBRL(resultado.parcelaMensal)} />
             <StatCard label="Custo total financiado" value={formatBRL(resultado.custoTotalFinanciamento)} tone="critical" />
             <StatCard label="Juros totais pro banco" value={formatBRL(resultado.jurosTotaisBanco)} tone="critical" />
-            <StatCard label="Rendimento potencial investindo o à vista" value={formatBRL(resultado.rendimentoPotencialInvestindo)} tone="good" />
+            <StatCard
+              label="Rendimento potencial investindo o à vista"
+              value={formatBRL(resultado.rendimentoPotencialInvestindo)}
+              tone="good"
+            />
             <StatCard
               label="Diferença financiar vs. à vista"
               value={formatBRL(resultado.diferencaFinanciarVsAVista)}
@@ -71,8 +160,8 @@ export default function SimuladorCfo() {
             />
           </div>
 
-          <Card>
-            <h3 className="mb-2 text-sm font-semibold text-ink">Veredito do CFO</h3>
+          <Card className="mt-4">
+            <h4 className="mb-2 text-sm font-semibold text-ink">Veredito do CFO</h4>
             <p
               className={
                 resultado.veredito === 'a_vista_vence'
@@ -87,6 +176,6 @@ export default function SimuladorCfo() {
           </Card>
         </>
       )}
-    </div>
+    </section>
   )
 }

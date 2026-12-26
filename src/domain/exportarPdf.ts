@@ -110,3 +110,103 @@ export async function exportarFechamentoTrabalhoPdf(
   })
   doc.save(`meu-trabalho-${mesLabel.replace(/\s+/g, '-').toLowerCase()}.pdf`)
 }
+
+/**
+ * Certificado da trilha "Aprender do zero" da Academia CFO: paisagem, com nome,
+ * data de hoje e aviso de que é conteúdo educativo (não é certificação
+ * profissional nem recomendação de investimento).
+ */
+export async function exportarCertificadoAcademiaPdf(
+  nome?: string,
+  opcoes?: { totalAulas?: number; xp?: number },
+) {
+  const { jsPDF } = await import('jspdf')
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  const largura = doc.internal.pageSize.getWidth() // 297
+  const altura = doc.internal.pageSize.getHeight() // 210
+  const centro = largura / 2
+  const nomeLimpo = nome?.trim() || 'Aluno(a) da Academia CFO'
+  const dataHoje = new Date().toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+
+  // Fundo creme + moldura dupla violeta/lima (identidade Colorido).
+  doc.setFillColor(255, 250, 240)
+  doc.rect(0, 0, largura, altura, 'F')
+  doc.setDrawColor(109, 40, 217)
+  doc.setLineWidth(1.2)
+  doc.rect(10, 10, largura - 20, altura - 20)
+  doc.setDrawColor(101, 163, 13)
+  doc.setLineWidth(0.4)
+  doc.rect(13.5, 13.5, largura - 27, altura - 27)
+
+  doc.setTextColor(109, 40, 217)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(13)
+  doc.text('FINANÇAS DA FAMÍLIA · ACADEMIA CFO', centro, 34, { align: 'center' })
+
+  doc.setTextColor(34, 26, 18)
+  doc.setFontSize(34)
+  doc.text('Certificado de conclusão', centro, 56, { align: 'center' })
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(14)
+  doc.setTextColor(93, 76, 56)
+  doc.text('Certificamos que', centro, 74, { align: 'center' })
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(30)
+  doc.setTextColor(34, 26, 18)
+  doc.text(nomeLimpo, centro, 92, { align: 'center' })
+
+  // Linha sob o nome.
+  doc.setDrawColor(101, 163, 13)
+  doc.setLineWidth(0.7)
+  doc.line(centro - 70, 97, centro + 70, 97)
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(14)
+  doc.setTextColor(93, 76, 56)
+  const detalheAulas =
+    opcoes?.totalAulas != null ? `, com ${opcoes.totalAulas} aulas concluídas` : ''
+  const detalheXp = opcoes?.xp != null ? ` e ${opcoes.xp} XP conquistados` : ''
+  const texto = doc.splitTextToSize(
+    `concluiu a trilha "Aprender do zero" da Academia CFO${detalheAulas}${detalheXp}, ` +
+      'passando por orçamento, cartão de crédito, dívidas, reserva de emergência e patrimônio.',
+    210,
+  )
+  doc.text(texto, centro, 112, { align: 'center' })
+
+  doc.setFontSize(13)
+  doc.setTextColor(34, 26, 18)
+  doc.text(dataHoje, centro, 142, { align: 'center' })
+
+  // Assinatura simbólica da casa.
+  doc.setDrawColor(109, 40, 217)
+  doc.setLineWidth(0.4)
+  doc.line(centro - 45, 164, centro + 45, 164)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.text('Academia CFO — Finanças da Família', centro, 171, { align: 'center' })
+
+  doc.setFont('helvetica', 'italic')
+  doc.setFontSize(9)
+  doc.setTextColor(138, 117, 90)
+  doc.text(
+    'Conteúdo educativo para a família: este certificado celebra o aprendizado e não é certificação ' +
+      'profissional, diploma ou recomendação de investimento.',
+    centro,
+    188,
+    { align: 'center', maxWidth: 230 },
+  )
+
+  const slugNome = nomeLimpo
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+  doc.save(`certificado-academia-cfo${slugNome ? `-${slugNome}` : ''}.pdf`)
+}

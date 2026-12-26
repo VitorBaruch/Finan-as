@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import {
   excluirRegistroConsultor,
@@ -12,6 +12,11 @@ import {
   type ReuniaoConsultor,
   type VinculoConsultor,
 } from '../../cloud/consultor'
+import {
+  AULAS_ATRIBUIVEIS,
+  carregarProgressoFamiliaConsultor,
+  type RegistroProgressoAcademia,
+} from '../../cloud/academia'
 import { formatMesAno } from '../../domain/format'
 import { Button, Card, Label, Select } from '../../components/ui'
 import { Barra, EstadoVazio, Selo } from '../nova/comum'
@@ -307,6 +312,102 @@ function FolhaNota({
   )
 }
 
+/**
+ * Atribuir uma aula da Academia CFO: vira um item do plano de ação
+ * (categoria "Academia CFO"), que a família vê em Configurações >
+ * Meu consultor, com atalho para a Academia. O acompanhamento fica na
+ * seção "Academia CFO" da ficha (progresso lido da nuvem).
+ */
+function FolhaAtribuirAula({
+  vinculoId,
+  fechar,
+  aoSalvar,
+}: {
+  vinculoId: string
+  fechar: () => void
+  aoSalvar: () => Promise<void>
+}) {
+  const [modo, setModo] = useState<'casa' | 'zero'>('casa')
+  const aulasDoModo = AULAS_ATRIBUIVEIS.filter((a) => a.modo === modo)
+  const [slug, setSlug] = useState(aulasDoModo[0]?.slug ?? '')
+  const [prazo, setPrazo] = useState('')
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+
+  function trocarModo(novoModo: 'casa' | 'zero') {
+    setModo(novoModo)
+    setSlug(AULAS_ATRIBUIVEIS.find((a) => a.modo === novoModo)?.slug ?? '')
+  }
+
+  async function salvar() {
+    const aula = AULAS_ATRIBUIVEIS.find((a) => a.modo === modo && a.slug === slug)
+    if (!aula) return setErro('Escolha uma aula da lista.')
+    setErro(null)
+    setSalvando(true)
+    try {
+      await salvarPlanoAcao({
+        vinculoId,
+        titulo: `Academia CFO: ${aula.titulo}`,
+        descricao:
+          `Faça a aula "${aula.titulo}" na Academia CFO ` +
+          `(modo ${modo === 'casa' ? 'da casa' : 'do zero'}, aula ${aula.slug}) ` +
+          'e complete a missão dela. O progresso aparece aqui para o consultor acompanhar.',
+        categoriaNome: 'Academia CFO',
+        prazo: prazo || null,
+        status: 'combinado',
+      })
+      await aoSalvar()
+      fechar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <Folha titulo="Atribuir aula da Academia" fechar={fechar}>
+      <div className="grid gap-3">
+        <p className="text-sm text-ink-secondary">
+          A aula entra no plano de ação da família, que a vê no app dela com atalho para a
+          Academia CFO. Você acompanha a conclusão na seção Academia CFO desta ficha.
+        </p>
+        <div>
+          <Label>Modo</Label>
+          <Select value={modo} onChange={(e) => trocarModo(e.target.value as 'casa' | 'zero')}>
+            <option value="casa">Da casa (organizar o que já existe)</option>
+            <option value="zero">Do zero (começando agora)</option>
+          </Select>
+        </div>
+        <div>
+          <Label>Aula</Label>
+          <Select value={slug} onChange={(e) => setSlug(e.target.value)}>
+            {aulasDoModo.map((aula) => (
+              <option key={aula.slug} value={aula.slug}>
+                {aula.titulo}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <CampoData rotulo="Prazo (opcional)" valor={prazo} aoMudar={setPrazo} />
+        <ErroFormulario erro={erro} />
+        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
+          {salvando ? 'Atribuindo…' : 'Atribuir aula'}
+        </Button>
+      </div>
+    </Folha>
+  )
+}
+
+/** Resumo do progresso da Academia por modo, para a ficha. */
+function resumirAcademia(progresso: RegistroProgressoAcademia[], modo: 'casa' | 'zero') {
+  const doModo = progresso.filter((p) => p.modo === modo)
+  return {
+    concluidas: doModo.filter((p) => p.status !== 'em-andamento').length,
+    emAndamento: doModo.filter((p) => p.status === 'em-andamento').length,
+    xp: doModo.reduce((soma, p) => soma + (p.xp || 0), 0),
+  }
+}
+
 /* ---------- ficha ---------- */
 
 export function FichaFamilia({
@@ -346,6 +447,7 @@ export function FichaFamilia({
     | { tipo: 'reuniao'; editando?: ReuniaoConsultor }
     | { tipo: 'nota'; editando?: NotaConsultor }
     | { tipo: 'honorario' }
+    | { tipo: 'atribuirAula' }
     | { tipo: 'revogar' }
     | { tipo: 'excluir'; rotulo: string; acao: () => Promise<void> }
     | null
@@ -353,6 +455,25 @@ export function FichaFamilia({
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [gerandoPdf, setGerandoPdf] = useState(false)
+  const [progressoAcademia, setProgressoAcademia] = useState<RegistroProgressoAcademia[] | null>(
+    null,
+  )
+
+  // Progresso da Academia da família, direto da nuvem (o RLS só libera
+  // com vínculo ativo). Nada é gravado no aparelho do consultor.
+  useEffect(() => {
+    let vivo = true
+    if (!vinculo.donoUserId) {
+      setProgressoAcademia([])
+      return
+    }
+    void carregarProgressoFamiliaConsultor(vinculo.donoUserId).then((progresso) => {
+      if (vivo) setProgressoAcademia(progresso)
+    })
+    return () => {
+      vivo = false
+    }
+  }, [vinculo.donoUserId])
 
   const indicadores = useMemo(() => {
     if (!analise) return []
@@ -763,6 +884,68 @@ export function FichaFamilia({
         )}
       </Card>
 
+      <Card>
+        <TituloSecao
+          acao={
+            <Button
+              variant="secondary"
+              onClick={() => setFolha({ tipo: 'atribuirAula' })}
+              className="px-3 py-1.5 text-xs"
+            >
+              Atribuir aula da Academia
+            </Button>
+          }
+        >
+          Academia CFO
+        </TituloSecao>
+        {progressoAcademia == null ? (
+          <p className="text-sm text-ink-secondary">Lendo o progresso da família na Academia…</p>
+        ) : progressoAcademia.length === 0 ? (
+          <p className="text-sm text-ink-secondary">
+            A família ainda não registrou progresso na Academia CFO (ou ainda não entrou com login
+            no app). Atribua uma aula para começar — ela aparece no plano de ação dela.
+          </p>
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              {(['casa', 'zero'] as const).map((modo) => {
+                const resumo = resumirAcademia(progressoAcademia, modo)
+                return (
+                  <div key={modo} className="rounded-2xl bg-surface-2/70 px-3 py-2.5">
+                    <dt className="text-xs text-ink-secondary">
+                      Modo {modo === 'casa' ? 'da casa' : 'do zero'}
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-ink">
+                      {resumo.concluidas} aula(s) concluída(s) · {resumo.xp} XP
+                    </dd>
+                    {resumo.emAndamento > 0 && (
+                      <dd className="text-xs text-ink-secondary">
+                        {resumo.emAndamento} em andamento
+                      </dd>
+                    )}
+                  </div>
+                )
+              })}
+            </dl>
+            <ul className="mt-3 grid gap-1 text-sm text-ink-secondary">
+              {progressoAcademia
+                .filter((p) => p.status !== 'em-andamento')
+                .slice(-8)
+                .map((p) => (
+                  <li key={`${p.modo}-${p.aulaSlug}-${p.membroNome ?? ''}`}>
+                    ✓{' '}
+                    {AULAS_ATRIBUIVEIS.find((a) => a.modo === p.modo && a.slug === p.aulaSlug)
+                      ?.titulo ?? p.aulaSlug}
+                    {p.membroNome ? ` — ${p.membroNome}` : ''}
+                    {p.status === 'missao-concluida' ? ' (missão feita)' : ''}
+                    {p.xp ? ` · ${p.xp} XP` : ''}
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <TituloSecao
@@ -943,6 +1126,13 @@ export function FichaFamilia({
         <FolhaNota
           vinculoId={vinculo.id}
           editando={folha.editando}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregar}
+        />
+      )}
+      {folha?.tipo === 'atribuirAula' && (
+        <FolhaAtribuirAula
+          vinculoId={vinculo.id}
           fechar={() => setFolha(null)}
           aoSalvar={recarregar}
         />
