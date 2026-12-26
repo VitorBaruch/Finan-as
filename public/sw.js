@@ -2,7 +2,13 @@
  * Service worker do Finanças da Família (PWA).
  *
  * Dois trabalhos:
- * 1. Cache do app shell para abrir rápido/offline.
+ * 1. Cache do app shell para abrir rápido/offline, sem prender a
+ *    versão velha: a versão abaixo é carimbada no build
+ *    (vite.config.ts troca __VERSAO_BUILD__ pelo hash dos arquivos
+ *    gerados), então todo deploy muda os bytes do sw.js, o
+ *    navegador percebe a versão nova e o cache troca sozinho.
+ *    Antes o nome do cache era manual (v3) e o sw.js não mudava
+ *    entre deploys — a tela nova não aparecia.
  * 2. Receber o aviso de vencimento que o servidor manda toda manhã
  *    (Web Push, evento `push` abaixo) e mostrar a notificação mesmo
  *    com o app fechado — para aparelhos onde a pessoa ativou os
@@ -10,19 +16,31 @@
  *    avisos locais de src/pwa/notificacoes.ts seguem como reserva
  *    com o app aberto.
  *
+ * Estratégia de cache:
+ * - Navegação (HTML): rede primeiro, ignorando o cache HTTP
+ *   (cache: 'no-store'), para nunca servir index velho apontando
+ *   para chunk apagado. Offline, cai para o index em cache.
+ * - /assets/ (JS/CSS com hash no nome): cache primeiro — o nome
+ *   muda a cada versão, então cache nunca está desatualizado.
+ *   Se o chunk sumiu do servidor e não está em cache, avisa a
+ *   página para recarregar uma vez e pegar o index novo.
+ * - Demais estáticos (ícones, manifest): stale-while-revalidate.
+ * - O activate mantém o cache atual e o anterior: uma aba aberta
+ *   na versão velha ainda acha os chunks dela enquanto a pessoa
+ *   não toca em "Atualizar".
+ *
  * Segurança:
  * - Só intercepta GET same-origin. Qualquer outro domínio (Supabase,
  *   APIs, fontes, etc.) passa direto para a rede, sem cache.
  * - Nunca cacheia respostas de API nem dados do usuário: só arquivos
  *   estáticos do próprio app (HTML, JS/CSS com hash, manifest, ícones).
- * - Ao subir uma versão nova, aumente o sufixo de CACHE (v1 -> v2):
- *   o activate apaga os caches antigos.
  */
 
-const CACHE = 'financas-familia-v3'
+const VERSAO = '__VERSAO_BUILD__'
+const CACHE = `financas-familia-${VERSAO}`
 
 // App shell: o mínimo para abrir offline. Os JS/CSS com hash do build
-// entram no cache em tempo de uso (stale-while-revalidate abaixo).
+// entram no cache em tempo de uso (cache-first em /assets/ abaixo).
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -40,10 +58,24 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // cache: 'reload' ignora o cache HTTP: o shell guardado é o
+      // do deploy novo, não uma cópia velha do navegador.
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL.map((url) =>
+            fetch(url, { cache: 'reload' }).then((resposta) => {
+              if (resposta.ok) return cache.put(url, resposta)
+              return undefined
+            }),
+          ),
+        ),
+      )
       // Ativa já a versão nova sem esperar todas as abas fecharem.
-      // Seguro aqui porque o cache é versionado e só guarda estáticos;
-      // dados do usuário vivem no IndexedDB, fora do SW.
+      // Seguro aqui porque o cache é versionado e só guarda
+      // estáticos; dados do usuário vivem no IndexedDB, fora do
+      // SW. A página aberta não recarrega sozinha: ela recebe o
+      // aviso "nova versão disponível" e a pessoa toca para
+      // atualizar (src/pwa/registrarSw.ts).
       .then(() => self.skipWaiting()),
   )
 })
@@ -52,13 +84,30 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((nomes) =>
-        Promise.all(nomes.filter((nome) => nome !== CACHE).map((nome) => caches.delete(nome))),
-      )
+      .then((nomes) => {
+        // Mantém o cache atual e o anterior (chunks da aba ainda
+        // aberta na versão velha); apaga os mais antigos.
+        const nossos = nomes.filter((nome) => nome.startsWith('financas-familia-'))
+        const manter = new Set([CACHE, nossos[nossos.length - 1], nossos[nossos.length - 2]])
+        return Promise.all(
+          nomes.filter((nome) => !manter.has(nome)).map((nome) => caches.delete(nome)),
+        )
+      })
       // Assume o controle das abas abertas sem exigir recarregar.
       .then(() => self.clients.claim()),
   )
 })
+
+// A página pede para a versão em espera assumir (botão Atualizar).
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.tipo === 'SKIP_WAITING') self.skipWaiting()
+})
+
+function avisarChunkAusente() {
+  return self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((abas) => abas.forEach((aba) => aba.postMessage({ tipo: 'chunk-ausente' })))
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
@@ -70,15 +119,18 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
 
-  // Navegação (abrir/recarregar o app): rede primeiro para pegar a
-  // versão nova do HTML; offline, cai para o index.html em cache
-  // (o app usa HashRouter, então uma página só resolve tudo).
+  // Navegação (abrir/recarregar o app): rede primeiro e sem cache
+  // HTTP, para pegar o index do deploy novo; offline, cai para o
+  // index.html em cache (o app usa HashRouter, uma página só
+  // resolve tudo).
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((resposta) => {
-          const copia = resposta.clone()
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copia))
+          if (resposta.ok) {
+            const copia = resposta.clone()
+            caches.open(CACHE).then((cache) => cache.put('/index.html', copia))
+          }
           return resposta
         })
         .catch(() => caches.match('/index.html')),
@@ -86,12 +138,43 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Demais estáticos same-origin (JS/CSS com hash, ícones, manifest):
+  // JS/CSS com hash no nome: cache primeiro (em qualquer geração
+  // de cache mantida). Nome novo = arquivo novo, então nunca serve
+  // código velho para a versão nova; e a aba velha continua
+  // achando os chunks dela no cache anterior.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((emCache) => {
+        if (emCache) return emCache
+        return fetch(request).then(
+          (resposta) => {
+            if (resposta.ok) {
+              const copia = resposta.clone()
+              caches.open(CACHE).then((cache) => cache.put(request, copia))
+              return resposta
+            }
+            // Chunk apagado no deploy novo: avisa a página para
+            // recarregar uma vez e pegar o index novo, em vez de
+            // deixar a tela quebrada.
+            event.waitUntil(avisarChunkAusente())
+            return resposta
+          },
+          (erro) => {
+            event.waitUntil(avisarChunkAusente())
+            throw erro
+          },
+        )
+      }),
+    )
+    return
+  }
+
+  // Demais estáticos same-origin (ícones, manifest, favicon):
   // stale-while-revalidate — responde do cache na hora e atualiza
   // em segundo plano para a próxima abertura.
   event.respondWith(
     caches.match(request).then((emCache) => {
-      const daRede = fetch(request)
+      const daRede = fetch(request, { cache: 'no-cache' })
         .then((resposta) => {
           if (resposta.ok) {
             const copia = resposta.clone()

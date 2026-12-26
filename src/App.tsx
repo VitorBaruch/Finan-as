@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { AvisoNovaVersao } from './components/AvisoNovaVersao'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { VisaoProvider } from './contexts/VisaoContext'
 import { ConsultorBrandingProvider } from './contexts/ConsultorBrandingContext'
@@ -111,6 +112,7 @@ export default function App() {
             </Route>
           </Routes>
           </Suspense>
+          <AvisoNovaVersao />
           </HashRouter>
         </ConsultorBrandingProvider>
       </VisaoProvider>
