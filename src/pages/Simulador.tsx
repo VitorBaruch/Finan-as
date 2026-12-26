@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
-import { simularQuedaRenda, simularQuitacaoAntecipada } from '../domain/simulador'
+import { simularQuedaRenda } from '../domain/simulador'
+import { analisarQuitacaoAntecipada, RENDIMENTO_PADRAO_PERCENTUAL } from '../domain/quitacaoAntecipada'
 import { compararFinanciamento } from '../domain/financiamentoComparativo'
 import { useNivelSaudeFinanceira } from '../hooks/useNivelSaudeFinanceira'
 import { formatBRL, formatBRLTooltip, formatDataCurta } from '../domain/format'
@@ -31,6 +32,7 @@ export default function Simulador() {
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const recorrentes = useLiveQuery(() => db.recorrentes.toArray(), [])
   const cotacoes = useLiveQuery(() => db.cotacoes.toArray(), [])
+  const orcamentos = useLiveQuery(() => db.orcamentos.toArray(), [])
   const nivelInfo = useNivelSaudeFinanceira()
   const liberados = nivelInfo?.resultado.simuladoresLiberados
 
@@ -38,13 +40,29 @@ export default function Simulador() {
   const parceladas = (recorrentes ?? []).filter((r) => r.ativo && r.totalParcelas)
   const [recorrenteId, setRecorrenteId] = useState<number | ''>('')
   const [desconto, setDesconto] = useState(0)
+  const [rendimento, setRendimento] = useState(RENDIMENTO_PADRAO_PERCENTUAL)
+  const [valorAVista, setValorAVista] = useState(0)
+  const [antecipar, setAntecipar] = useState<number | ''>('')
 
   const recorrenteSelecionada = parceladas.find((r) => r.id === recorrenteId)
 
   const resultadoQuitacao = useMemo(() => {
     if (!recorrenteSelecionada || !contas || !lancamentos) return null
-    return simularQuitacaoAntecipada(recorrenteSelecionada, contas, lancamentos, desconto, cotacoes)
-  }, [recorrenteSelecionada, contas, lancamentos, desconto, cotacoes])
+    return analisarQuitacaoAntecipada(
+      recorrenteSelecionada,
+      contas,
+      lancamentos,
+      categorias ?? [],
+      recorrentes ?? [],
+      orcamentos ?? [],
+      {
+        descontoPercentual: desconto,
+        rendimentoMensalPercentual: rendimento,
+        valorAVistaOriginal: valorAVista > 0 ? valorAVista : undefined,
+        parcelasAntecipar: antecipar === '' ? undefined : antecipar,
+      },
+    )
+  }, [recorrenteSelecionada, contas, lancamentos, categorias, recorrentes, orcamentos, desconto, rendimento, valorAVista, antecipar])
 
   const dadosGraficoQuitacao = useMemo(() => {
     if (!resultadoQuitacao) return []
@@ -112,11 +130,12 @@ export default function Simulador() {
       />
 
       <Card className="mb-6">
-        <h3 className="mb-1 text-sm font-semibold text-ink">Cenário 1 — Quitar uma compra parcelada antecipadamente</h3>
+        <h3 className="mb-1 text-sm font-semibold text-ink">Cenário 1 — Vale a pena quitar as parcelas antes?</h3>
         <p className="mb-4 text-xs text-ink-secondary">
-          Só funciona com recorrências parceladas (com número de parcelas definido). O app não conhece a taxa de
-          juros do parcelamento — se o credor oferecer desconto por antecipar, informe o percentual abaixo; sem
-          desconto, o valor a pagar hoje é simplesmente a soma das parcelas restantes.
+          Antecipar sem desconto não cria dinheiro do nada, mas libera caixa nos próximos meses. Aqui você vê os
+          dois lados com seus dados reais: quanto sobra a mais por mês, como fica seu fôlego, e quanto esse
+          dinheiro renderia se ficasse guardado. O app não inventa taxa do credor — desconto e preço à vista são
+          os que você informar.
         </p>
 
         {parceladas.length === 0 ? (
@@ -126,10 +145,10 @@ export default function Simulador() {
           </p>
         ) : (
           <>
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <Label>Compra parcelada</Label>
-                <Select value={recorrenteId} onChange={(e) => setRecorrenteId(Number(e.target.value))}>
+                <Select value={recorrenteId} onChange={(e) => { setRecorrenteId(Number(e.target.value)); setAntecipar('') }}>
                   <option value="">Selecione</option>
                   {parceladas.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -139,27 +158,144 @@ export default function Simulador() {
                 </Select>
               </div>
               <div>
-                <Label>Desconto por quitação antecipada (%, opcional)</Label>
-                <Input type="number" min={0} max={100} value={desconto} onChange={(e) => setDesconto(Number(e.target.value))} />
+                <Label>Antecipar quantas parcelas? (as últimas primeiro)</Label>
+                <Select value={antecipar} onChange={(e) => setAntecipar(e.target.value === '' ? '' : Number(e.target.value))}>
+                  <option value="">Todas as restantes</option>
+                  {[1, 2, 3].map((q) => (
+                    <option key={q} value={q}>Só {q} parcela{q > 1 ? 's' : ''}</option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label>Desconto que o credor ofereceu (%, opcional)</Label>
+                <Input type="number" min={0} max={100} step="0.1" value={desconto} onChange={(e) => setDesconto(Number(e.target.value))} />
+              </div>
+              <div>
+                <Label>Se o dinheiro ficasse guardado, renderia (% ao mês, estimativa)</Label>
+                <Input type="number" min={0} step="0.1" value={rendimento} onChange={(e) => setRendimento(Number(e.target.value))} />
+              </div>
+              <div>
+                <Label>Preço à vista na época da compra (opcional)</Label>
+                <Input type="number" min={0} step="0.01" value={valorAVista || ''} onChange={(e) => setValorAVista(Number(e.target.value))} placeholder="Para revelar os juros escondidos" />
               </div>
             </div>
 
             {resultadoQuitacao && (
               <>
+                <div
+                  className="mb-4 rounded-md border border-hairline px-4 py-3 text-sm"
+                  style={{
+                    color:
+                      resultadoQuitacao.veredito.tipo === 'vale-pelo-desconto'
+                        ? STATUS.good
+                        : resultadoQuitacao.veredito.tipo === 'nao-vale'
+                          ? STATUS.critical
+                          : undefined,
+                  }}
+                >
+                  <p className="font-semibold">{resultadoQuitacao.veredito.frase}</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-secondary">
+                    {resultadoQuitacao.veredito.motivos.map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                </div>
+
                 <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <StatCard label="Parcelas restantes" value={String(resultadoQuitacao.parcelasRestantes)} />
-                  <StatCard label="Valor total restante" value={formatMoeda(resultadoQuitacao.valorTotalRestante, resultadoQuitacao.moeda)} />
+                  <StatCard label="Valor a pagar hoje" value={formatMoeda(resultadoQuitacao.valorAPagarHoje, resultadoQuitacao.moeda)} tone="critical" />
                   <StatCard
-                    label="Valor a pagar hoje"
-                    value={formatMoeda(resultadoQuitacao.valorAPagarHoje, resultadoQuitacao.moeda)}
-                    tone="critical"
+                    label="Caixa liberado por mês"
+                    value={`${formatBRL(resultadoQuitacao.valorParcela)}`}
+                    tone="good"
+                  />
+                  <StatCard label="Alívio por dia nesses meses" value={formatBRL(resultadoQuitacao.alivioPorDia)} tone="good" />
+                  <StatCard
+                    label="Livre por dia: antes → depois"
+                    value={`${formatBRL(resultadoQuitacao.livrePorDiaAntes)} → ${formatBRL(resultadoQuitacao.livrePorDiaDepois)}`}
                   />
                   <StatCard
-                    label="Economia com desconto"
-                    value={formatMoeda(resultadoQuitacao.economiaComDesconto, resultadoQuitacao.moeda)}
-                    tone={resultadoQuitacao.economiaComDesconto > 0 ? 'good' : 'neutral'}
+                    label="Fôlego: antes → depois"
+                    value={`${resultadoQuitacao.diasFolegoAntes} → ${resultadoQuitacao.diasFolegoDepois} dias`}
+                    tone={resultadoQuitacao.reservaComprometida ? 'critical' : 'neutral'}
+                  />
+                  <StatCard
+                    label="Desconto mínimo para empatar"
+                    value={`${resultadoQuitacao.descontoMinimoPercentual.toLocaleString('pt-BR')}%`}
+                  />
+                  <StatCard
+                    label={resultadoQuitacao.sobraSeGuardar > 0 ? 'Guardando, sobraria no fim' : 'Guardando, faltaria no fim'}
+                    value={formatBRL(Math.abs(resultadoQuitacao.sobraSeGuardar))}
+                    tone={resultadoQuitacao.sobraSeGuardar > 0 ? 'good' : 'critical'}
                   />
                 </div>
+
+                {resultadoQuitacao.taxaImplicitaMensalPercentual != null && (
+                  <p className="mb-4 text-sm text-ink-secondary">
+                    Nesse parcelamento você paga {formatBRL(resultadoQuitacao.jurosTotaisParcelamento ?? 0)} de juros
+                    no total — uma taxa escondida de cerca de{' '}
+                    {resultadoQuitacao.taxaImplicitaMensalPercentual.toLocaleString('pt-BR')}% ao mês. É contra essa
+                    taxa que o desconto de antecipar precisa ganhar.
+                  </p>
+                )}
+
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                  Mês a mês: continuar pagando × quitar hoje
+                </h4>
+                <div className="mb-4 overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-sm">
+                    <thead className="text-left text-xs uppercase tracking-wide text-ink-secondary">
+                      <tr>
+                        <th className="py-1 pr-3">Mês</th>
+                        <th className="py-1 pr-3 text-right">Caixa liberado</th>
+                        <th className="py-1 pr-3 text-right">Saldo continuando</th>
+                        <th className="py-1 pr-3 text-right">Saldo quitando</th>
+                        <th className="py-1 text-right">Diferença</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline">
+                      {resultadoQuitacao.meses.map((m) => (
+                        <tr key={m.chave}>
+                          <td className="py-1.5 pr-3 text-ink">{m.rotulo}</td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-ink-secondary">
+                            {m.caixaLiberado > 0 ? formatBRL(m.caixaLiberado) : '—'}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-ink-secondary">{formatBRL(m.saldoContinuando)}</td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-ink-secondary">{formatBRL(m.saldoQuitando)}</td>
+                          <td className={clsx('py-1.5 text-right tabular-nums font-medium', m.diferenca >= 0 ? 'text-[#0ca30c]' : 'text-[#d03b3b]')}>
+                            {formatBRL(m.diferenca)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mb-4 text-xs text-ink-muted">
+                  Saldos projetados com suas receitas e contas previstas. No começo quitar fica atrás (pagou tudo de
+                  uma vez); a diferença só vira ganho de verdade se houver desconto maior que o rendimento de guardar.
+                </p>
+
+                {resultadoQuitacao.opcoesParciais.length > 0 && (
+                  <>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                      E antecipar só uma parte?
+                    </h4>
+                    <div className="mb-4 flex flex-wrap gap-2">
+                      {resultadoQuitacao.opcoesParciais.map((o) => (
+                        <button
+                          key={o.parcelas}
+                          onClick={() => setAntecipar(o.parcelas >= resultadoQuitacao.parcelasRestantes ? '' : o.parcelas)}
+                          className="rounded-md border border-hairline px-3 py-2 text-left text-xs text-ink-secondary hover:bg-surface-2"
+                        >
+                          <strong className="text-ink">
+                            {o.parcelas >= resultadoQuitacao.parcelasRestantes ? 'Todas' : `${o.parcelas} parcela${o.parcelas > 1 ? 's' : ''}`}
+                          </strong>
+                          {' · '}paga {formatBRL(o.valorAPagarHoje)} hoje · fôlego {o.diasFolegoDepois} dias
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
 
                 <ResponsiveContainer width="100%" height={260}>
                   <LineChart data={dadosGraficoQuitacao} margin={{ left: 8, right: 16, top: 8 }}>
@@ -184,7 +320,7 @@ export default function Simulador() {
                       contentStyle={{ borderRadius: 8, borderColor: paleta.ink.grid, fontSize: 12, backgroundColor: paleta.surface, color: paleta.ink.primary }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Line type="monotone" dataKey="mantendo" name="Mantendo as parcelas" stroke={paleta.outros} strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="mantendo" name="Continuando pagando" stroke={paleta.outros} strokeWidth={2} dot={false} />
                     <Line type="monotone" dataKey="quitando" name="Quitando hoje" stroke={paleta.categorical[0]} strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
