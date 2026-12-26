@@ -17,6 +17,14 @@ import {
   podeEscrever,
   type MinhaFamilia,
 } from './familia'
+import {
+  aplicarLimpezaLocal,
+  deveAplicarLimpeza,
+  gravarLimpezaAplicada,
+  lerLimpezaAplicada,
+  ORDEM_EXCLUSAO_SERVIDOR,
+  TABELAS_LIMPEZA,
+} from './limpeza'
 
 /**
  * Sincronização Dexie <-> Supabase. Estratégia completa em docs/sincronizacao.md.
@@ -403,6 +411,13 @@ function instalarHooks() {
   for (const tabela of ORDEM_TABELAS) {
     const local = tabelaLocal(tabela)
     local.hook('creating', function (_primKey, obj) {
+      // Carimbo de criação local nas tabelas financeiras: é o que permite
+      // à limpeza "começar do zero" preservar o que foi criado depois da
+      // marca (ver limpeza.ts). Campo só local; o mapping não o envia.
+      if (!aplicandoRemoto && (TABELAS_LIMPEZA as readonly string[]).includes(tabela)) {
+        const registro = obj as { criadoEmLocal?: string }
+        if (!registro.criadoEmLocal) registro.criadoEmLocal = new Date().toISOString()
+      }
       if (aplicandoRemoto || !usuarioAtual) return
       // Em família, dois aparelhos podem criar ao mesmo tempo: id alto
       // baseado no relógio evita os dois pegarem o mesmo próximo id e um
@@ -476,6 +491,81 @@ async function fundirSeed(
 }
 
 /**
+ * "Começar do zero": se o servidor tem marca de limpeza mais nova que a
+ * já aplicada neste aparelho, apaga localmente os dados financeiros
+ * antigos (só TABELAS_LIMPEZA — categorias, contas, regras de
+ * categorização e ajustes nunca são tocados) antes de qualquer
+ * mescla/upload, para linha antiga só-local não ressuscitar. Anexos de
+ * lançamentos apagados saem junto (senão grudariam num lançamento novo
+ * que reusasse o id). Sem a tabela no servidor (ambiente antigo), ignora.
+ */
+async function verificarEAplicarLimpeza(dono: string): Promise<void> {
+  if (!supabase) return
+  let marca: string | null = null
+  try {
+    const { data, error } = await supabase
+      .from('conta_limpezas')
+      .select('limpeza_em')
+      .eq('user_id', dono)
+      .maybeSingle()
+    if (error) return
+    marca = (data?.limpeza_em as string | undefined) ?? null
+  } catch {
+    return
+  }
+  if (!marca || !deveAplicarLimpeza(marca, lerLimpezaAplicada(dono))) return
+
+  const tabelas = Object.fromEntries(TABELAS_LIMPEZA.map((t) => [t, tabelaLocal(t)]))
+  aplicandoRemoto = true
+  try {
+    const removidas = await aplicarLimpezaLocal(tabelas, marca)
+    const idsLancamentosRestantes = new Set(
+      (await tabelaLocal('lancamentos').toArray()).map((l) => Number(l.id)),
+    )
+    const anexosOrfaos = (await db.anexos.toArray())
+      .filter((a) => !idsLancamentosRestantes.has(Number(a.lancamentoId)))
+      .map((a) => Number(a.id))
+      .filter((id) => Number.isFinite(id))
+    if (anexosOrfaos.length > 0) await db.anexos.bulkDelete(anexosOrfaos)
+    for (const tabela of TABELAS_LIMPEZA) idsConhecidos.delete(tabela)
+    const total = Object.values(removidas).reduce((soma, n) => soma + (n ?? 0), 0)
+    registrarAjuste(
+      `Começar do zero aplicado neste aparelho: ${total} registro(s) financeiro(s) antigo(s) removido(s); categorias, contas e regras de categorização mantidas`,
+    )
+  } finally {
+    aplicandoRemoto = false
+  }
+  gravarLimpezaAplicada(dono, marca)
+}
+
+/**
+ * Começar do zero a partir da tela (Configurações): apaga no servidor só
+ * os dados financeiros do dono (lançamentos, recorrentes, orçamentos,
+ * metas, patrimônio), registra a marca para os outros aparelhos limparem
+ * o local ao sincronizar, e limpa este aparelho. Categorias, contas,
+ * regras de categorização e ajustes NUNCA são apagados aqui — estrutura
+ * só sai manualmente, uma a uma (regra do Vitor).
+ */
+export async function comecarDoZero(): Promise<void> {
+  const dono = donoEfetivo()
+  if (!supabase || !dono) throw new Error('Entre na sua conta para começar do zero.')
+  if (!podeEscrever(familiaAtual)) {
+    throw new Error('Seu acesso à família é só para ver; quem pode lançar é que consegue começar do zero.')
+  }
+  for (const tabela of ORDEM_EXCLUSAO_SERVIDOR) {
+    const { error } = await supabase.from(tabela).delete().eq('user_id', dono)
+    if (error) throw new Error(`${tabela}: ${error.message}`)
+  }
+  const marca = new Date().toISOString()
+  const { error: erroMarca } = await supabase
+    .from('conta_limpezas')
+    .upsert({ user_id: dono, limpeza_em: marca, motivo: 'comecar-do-zero' }, { onConflict: 'user_id' })
+  if (erroMarca) throw new Error(`conta_limpezas: ${erroMarca.message}`)
+  await verificarEAplicarLimpeza(dono)
+  ouvintes.forEach((fn) => fn())
+}
+
+/**
  * Baixa os dados (seus ou da família) e mescla com o local:
  * - linha que existe nos dois (mesmo id): a da nuvem vence;
  * - linha só na nuvem: entra no Dexie;
@@ -499,6 +589,9 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     familiaAtual = null // servidor sem a família ainda: uso individual
   }
   const dono = donoDosDados(userId, familiaAtual)
+  // Marca de limpeza antes de mesclar/subir: dado financeiro antigo
+  // só-local não pode ressuscitar depois de um "começar do zero".
+  await verificarEAplicarLimpeza(dono)
   const souConvidado = dono !== userId
   let baixadas = 0
 
@@ -563,6 +656,7 @@ export async function atualizarDaNuvem(): Promise<void> {
   if (!supabase || !dono || atualizandoDaNuvem || pendentes > 0) return
   atualizandoDaNuvem = true
   try {
+    await verificarEAplicarLimpeza(dono)
     await processarIsolado(ORDEM_TABELAS, async (tabela) => {
       const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
       if (error) throw new Error(`${tabela}: ${error.message}`)

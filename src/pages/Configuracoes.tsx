@@ -13,6 +13,7 @@ import BancoConectadoCard from '../components/BancoConectadoCard'
 import FamiliaCard from '../components/FamiliaCard'
 import ConsultorCard from '../components/ConsultorCard'
 import SegurancaCard from '../components/SegurancaCard'
+import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
 
 function CotacoesCard() {
@@ -269,11 +270,16 @@ export default function Configuracoes() {
             </Button>
           </Card>
 
+          <ComecarDoZeroCard />
+
           <Card>
             <h3 className="mb-2 text-sm font-semibold text-ink">Zona de risco</h3>
-            <p className="mb-3 text-sm text-ink-secondary">Apaga todos os dados do app permanentemente. Faça um backup antes.</p>
+            <p className="mb-3 text-sm text-ink-secondary">
+              Apaga todos os dados deste aparelho, incluindo categorias, contas e regras de categorização. É
+              diferente de começar do zero, que preserva essa estrutura. Faça um backup antes.
+            </p>
             <Button variant="danger" onClick={limparTudo}>
-              Apagar todos os dados
+              Apagar todos os dados deste aparelho
             </Button>
           </Card>
         </div>

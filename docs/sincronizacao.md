@@ -94,3 +94,24 @@ classificar"), referência opcional é anulada. Se mesmo assim vier 23503,
 o reparo roda forçado e tenta de novo — não fica erro vermelho permanente
 nem exige limpar dados. Cada ajuste fica registrado (`lerAjustesSync`,
 console e rodapé da conta).
+
+## Começar do zero — marca de limpeza (26/12/2026)
+
+Apagar dados financeiros só no servidor não basta: o Dexie do aparelho
+reenviaria as linhas antigas como "só locais". A tabela
+`conta_limpezas` guarda a marca (`limpeza_em`) por dono dos dados. No
+login/sync (`verificarEAplicarLimpeza` em `sync.ts`), marca mais nova
+que a aplicada no aparelho apaga localmente os dados financeiros
+antigos antes de mesclar/subir, e a marca aplicada fica no
+localStorage por dono. Linha criada depois da marca sobrevive: a que
+está no servidor volta no download; a criada no aparelho com esta
+versão tem carimbo `criadoEmLocal` (hook de criação) e é preservada.
+
+Escopo fechado (`src/cloud/limpeza.ts`): só `lancamentos`,
+`recorrentes`, `orcamentos`, `metas`, `itens_patrimoniais`. Regra do
+Vitor: regras de categorização, categorias, contas e ajustes nunca são
+apagados pela limpeza — estrutura só sai manualmente, uma a uma. Há
+teste cobrindo a sobrevivência da estrutura. O card "Começar do zero"
+em Configurações executa a limpeza no servidor + marca para os outros
+aparelhos. Aparelho com versão antiga do app (sem a marca) ainda pode
+reenviar dados locais ao abrir — atualizar/recarregar antes de usar.
