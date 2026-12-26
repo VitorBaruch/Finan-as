@@ -8,6 +8,7 @@ import { Card, Input, Label } from '../../components/ui'
 import { EntradaRapida } from '../../components/EntradaRapida'
 import { CardDadosVelhos } from '../../components/CardDadosVelhos'
 import { DicaSegurancaCard } from '../../components/DicaSegurancaCard'
+import { PrimeirosPassosCard } from '../../components/PrimeirosPassosCard'
 import { BancoConectadoHojeCard } from '../../components/BancoConectadoCard'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
@@ -136,6 +137,8 @@ export default function Hoje() {
             : `Sem quebrar o mês até ${formatDataCurta(resumo.horizonte)}. Cadastre a próxima receita como prevista para o cálculo mirar no salário.`
         }
       />
+
+      <PrimeirosPassosCard />
 
       {semContas ? (
         <EstadoVazio

@@ -13,6 +13,7 @@ import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
 import { useTema } from '../contexts/ThemeContext'
 import { AjudaAtalhos, BuscaRapida, type ItemBusca } from './BuscaRapida'
+import { ApresentacaoAutomatica, abrirApresentacao } from './Apresentacao'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -469,6 +470,7 @@ export function Layout() {
         executar: () => tema.definirAparencia(tema.aparencia === 'colorido' ? 'essencial' : 'colorido'),
       },
       { id: 'acao-ajuda', label: 'Teclado e gestos', grupo: 'Ação', atalho: '?', executar: () => { guardarFoco(); setAjudaAberta(true) } },
+      { id: 'acao-apresentacao', label: 'Ver apresentação e primeiros passos', grupo: 'Ação', executar: abrirApresentacao },
     ]
     return [...acoes, ...telas]
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -715,6 +717,7 @@ export function Layout() {
         <BuscaRapida itens={itensBusca} fechar={() => { setBuscaAberta(false); devolverFoco() }} />
       )}
       {ajudaAberta && <AjudaAtalhos fechar={() => { setAjudaAberta(false); devolverFoco() }} />}
+      <ApresentacaoAutomatica modoLocal={modoLocal} />
     </div>
   )
 }

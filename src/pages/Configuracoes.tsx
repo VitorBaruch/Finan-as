@@ -17,6 +17,10 @@ import ConsultorCard from '../components/ConsultorCard'
 import SegurancaCard from '../components/SegurancaCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
+import { abrirApresentacao } from '../components/Apresentacao'
+import { atualizarEstadoApresentacao, useEstadoApresentacao } from '../cloud/preferenciasApresentacao'
+import { progressoPassos, resolverPassos } from '../domain/apresentacao'
+import { useFatosPassos } from '../components/Apresentacao'
 
 function CotacoesCard() {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
@@ -106,6 +110,43 @@ function CotacoesCard() {
   )
 }
 
+function ApresentacaoCard() {
+  const estado = useEstadoApresentacao()
+  const { fatos } = useFatosPassos()
+  const passos = estado ? resolverPassos(estado, fatos) : []
+  const progresso = progressoPassos(passos)
+  const pendentes = passos.filter((p) => p.situacao === 'pendente').length
+  return (
+    <Card>
+      <h3 className="mb-2 text-sm font-semibold text-ink">Apresentação e primeiros passos</h3>
+      <p className="mb-3 text-sm text-ink-secondary">
+        O passeio de boas-vindas pelo app inteiro — as quatro perguntas, família, relatórios,
+        trabalho, Academia e consultor — e a configuração guiada de quem está chegando.
+        {estado && estado.situacao !== 'nova'
+          ? ` Primeiros passos: ${progresso.resolvidos} de ${progresso.total} resolvidos.`
+          : ''}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={abrirApresentacao}>Ver apresentação</Button>
+        {estado?.checklistDispensado && pendentes > 0 && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              atualizarEstadoApresentacao((atual) => ({
+                ...atual,
+                checklistDispensado: false,
+                situacao: atual.situacao === 'nova' ? 'pulada' : atual.situacao,
+              }))
+            }
+          >
+            Mostrar checklist na tela Hoje
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
 export default function Configuracoes() {
   const totalContas = useLiveQuery(() => db.contas.count(), [])
   const totalLancamentos = useLiveQuery(() => db.lancamentos.count(), [])
@@ -180,6 +221,8 @@ export default function Configuracoes() {
           </p>
           <ThemeToggle comDescricao />
         </Card>
+
+        <ApresentacaoCard />
 
         <AlertasVencimento />
 
