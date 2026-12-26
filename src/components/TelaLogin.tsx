@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
 import { REGRA_SENHA } from '../cloud/errosAuth'
 import { Button, Input, Label } from './ui'
+import { Logo } from './Logo'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
 
@@ -87,7 +88,7 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
     <div className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <img src="/favicon.svg" alt="" className="mx-auto mb-3 h-14 w-14" />
+          <Logo className="mx-auto mb-3 h-16 w-16 drop-shadow-[0_10px_24px_rgb(76_29_149/0.45)]" />
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Finanças da Família</h1>
           <p className="mt-1 text-sm whitespace-nowrap text-ink-secondary">Gestão como uma empresa</p>
         </div>

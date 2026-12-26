@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { ThemeToggle } from './ThemeToggle'
+import { Logo } from './Logo'
 import { LoginNuvem } from './LoginNuvem'
 import { TelaLogin, CHAVE_MODO_LOCAL } from './TelaLogin'
 import { useAuthNuvem } from '../cloud/AuthContext'
@@ -224,11 +225,23 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
  * o nome e logotipo da consultoria no lugar. Só reskina quem ativou isso no próprio navegador (ver
  * ConsultorBrandingContext).
  */
-function MarcaApp({ comSubtitulo = true }: { comSubtitulo?: boolean }) {
+function MarcaApp({ comSubtitulo = true, soSimbolo = false }: { comSubtitulo?: boolean; soSimbolo?: boolean }) {
   const { modoAtivo, config } = useConsultorBranding()
   const tituloClasse = comSubtitulo ? 'text-lg font-semibold tracking-tight' : 'text-base font-semibold tracking-tight'
 
   if (modoAtivo && config) {
+    if (soSimbolo) {
+      return config.logoUrl ? (
+        <img
+          src={config.logoUrl}
+          alt={config.nomeEmpresa}
+          className="h-9 w-9 shrink-0 rounded object-contain"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none'
+          }}
+        />
+      ) : null
+    }
     return (
       <div className="flex items-center gap-2">
         {config.logoUrl && (
@@ -249,10 +262,15 @@ function MarcaApp({ comSubtitulo = true }: { comSubtitulo?: boolean }) {
     )
   }
 
+  if (soSimbolo) return <Logo className="h-9 w-9 shrink-0" />
+
   return (
-    <div>
-      <h1 className={tituloClasse}>Finanças da Família</h1>
-      {comSubtitulo && <p className="text-sm text-ink-secondary">Gestão como uma empresa</p>}
+    <div className="flex items-center gap-2.5">
+      <Logo className={comSubtitulo ? 'h-11 w-11 shrink-0' : 'h-9 w-9 shrink-0'} />
+      <div className="min-w-0">
+        <h1 className={tituloClasse}>Finanças da Família</h1>
+        {comSubtitulo && <p className="text-sm text-ink-secondary">Gestão como uma empresa</p>}
+      </div>
     </div>
   )
 }
@@ -665,7 +683,7 @@ export function Layout() {
         )}
       >
         <div className={clsx('flex shrink-0 items-start gap-2 py-5', recolhido ? 'flex-col items-center px-2' : 'px-6')}>
-          <div className="min-w-0 flex-1">{!recolhido && <MarcaApp />}</div>
+          <div className={clsx('min-w-0 flex-1', recolhido && 'flex justify-center')}>{recolhido ? <MarcaApp soSimbolo /> : <MarcaApp />}</div>
           <button
             onClick={() => setRecolhido((v) => !v)}
             aria-label={recolhido ? 'Expandir menu' : 'Recolher menu'}

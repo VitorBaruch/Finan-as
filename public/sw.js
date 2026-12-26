@@ -19,7 +19,7 @@
  *   o activate apaga os caches antigos.
  */
 
-const CACHE = 'financas-familia-v2'
+const CACHE = 'financas-familia-v3'
 
 // App shell: o mínimo para abrir offline. Os JS/CSS com hash do build
 // entram no cache em tempo de uso (stale-while-revalidate abaixo).
@@ -29,6 +29,7 @@ const APP_SHELL = [
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon.svg',
+  '/icons/icon-maskable.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',

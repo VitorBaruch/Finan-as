@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Finanças da Família">
+  <defs>
+    <linearGradient id="fundo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4c1d95"/><stop offset="1" stop-color="#2a065e"/>
+    </linearGradient>
+    <linearGradient id="casa" x1="0" y1="0" x2="1" y2="0.35">
+      <stop offset="0" stop-color="#9333ea"/><stop offset="1" stop-color="#f472b6"/>
+    </linearGradient>
+    <linearGradient id="telhado" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#f9a8d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#fundo)"/>
+  <g transform="translate(56 56) scale(0.78125)">
+    <path fill="url(#casa)" fill-rule="evenodd" d="M116 284 L222 188 L292 254 L396 152 V398 Q396 428 366 428 H146 Q116 428 116 398 Z M256 390 C238 366 180 334 180 292 C180 263 201 244 226 244 C240 244 251 252 256 263 C261 252 272 244 286 244 C311 244 332 263 332 292 C332 334 274 366 256 390 Z"/>
+    <path d="M82 264 L222 126 L292 198 L390 98" fill="none" stroke="url(#telhado)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="424" cy="82" r="27" fill="#a3e635"/>
+  </g>
+</svg>
