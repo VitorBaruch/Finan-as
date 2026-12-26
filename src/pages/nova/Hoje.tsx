@@ -7,6 +7,7 @@ import clsx from 'clsx'
 import { Card, Input, Label } from '../../components/ui'
 import { EntradaRapida } from '../../components/EntradaRapida'
 import { CardDadosVelhos } from '../../components/CardDadosVelhos'
+import { BancoConectadoHojeCard } from '../../components/BancoConectadoCard'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
@@ -195,6 +196,8 @@ export default function Hoje() {
           </Card>
 
           <CardDadosVelhos lancamentos={lancamentos} />
+
+          <BancoConectadoHojeCard />
 
           <Link to="/meu-trabalho" className="animar-subir animar-subir-2 mt-4 block">
             <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">

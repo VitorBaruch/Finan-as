@@ -3,6 +3,9 @@ import type { User } from '@supabase/supabase-js'
 import { supabase, nuvemConfigurada } from './supabaseClient'
 import { pararSync, sincronizarInicial } from './sync'
 import { gerarLancamentosPendentes } from '../domain/recorrencia'
+import { ErroAuth, problemaComSenha, traduzirErroAuth } from './errosAuth'
+
+export { ErroAuth } from './errosAuth'
 
 interface AuthNuvem {
   configurada: boolean
@@ -12,6 +15,7 @@ interface AuthNuvem {
   cadastrar: (email: string, senha: string) => Promise<'confirmar-email' | 'entrou'>
   sair: () => Promise<void>
   recuperarSenha: (email: string) => Promise<void>
+  reenviarConfirmacao: (email: string) => Promise<void>
   recuperandoSenha: boolean
   definirNovaSenha: (senha: string) => Promise<void>
 }
@@ -24,6 +28,7 @@ const Contexto = createContext<AuthNuvem>({
   cadastrar: async () => 'entrou',
   sair: async () => {},
   recuperarSenha: async () => {},
+  reenviarConfirmacao: async () => {},
   recuperandoSenha: false,
   definirNovaSenha: async () => {},
 })
@@ -78,18 +83,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const entrar = useCallback(async (email: string, senha: string) => {
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     const { data, error } = await supabase.auth.signInWithPassword({ email, password: senha })
-    if (error) throw new Error(traduzirErroAuth(error.message))
+    if (error) throw new ErroAuth(traduzirErroAuth(error))
     if (data.user) await aoLogar(data.user)
   }, [aoLogar])
 
   const cadastrar = useCallback(async (email: string, senha: string) => {
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
-    const { data, error } = await supabase.auth.signUp({ email, password: senha })
-    if (error) throw new Error(traduzirErroAuth(error.message))
+    const problema = problemaComSenha(senha)
+    if (problema) throw new ErroAuth({ mensagem: problema })
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password: senha,
+      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+    })
+    if (error) throw new ErroAuth(traduzirErroAuth(error))
     if (data.session?.user) {
       await aoLogar(data.session.user)
       return 'entrou' as const
     }
+    // Sem sessão: ou é conta nova aguardando confirmação, ou o e-mail já
+    // tinha conta (o Supabase devolve um usuário "vazio", sem identities,
+    // justamente para não revelar). A tela responde igual nos dois casos.
     return 'confirmar-email' as const
   }, [aoLogar])
 
@@ -106,18 +120,30 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + window.location.pathname,
     })
-    if (error) throw new Error(traduzirErroAuth(error.message))
+    if (error) throw new ErroAuth(traduzirErroAuth(error))
+  }, [])
+
+  const reenviarConfirmacao = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Nuvem não configurada neste build.')
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+    })
+    if (error) throw new ErroAuth(traduzirErroAuth(error))
   }, [])
 
   const definirNovaSenha = useCallback(async (senha: string) => {
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
+    const problema = problemaComSenha(senha)
+    if (problema) throw new ErroAuth({ mensagem: problema })
     const { error } = await supabase.auth.updateUser({ password: senha })
-    if (error) throw new Error(traduzirErroAuth(error.message))
+    if (error) throw new ErroAuth(traduzirErroAuth(error))
     setRecuperandoSenha(false)
   }, [])
 
   return (
-    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha, recuperandoSenha, definirNovaSenha }}>
+    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha, reenviarConfirmacao, recuperandoSenha, definirNovaSenha }}>
       {children}
       {recuperandoSenha && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">
@@ -141,9 +167,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
-              placeholder="Nova senha (mínimo 6 caracteres)"
+              placeholder="Nova senha (8+ caracteres, com maiúscula, número e símbolo)"
               value={novaSenha}
               onChange={(e) => setNovaSenha(e.target.value)}
               className="mb-3 w-full rounded-xl bg-white/60 px-4 py-3 outline-none ring-1 ring-black/10 focus:ring-2 focus:ring-blue-500 dark:bg-white/10"
@@ -159,10 +185,3 @@ export function AuthProvider({ children }: PropsWithChildren) {
   )
 }
 
-function traduzirErroAuth(mensagem: string): string {
-  if (/invalid login credentials/i.test(mensagem)) return 'E-mail ou senha incorretos.'
-  if (/email not confirmed/i.test(mensagem)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.'
-  if (/user already registered/i.test(mensagem)) return 'Este e-mail já tem conta. Use "Entrar".'
-  if (/password should be at least/i.test(mensagem)) return 'A senha precisa ter pelo menos 6 caracteres.'
-  return mensagem
-}

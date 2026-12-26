@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useAuthNuvem } from '../cloud/AuthContext'
+import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
+import { REGRA_SENHA } from '../cloud/errosAuth'
 import { assinarEstadoSync, lerAjustesSync, lerEstadoSync } from '../cloud/sync'
 import { Button, Input } from './ui'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
@@ -10,7 +11,7 @@ import { CHAVE_MODO_LOCAL } from './TelaLogin'
  * a sincronizar automaticamente.
  */
 export function LoginNuvem() {
-  const { configurada, usuario, carregando, entrar, cadastrar, sair } = useAuthNuvem()
+  const { configurada, usuario, carregando, entrar, cadastrar, sair, reenviarConfirmacao } = useAuthNuvem()
   const [aberto, setAberto] = useState(false)
   const [modo, setModo] = useState<'entrar' | 'cadastrar'>('entrar')
   const [email, setEmail] = useState('')
@@ -18,6 +19,8 @@ export function LoginNuvem() {
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  const [mostrarReenvio, setMostrarReenvio] = useState(false)
+  const [reenviando, setReenviando] = useState(false)
   const [, forcar] = useState(0)
 
   useEffect(() => assinarEstadoSync(() => forcar((n) => n + 1)), [])
@@ -65,6 +68,7 @@ export function LoginNuvem() {
     e.preventDefault()
     setErro(null)
     setAviso(null)
+    setMostrarReenvio(false)
     setEnviando(true)
     try {
       if (modo === 'entrar') {
@@ -72,14 +76,30 @@ export function LoginNuvem() {
       } else {
         const resultado = await cadastrar(email.trim(), senha)
         if (resultado === 'confirmar-email') {
-          setAviso('Conta criada. Confirme pelo link no seu e-mail e depois entre aqui.')
+          setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Confirme pelo link (confira o spam) e depois entre aqui.')
+          setMostrarReenvio(true)
           setModo('entrar')
         }
       }
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível entrar.')
+      if (err instanceof ErroAuth && err.acao === 'reenviar-confirmacao') setMostrarReenvio(true)
     } finally {
       setEnviando(false)
+    }
+  }
+
+  async function reenviar() {
+    if (!email.trim()) { setErro('Informe seu e-mail acima para reenviar a confirmação.'); return }
+    setReenviando(true)
+    setErro(null)
+    try {
+      await reenviarConfirmacao(email.trim())
+      setAviso('Se houver uma conta aguardando confirmação neste e-mail, um novo link foi enviado. Confira também o spam; aguarde pelo menos 1 minuto entre pedidos.')
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível reenviar agora.')
+    } finally {
+      setReenviando(false)
     }
   }
 
@@ -99,8 +119,14 @@ export function LoginNuvem() {
       </p>
       <Input type="email" required autoComplete="email" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} />
       <Input type="password" required autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} placeholder="Sua senha" value={senha} onChange={(e) => setSenha(e.target.value)} />
+      {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
       {erro && <p className="text-xs text-red-600 dark:text-red-300">{erro}</p>}
       {aviso && <p className="text-xs text-ink-secondary">{aviso}</p>}
+      {mostrarReenvio && (
+        <Button type="button" variant="secondary" className="w-full" disabled={reenviando} onClick={() => void reenviar()}>
+          {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
+        </Button>
+      )}
       <Button type="submit" className="w-full" disabled={enviando}>
         {enviando ? 'Aguarde…' : modo === 'entrar' ? 'Entrar e sincronizar' : 'Criar conta'}
       </Button>

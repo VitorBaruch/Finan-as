@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuthNuvem } from '../cloud/AuthContext'
+import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
+import { REGRA_SENHA } from '../cloud/errosAuth'
 import { Button, Input, Label } from './ui'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
@@ -19,18 +20,21 @@ const TITULOS: Record<Modo, string> = {
  * disponível como opção discreta.
  */
 export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
-  const { entrar, cadastrar, recuperarSenha } = useAuthNuvem()
+  const { entrar, cadastrar, recuperarSenha, reenviarConfirmacao } = useAuthNuvem()
   const [modo, setModo] = useState<Modo>('entrar')
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  const [mostrarReenvio, setMostrarReenvio] = useState(false)
+  const [reenviando, setReenviando] = useState(false)
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
     setErro(null)
     setAviso(null)
+    setMostrarReenvio(false)
     setEnviando(true)
     try {
       if (modo === 'entrar') {
@@ -38,7 +42,8 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
       } else if (modo === 'cadastrar') {
         const resultado = await cadastrar(email.trim(), senha)
         if (resultado === 'confirmar-email') {
-          setAviso('Conta criada! Verifique seu e-mail (e a caixa de spam) e clique no link de confirmação antes de entrar.')
+          setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Abra o link (confira também o spam) antes de entrar. Se já tinha conta, é só entrar ou usar "Esqueci minha senha".')
+          setMostrarReenvio(true)
           setModo('entrar')
         }
       } else {
@@ -48,6 +53,7 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
       }
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível completar a operação.')
+      if (err instanceof ErroAuth && err.acao === 'reenviar-confirmacao') setMostrarReenvio(true)
     } finally {
       setEnviando(false)
     }
@@ -57,6 +63,24 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
     setModo(novo)
     setErro(null)
     setAviso(null)
+    setMostrarReenvio(false)
+  }
+
+  async function reenviar() {
+    if (!email.trim()) {
+      setErro('Informe seu e-mail acima para reenviar a confirmação.')
+      return
+    }
+    setReenviando(true)
+    setErro(null)
+    try {
+      await reenviarConfirmacao(email.trim())
+      setAviso('Se houver uma conta aguardando confirmação neste e-mail, um novo link foi enviado. Confira a caixa de entrada e o spam; entre um pedido e outro é preciso aguardar pelo menos 1 minuto.')
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível reenviar agora.')
+    } finally {
+      setReenviando(false)
+    }
   }
 
   return (
@@ -98,6 +122,7 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
               />
             </div>
           )}
+          {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
           {erro && (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-600 dark:bg-red-950/50 dark:text-red-300">
               {erro}
@@ -105,6 +130,11 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
           )}
           {aviso && (
             <p className="rounded-xl bg-accent-soft px-3 py-2 text-xs font-medium text-ink">{aviso}</p>
+          )}
+          {mostrarReenvio && (
+            <Button type="button" variant="secondary" className="w-full py-2.5" disabled={reenviando} onClick={() => void reenviar()}>
+              {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
+            </Button>
           )}
           <Button type="submit" className="w-full py-2.5" disabled={enviando}>
             {enviando

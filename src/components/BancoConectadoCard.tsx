@@ -1,0 +1,460 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../db/db'
+import { useAuthNuvem } from '../cloud/AuthContext'
+import {
+  analisarItemIdsTexto,
+  buscarEstadoBanco,
+  conectarBanco,
+  desconectarBanco,
+  resumoBancoHoje,
+  rotuloStatusBanco,
+  sincronizarBancoAgora,
+  validarFormularioBanco,
+  vincularContaBanco,
+  type EstadoBancoConectado,
+} from '../cloud/bancoConectado'
+import { formatBRL } from '../domain/format'
+import { Button, Card, Input, Label, Select } from './ui'
+
+/**
+ * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
+ * credencial (vai direto para a Edge Function e para o cofre do
+ * servidor; nunca fica neste aparelho), status, última sincronização,
+ * sincronizar agora, vincular conta e desconectar.
+ *
+ * Só leitura e só uso pessoal: até 5 conexões do próprio titular,
+ * grátis. Banco de cliente da consultoria NÃO entra aqui — isso exige
+ * plano pago da Pluggy e está fora do produto.
+ */
+
+function formatarQuando(iso: string | null): string {
+  if (!iso) return 'ainda não'
+  return new Date(iso).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function useEstadoBanco(usuarioId: string | undefined) {
+  const [estado, setEstado] = useState<EstadoBancoConectado | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const recarregar = useCallback(async () => {
+    if (!usuarioId) { setCarregando(false); return }
+    try {
+      setEstado(await buscarEstadoBanco())
+    } catch {
+      setEstado(null)
+    } finally {
+      setCarregando(false)
+    }
+  }, [usuarioId])
+  useEffect(() => {
+    void recarregar()
+  }, [recarregar])
+  return { estado, carregando, recarregar }
+}
+
+export default function BancoConectadoCard() {
+  const { configurada, usuario } = useAuthNuvem()
+  const { estado, carregando, recarregar } = useEstadoBanco(usuario?.id)
+  const contasApp = useLiveQuery(() => db.contas.toArray(), [])
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
+  const [itemIdsTexto, setItemIdsTexto] = useState('')
+  const [titularNome, setTitularNome] = useState('')
+  const [mostrarFormulario, setMostrarFormulario] = useState(false)
+  const [acaoEmCurso, setAcaoEmCurso] = useState<string | null>(null)
+  const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+
+  if (!configurada) return null
+
+  if (!usuario) {
+    return (
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Banco conectado</h3>
+        <p className="text-sm text-ink-secondary">
+          Entre na sua conta da nuvem para conectar seu banco pelo Pluggy Passport (grátis para uso
+          pessoal, só leitura) e os lançamentos entrarem sozinhos, todo dia.
+        </p>
+      </Card>
+    )
+  }
+
+  const conexoesAtivas = (estado?.conexoes ?? []).filter((c) => c.status !== 'desconectado')
+  const minhasConexoes = conexoesAtivas.filter((c) => c.ehMinha)
+  const conexoesDaFamilia = conexoesAtivas.filter((c) => !c.ehMinha)
+  const formularioAberto = mostrarFormulario || !estado?.tenhoCredencial
+
+  async function conectar() {
+    const erroValidacao = validarFormularioBanco({ clientId, clientSecret, itemIdsTexto })
+    if (erroValidacao) {
+      setMensagem({ tipo: 'erro', texto: erroValidacao })
+      return
+    }
+    setAcaoEmCurso('conectar')
+    setMensagem(null)
+    try {
+      const resultado = await conectarBanco({
+        clientId,
+        clientSecret,
+        itemIds: analisarItemIdsTexto(itemIdsTexto),
+        titularNome,
+      })
+      // A credencial sai da tela assim que foi enviada ao cofre.
+      setClientId('')
+      setClientSecret('')
+      setItemIdsTexto('')
+      setMostrarFormulario(false)
+      setMensagem({
+        tipo: resultado.erros.length > 0 ? 'erro' : 'ok',
+        texto:
+          resultado.erros.length > 0
+            ? `Credencial guardada, mas a primeira sincronização teve problema: ${resultado.erros.join(' · ')}`
+            : `Banco conectado. Primeira sincronização: ${resultado.novas} lançamento(s) novo(s), ` +
+              `${resultado.conciliadas} conciliado(s) com o que você já tinha lançado. ` +
+              'Daqui em diante sincroniza sozinho todo dia de manhã.',
+      })
+      await recarregar()
+    } catch (e) {
+      setMensagem({
+        tipo: 'erro',
+        texto: e instanceof Error ? e.message : 'Não foi possível conectar. Confira os dados e tente de novo.',
+      })
+    } finally {
+      setAcaoEmCurso(null)
+    }
+  }
+
+  async function sincronizarAgora() {
+    setAcaoEmCurso('sincronizar')
+    setMensagem(null)
+    try {
+      const resultado = await sincronizarBancoAgora()
+      setMensagem({
+        tipo: resultado.erros.length > 0 ? 'erro' : 'ok',
+        texto:
+          resultado.erros.length > 0
+            ? resultado.erros.join(' · ')
+            : resultado.novas + resultado.conciliadas === 0
+              ? 'Sincronizado: nada novo por enquanto. Lembre que uma transação pode levar até 1 dia para aparecer.'
+              : `Sincronizado: ${resultado.novas} lançamento(s) novo(s), ${resultado.conciliadas} conciliado(s).`,
+      })
+      await recarregar()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e instanceof Error ? e.message : 'A sincronização falhou.' })
+    } finally {
+      setAcaoEmCurso(null)
+    }
+  }
+
+  async function desconectar() {
+    const confirmar = window.confirm(
+      'Desconectar apaga a credencial do cofre do servidor e para a sincronização. ' +
+        'Os lançamentos que já entraram continuam aqui. Para revogar de verdade, ' +
+        'encerre também a autorização no Passport e no app do seu banco. Continuar?',
+    )
+    if (!confirmar) return
+    setAcaoEmCurso('desconectar')
+    setMensagem(null)
+    try {
+      await desconectarBanco()
+      setMensagem({
+        tipo: 'ok',
+        texto:
+          'Desconectado aqui e credencial apagada do cofre. Para completar a revogação, encerre a ' +
+          'autorização no Pluggy Passport (aba Passaporte/Carteira) e, se quiser, no app do seu banco ' +
+          '(Open Finance → compartilhamentos).',
+      })
+      await recarregar()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e instanceof Error ? e.message : 'Não foi possível desconectar.' })
+    } finally {
+      setAcaoEmCurso(null)
+    }
+  }
+
+  async function vincular(bancoContaId: string, contaLocalIdTexto: string) {
+    const contaLocalId = Number(contaLocalIdTexto)
+    if (!Number.isFinite(contaLocalId)) return
+    setAcaoEmCurso(`vincular-${bancoContaId}`)
+    setMensagem(null)
+    try {
+      const movidos = await vincularContaBanco(bancoContaId, contaLocalId)
+      setMensagem({
+        tipo: 'ok',
+        texto: `Conta vinculada${movidos > 0 ? ` e ${movidos} lançamento(s) movido(s) para ela` : ''}. As próximas sincronizações caem nela.`,
+      })
+      await recarregar()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e instanceof Error ? e.message : 'Não foi possível vincular.' })
+    } finally {
+      setAcaoEmCurso(null)
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="mb-2 text-sm font-semibold text-ink">Banco conectado</h3>
+      <p className="mb-3 text-sm text-ink-secondary">
+        Conecte seu banco pelo <strong>Pluggy Passport</strong> e os lançamentos entram sozinhos, todo
+        dia de manhã, já categorizados pelas suas regras e conciliados com o que você lançou na mão
+        (sem duplicar). É <strong>grátis para uso pessoal</strong> (até 5 conexões, todas do mesmo
+        titular), <strong>só leitura</strong> — ninguém movimenta seu dinheiro — e a autorização é
+        feita no app do seu banco, pelo Open Finance. <strong>Cliente da consultoria não entra
+        aqui</strong>: banco de outra pessoa exige plano pago da Pluggy e está fora deste recurso.
+      </p>
+      <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+        Aviso honesto: o banco atualiza uma vez por dia, então{' '}
+        <strong>uma transação pode levar até 1 dia para aparecer</strong> aqui. O botão “Sincronizar
+        agora” relê o que já chegou; não força o banco.
+      </p>
+
+      {carregando && !estado ? (
+        <p className="text-sm text-ink-muted">Consultando suas conexões…</p>
+      ) : (
+        <>
+          {conexoesAtivas.length > 0 && (
+            <ul className="mb-4 space-y-3">
+              {conexoesAtivas.map((conexao) => (
+                <li key={conexao.id} className="rounded-xl border border-hairline p-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink">
+                      {conexao.instituicao}
+                      {conexao.titular ? (
+                        <span className="font-normal text-ink-secondary"> · {conexao.titular}</span>
+                      ) : null}
+                      {!conexao.ehMinha && (
+                        <span className="font-normal text-ink-secondary"> (conexão de outro membro)</span>
+                      )}
+                    </p>
+                    <span
+                      className={
+                        conexao.status === 'conectado'
+                          ? 'text-xs font-semibold text-emerald-600 dark:text-emerald-400'
+                          : conexao.status === 'erro'
+                            ? 'text-xs font-semibold text-[#d03b3b]'
+                            : 'text-xs font-semibold text-amber-600 dark:text-amber-400'
+                      }
+                    >
+                      {rotuloStatusBanco(conexao.status)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    Última sincronização: {formatarQuando(conexao.ultimaSincronizacao)}
+                  </p>
+                  {conexao.ultimoErro && (
+                    <p className="mt-1 text-xs font-medium text-[#d03b3b]">{conexao.ultimoErro}</p>
+                  )}
+                  <ul className="mt-2 space-y-2">
+                    {(estado?.contas ?? [])
+                      .filter((conta) => conta.conexaoId === conexao.id)
+                      .map((conta) => (
+                        <li key={conta.id} className="text-sm text-ink-secondary">
+                          <span className="text-ink">{conta.nome}</span>
+                          {conta.numeroMascarado ? ` ${conta.numeroMascarado}` : ''}
+                          {conta.saldo != null
+                            ? conta.tipoPluggy === 'CREDIT'
+                              ? ` · fatura em aberto ${formatBRL(Math.abs(conta.saldo))}`
+                              : ` · saldo ${formatBRL(conta.saldo)}`
+                            : ''}
+                          {conta.ehMinha && (
+                            <span className="mt-1 flex items-center gap-2">
+                              <Label>Lançamentos caem em</Label>
+                              <Select
+                                className="max-w-56"
+                                value={conta.contaLocalId ?? ''}
+                                disabled={acaoEmCurso !== null}
+                                onChange={(e) => void vincular(conta.id, e.target.value)}
+                                aria-label={`Conta do app para ${conta.nome}`}
+                              >
+                                <option value="" disabled>
+                                  Escolha a conta
+                                </option>
+                                {(contasApp ?? [])
+                                  .filter((c) => !c.arquivada)
+                                  .map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.nome}
+                                    </option>
+                                  ))}
+                              </Select>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {estado?.ultimaSincronizacao && (
+            <p className="mb-3 text-xs text-ink-muted">
+              Última execução ({estado.ultimaSincronizacao.origem === 'agendado' ? 'automática' : 'manual'}):{' '}
+              {formatarQuando(estado.ultimaSincronizacao.iniciadaEm)} ·{' '}
+              {estado.ultimaSincronizacao.novas} novo(s), {estado.ultimaSincronizacao.conciliadas}{' '}
+              conciliado(s)
+              {estado.ultimaSincronizacao.erro ? ` · erro: ${estado.ultimaSincronizacao.erro}` : ''}
+            </p>
+          )}
+
+          {estado?.tenhoCredencial && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              <Button onClick={sincronizarAgora} disabled={acaoEmCurso !== null}>
+                {acaoEmCurso === 'sincronizar' ? 'Sincronizando…' : 'Sincronizar agora'}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => setMostrarFormulario(!mostrarFormulario)}
+                disabled={acaoEmCurso !== null}
+              >
+                Trocar credencial / bancos
+              </Button>
+              <Button variant="danger" onClick={desconectar} disabled={acaoEmCurso !== null}>
+                {acaoEmCurso === 'desconectar' ? 'Desconectando…' : 'Desconectar'}
+              </Button>
+            </div>
+          )}
+
+          {conexoesDaFamilia.length > 0 && !estado?.tenhoCredencial && (
+            <p className="mb-3 text-sm text-ink-secondary">
+              Você vê as conexões acima porque faz parte da família. Para conectar o{' '}
+              <strong>seu</strong> banco, crie o seu Passport com o seu CPF e cole a sua credencial
+              abaixo — a conexão fica no seu nome, como titular.
+            </p>
+          )}
+
+          {formularioAberto && (
+            <div className="space-y-3 border-t border-hairline pt-4">
+              <ol className="list-decimal space-y-2 pl-5 text-sm text-ink-secondary">
+                <li>
+                  Crie sua conta gratuita em{' '}
+                  <a
+                    className="font-medium text-accent underline"
+                    href="https://passport.pluggy.ai"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    passport.pluggy.ai
+                  </a>{' '}
+                  e confirme seu CPF conectando um banco seu.
+                </li>
+                <li>
+                  Na aba <strong>Carteira</strong>, clique em “Conectar minha conta” para cada banco e{' '}
+                  <strong>aprove no app do próprio banco</strong> (Open Finance). O Passport nunca pede
+                  a senha do seu banco. Até 5 conexões, todas suas.
+                </li>
+                <li>
+                  Na aba <strong>Acesso via API</strong>, crie um time pessoal, selecione as conexões e
+                  clique em “Criar acesso”. Guarde o <strong>Client ID</strong> e o{' '}
+                  <strong>Client Secret</strong> (o secret só aparece uma vez e vale 180 dias).
+                </li>
+                <li>
+                  Em <strong>Conexões na API</strong>, espere aparecer “Disponível na API” e copie o{' '}
+                  <strong>itemId</strong> abaixo de cada banco.
+                </li>
+                <li>Cole os três dados abaixo. Eles vão direto para o cofre do servidor.</li>
+              </ol>
+
+              <div>
+                <Label>Client ID</Label>
+                <Input
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                  autoComplete="off"
+                  placeholder="Cole o Client ID do Acesso via API"
+                />
+              </div>
+              <div>
+                <Label>Client Secret</Label>
+                <Input
+                  type="password"
+                  value={clientSecret}
+                  onChange={(e) => setClientSecret(e.target.value)}
+                  autoComplete="off"
+                  placeholder="Cole o Client Secret (não fica salvo neste aparelho)"
+                />
+                <p className="mt-1 text-xs text-ink-muted">
+                  Campo seguro: o secret é enviado direto para o servidor, guardado criptografado no
+                  cofre e nunca volta para esta tela nem fica no aparelho.
+                </p>
+              </div>
+              <div>
+                <Label>itemId de cada banco (um por linha, até 5)</Label>
+                <textarea
+                  className="w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5"
+                  rows={3}
+                  value={itemIdsTexto}
+                  onChange={(e) => setItemIdsTexto(e.target.value)}
+                  autoComplete="off"
+                  placeholder={'Um itemId por linha'}
+                />
+              </div>
+              <div>
+                <Label>Nome do titular (como aparece nos lançamentos)</Label>
+                <Input
+                  value={titularNome}
+                  onChange={(e) => setTitularNome(e.target.value)}
+                  placeholder="Ex.: Vitor, Nicole… (vazio usa seu nome da família)"
+                />
+              </div>
+              <Button onClick={conectar} disabled={acaoEmCurso !== null}>
+                {acaoEmCurso === 'conectar'
+                  ? 'Testando e sincronizando…'
+                  : minhasConexoes.length > 0
+                    ? 'Guardar e sincronizar'
+                    : 'Conectar e sincronizar'}
+              </Button>
+              <p className="text-xs text-ink-muted">
+                Na primeira sincronização entram os últimos 90 dias. O que você já lançou na mão é
+                conciliado, não duplicado. Se a conta do banco ainda não existe aqui, ela é criada
+                com o saldo batendo com o banco — depois você pode vincular a outra conta acima.
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
+      {mensagem && (
+        <p
+          className={
+            mensagem.tipo === 'ok'
+              ? 'mt-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+              : 'mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300'
+          }
+        >
+          {mensagem.texto}
+        </p>
+      )}
+    </Card>
+  )
+}
+
+/** Card enxuto da Hoje: só aparece com banco conectado/pendente/com erro. */
+export function BancoConectadoHojeCard() {
+  const { configurada, usuario } = useAuthNuvem()
+  const { estado } = useEstadoBanco(usuario?.id)
+  if (!configurada || !usuario) return null
+  const resumo = resumoBancoHoje(estado)
+  if (!resumo.mostrar) return null
+  return (
+    <Link to="/configuracoes" className="mt-4 block">
+      <Card className="transition hover:shadow-lg">
+        <p className="text-sm font-medium text-ink-secondary">{resumo.titulo}</p>
+        <p
+          className={
+            resumo.tom === 'bad'
+              ? 'mt-0.5 text-base font-semibold text-[var(--c-bad)]'
+              : 'mt-0.5 text-base font-semibold text-ink'
+          }
+        >
+          {resumo.texto}
+        </p>
+      </Card>
+    </Link>
+  )
+}

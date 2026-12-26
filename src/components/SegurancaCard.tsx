@@ -1,0 +1,220 @@
+import { useState } from 'react'
+import { supabase } from '../cloud/supabaseClient'
+import { useAuthNuvem } from '../cloud/AuthContext'
+import { traduzirErroAuth } from '../cloud/errosAuth'
+import { avaliarSenha, DESCRICAO_REQUISITOS } from '../domain/senhaForte'
+import { Button, Card, Input, Label } from './ui'
+
+/**
+ * "Segurança" (Configurações): trocar a senha da conta estando logado,
+ * ver a sessão deste aparelho e sair de todos os aparelhos.
+ *
+ * Troca de senha: a senha atual é conferida com um novo login
+ * (signInWithPassword) antes de gravar a nova (updateUser) — assim, um
+ * aparelho desbloqueado esquecido não basta para trocar a senha.
+ * As senhas só passam daqui direto para o Supabase Auth: nunca são
+ * guardadas no app, no banco local nem em log.
+ *
+ * Sessões: o supabase-js não lista as sessões/aparelhos da conta (isso
+ * só existe na API administrativa, com chave de servidor, que nunca vai
+ * para o navegador). O que dá para fazer daqui é mostrar esta sessão e
+ * encerrar todas de uma vez (signOut com escopo global).
+ */
+
+const CORES_FORCA = ['bg-hairline-strong', 'bg-[#d03b3b]', 'bg-[#c98500]', 'bg-[#0ca30c]', 'bg-[#0ca30c]']
+
+export default function SegurancaCard() {
+  const { configurada, usuario } = useAuthNuvem()
+  const [senhaAtual, setSenhaAtual] = useState('')
+  const [novaSenha, setNovaSenha] = useState('')
+  const [confirmacao, setConfirmacao] = useState('')
+  const [mostrar, setMostrar] = useState(false)
+  const [salvando, setSalvando] = useState(false)
+  const [saindoDeTudo, setSaindoDeTudo] = useState(false)
+  const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
+
+  if (!configurada) {
+    return (
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+        <p className="text-sm text-ink-secondary">
+          A nuvem não está configurada neste build, então não há conta nem senha para trocar aqui. Os dados ficam só
+          neste aparelho.
+        </p>
+      </Card>
+    )
+  }
+
+  if (!usuario) {
+    return (
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+        <p className="text-sm text-ink-secondary">
+          Entre na sua conta para trocar a senha e encerrar sessões em outros aparelhos.
+        </p>
+      </Card>
+    )
+  }
+
+  const avaliacao = avaliarSenha(novaSenha)
+  const confirmacaoOk = confirmacao.length > 0 && confirmacao === novaSenha
+  const podeSalvar = senhaAtual.length > 0 && avaliacao.valida && confirmacaoOk && novaSenha !== senhaAtual && !salvando
+
+  async function trocarSenha(e: React.FormEvent) {
+    e.preventDefault()
+    if (!supabase || !usuario?.email || !podeSalvar) return
+    setErro('')
+    setAviso('')
+    setSalvando(true)
+    try {
+      // 1) Confere a senha atual (reauth). Se estiver errada, nada muda.
+      const { error: erroAtual } = await supabase.auth.signInWithPassword({
+        email: usuario.email,
+        password: senhaAtual,
+      })
+      if (erroAtual) throw new Error('A senha atual não confere. Confira e tente de novo.')
+      // 2) Grava a nova. O servidor também exige a regra forte e barra
+      //    senhas fracas/vazadas quando a proteção está ativa.
+      const { error } = await supabase.auth.updateUser({ password: novaSenha })
+      if (error) throw new Error(traduzirErroAuth(error).mensagem)
+      setSenhaAtual('')
+      setNovaSenha('')
+      setConfirmacao('')
+      setMostrar(false)
+      setAviso(
+        'Senha trocada. Nos outros aparelhos a sessão antiga pode continuar aberta até expirar — se quiser cortar tudo agora, use "Sair de todos os aparelhos" abaixo e entre de novo com a senha nova.',
+      )
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível trocar a senha.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function sairDeTodosOsAparelhos() {
+    if (!supabase) return
+    const confirmar = window.confirm(
+      'Isso encerra a sessão em TODOS os aparelhos, incluindo este. Você vai precisar entrar de novo com e-mail e senha. Continuar?',
+    )
+    if (!confirmar) return
+    setErro('')
+    setAviso('')
+    setSaindoDeTudo(true)
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' })
+      if (error) throw new Error(traduzirErroAuth(error).mensagem)
+      // O AuthContext ouve a mudança de sessão e volta para a tela de login.
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível sair de todos os aparelhos.')
+      setSaindoDeTudo(false)
+    }
+  }
+
+  const tipoCampo = mostrar ? 'text' : 'password'
+
+  return (
+    <Card>
+      <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+      <p className="mb-3 text-sm text-ink-secondary">
+        Conta: <strong>{usuario.email}</strong>
+        {usuario.last_sign_in_at && (
+          <>
+            {' '}
+            · último login em {new Date(usuario.last_sign_in_at).toLocaleString('pt-BR')}
+          </>
+        )}
+      </p>
+
+      <form onSubmit={trocarSenha} className="space-y-3">
+        <div>
+          <Label>Senha atual</Label>
+          <Input
+            type={tipoCampo}
+            autoComplete="current-password"
+            value={senhaAtual}
+            onChange={(e) => setSenhaAtual(e.target.value)}
+            placeholder="A senha que você usa hoje"
+          />
+        </div>
+        <div>
+          <Label>Nova senha</Label>
+          <Input
+            type={tipoCampo}
+            autoComplete="new-password"
+            value={novaSenha}
+            onChange={(e) => setNovaSenha(e.target.value)}
+            placeholder="Crie uma senha forte, que você não usa em outro lugar"
+          />
+          {/* Medidor de força */}
+          <div className="mt-2 flex items-center gap-2" aria-label={`Força da nova senha: ${avaliacao.rotulo}`}>
+            <div className="flex flex-1 gap-1">
+              {[1, 2, 3, 4].map((nivel) => (
+                <div
+                  key={nivel}
+                  className={`h-1.5 flex-1 rounded-full ${nivel <= avaliacao.forca ? CORES_FORCA[avaliacao.forca] : 'bg-hairline-strong/40'}`}
+                />
+              ))}
+            </div>
+            <span className="text-xs font-medium text-ink-secondary">
+              {novaSenha ? avaliacao.rotulo : 'força da senha'}
+            </span>
+          </div>
+          <ul className="mt-2 space-y-0.5 text-xs">
+            {DESCRICAO_REQUISITOS.map(({ chave, texto }) => {
+              const ok = avaliacao.requisitos[chave]
+              return (
+                <li key={chave} className={ok ? 'font-medium text-[#0ca30c] dark:text-[#3fc23f]' : 'text-ink-muted'}>
+                  {ok ? '✓' : '○'} {texto}
+                </li>
+              )
+            })}
+          </ul>
+          {novaSenha && novaSenha === senhaAtual && (
+            <p className="mt-1 text-xs font-medium text-[#d03b3b]">A nova senha precisa ser diferente da atual.</p>
+          )}
+        </div>
+        <div>
+          <Label>Repita a nova senha</Label>
+          <Input
+            type={tipoCampo}
+            autoComplete="new-password"
+            value={confirmacao}
+            onChange={(e) => setConfirmacao(e.target.value)}
+            placeholder="A mesma senha nova, de novo"
+          />
+          {confirmacao && !confirmacaoOk && (
+            <p className="mt-1 text-xs font-medium text-[#d03b3b]">As duas senhas novas não são iguais.</p>
+          )}
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-ink-secondary">
+          <input type="checkbox" checked={mostrar} onChange={(e) => setMostrar(e.target.checked)} />
+          Mostrar as senhas enquanto digito
+        </label>
+
+        <Button type="submit" disabled={!podeSalvar}>
+          {salvando ? 'Trocando…' : 'Trocar senha'}
+        </Button>
+        <p className="text-xs text-ink-muted">
+          A senha vai direto daqui para o servidor da conta. Não mande sua senha para ninguém — nem por chat.
+        </p>
+      </form>
+
+      <div className="mt-5 border-t border-hairline pt-4">
+        <h4 className="mb-1 text-sm font-semibold text-ink">Aparelhos conectados</h4>
+        <p className="mb-3 text-sm text-ink-secondary">
+          Este aparelho está conectado como {usuario.email}. O servidor não entrega para o app a lista de outros
+          aparelhos conectados, mas dá para encerrar todas as sessões de uma vez — útil se você perdeu um celular ou
+          entrou num computador de outra pessoa.
+        </p>
+        <Button variant="danger" onClick={sairDeTodosOsAparelhos} disabled={saindoDeTudo}>
+          {saindoDeTudo ? 'Saindo…' : 'Sair de todos os aparelhos'}
+        </Button>
+      </div>
+
+      {erro && <p className="mt-3 text-sm font-medium text-[#d03b3b]">{erro}</p>}
+      {aviso && <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">{aviso}</p>}
+    </Card>
+  )
+}

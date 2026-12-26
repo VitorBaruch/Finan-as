@@ -5,12 +5,17 @@ navegador) e, quando você está logado, **no Supabase** (sincronizado). Backup
 bom é ter cópia fora dos dois. Este guia mostra as três formas, da mais
 simples para a mais completa.
 
-> ⚠️ **O plano gratuito do Supabase não tem backup automático** e **pausa o
-> projeto por inatividade** (foi o que aconteceu em 2026: o projeto pausou e
-> precisou ser restaurado manualmente pelo painel). Ou seja: se algo apagar
-> dados no banco, não existe "voltar para ontem" no plano grátis. O backup
-> que vale é o que você mesmo baixa e guarda. Backup automático diário é
-> recurso do plano pago (Pro).
+> ⚠️ **O plano gratuito do Supabase não tem backup automático próprio** e
+> **pausa o projeto por inatividade** (foi o que aconteceu em 2026: o projeto
+> pausou e precisou ser restaurado manualmente pelo painel). Por isso o app
+> ganhou o **backup automático dele mesmo** (forma 0 abaixo): todo dia às
+> 03:30 o servidor copia todas as tabelas para um cofre privado dentro do
+> projeto. Mas atenção ao limite: esse cofre fica **no mesmo projeto** —
+> protege contra apagar/estragar dados, **não** contra perder a conta ou o
+> projeto. A cópia que sai de lá é o download manual ("Baixar cópia", um
+> toque) guardado em outro lugar. Backup automático do próprio Supabase
+> ("voltar para ontem" pelo painel) continua sendo recurso do plano pago
+> (Pro).
 
 ## Rotina sugerida (simples e suficiente para uso pessoal)
 
@@ -32,6 +37,87 @@ não um backup. A cada 2–3 meses, abra o JSON mais recente e confira se tem
 (modo local, sem login) e veja se os dados aparecem.
 
 ---
+
+## Forma 0 — Backup automático diário (o que roda sozinho)
+
+Desde 2026-12-26 o servidor faz backup sozinho, sem você abrir o app:
+
+- **Quando:** todo dia às **03:30** (São Paulo). Agendamento `pg_cron` +
+  `pg_net` (job `backup-automatico-diario`) chamando a Edge Function
+  `backup-automatico`, mesmo desenho dos avisos de vencimento.
+- **O quê:** um JSON único com **todas as tabelas públicas** — financeiro,
+  família/membros/convites, ponto/freelance, consultor, academia CFO,
+  assinaturas, auditoria e o próprio registro de backups — mais um
+  manifesto (quando gerou, origem e linhas por tabela). Segredos ficam
+  fora: de `push_subscriptions` vão só id/usuário/aparelho/datas (endpoint
+  e chaves não; quem restaurar reativa os avisos no aparelho) e os
+  `codigo_hash` de convites/vínculos não vão (convite pendente morre na
+  restauração; é só gerar outro).
+- **Onde:** bucket **privado** `backups-automaticos` do Storage, em
+  `diario/backup-AAAA-MM-DD.json` e, aos domingos, também
+  `semanal/backup-AAAA-MM-DD.json`. Retenção com poda a cada execução:
+  **14 diários** e **8 semanais** mais recentes; o resto é apagado.
+- **Quem vê/baixa:** só o administrador do backup (tabela
+  `backup_administradores` — na prática, o dono), porque o arquivo tem os
+  dados de todos os usuários. O bucket não tem policy de leitura: só a
+  função (service_role) acessa, e o download sai por URL assinada de
+  5 minutos depois de conferir o login.
+- **Onde acompanhar:** **Configurações → Backup automático** mostra a
+  última execução (data, tamanho, tabelas/linhas), avisa se a última
+  tentativa falhou e tem os botões **Fazer backup agora** e **Baixar
+  cópia**. Cada execução, sucesso ou erro, fica registrada em
+  `backup_execucoes`.
+
+**O limite, sem rodeio:** bucket no mesmo projeto **não** protege contra
+perder a conta ou o projeto Supabase (apagar o projeto apaga o cofre
+junto). Ele resolve "apaguei/estraguei dados, volta para ontem". Para o
+desastre maior, a cópia fora continua sendo o **Baixar cópia** em um toque
+guardado no Google Drive — a rotina semanal da tabela acima vira só isso.
+E o backup local do aparelho (forma 1) continua valendo: anexos, cotações
+e impostos que não sincronizam só existem nele.
+
+Arquivos: `supabase/functions/backup-automatico/index.ts` (exportação,
+retenção, download assinado), `supabase/migrations/20261226_backup_automatico.sql`
+(bucket, tabelas, RLS e cron), `src/components/BackupAutomaticoCard.tsx` e
+`src/cloud/backupAutomatico.ts` (a tela). Ao criar tabela nova no banco,
+adicione-a em `TABELAS_BACKUP` na função — senão ela fica fora do backup
+(o manifesto lista o que entrou; confira nele).
+
+### Restaurar a partir do backup automático
+
+O arquivo baixado é o estado completo da nuvem. Restaurar é operação de
+emergência e técnica, num projeto com o esquema já criado pelas migrações
+e os usuários de login recriados (`user_id` precisam bater — ver "Como
+restaurar o banco" abaixo):
+
+1. Baixe o arquivo (Configurações → **Baixar cópia**, ou painel do
+   Supabase → Storage → `backups-automaticos`).
+2. Confira o manifesto no começo do JSON: `geradoEm`, `totalLinhas` e
+   linhas por tabela dizem o que você tem na mão.
+3. Para cada tabela, insira as linhas de `dados.<tabela>` respeitando a
+   ordem das chaves estrangeiras (famílias e usuários primeiro; a ordem
+   das tabelas sincronizadas está em "Como restaurar o banco"). No SQL
+   Editor, o padrão por tabela é:
+
+   ```sql
+   insert into public.lancamentos
+   select * from jsonb_populate_recordset(
+     null::public.lancamentos,
+     '<cole aqui o array dados.lancamentos do JSON>'::jsonb
+   );
+   ```
+
+   Colunas que ficaram fora do arquivo por segurança (`endpoint`,
+   `p256dh`, `auth` de `push_subscriptions`; `codigo_hash` de convites)
+   voltam nulas — se a coluna for `not null`, ou você pula essas linhas
+   (push se reativa no aparelho; convite se gera de novo) ou solta o
+   `not null` antes e reaplica depois.
+4. **Teste antes de valer:** rode a restauração primeiro dentro de uma
+   transação com tabelas temporárias e `rollback` no fim, conferindo se
+   as contagens batem com o manifesto. Foi assim que a restauração foi
+   testada em 2026-12-26 (39 tabelas, contagens idênticas, sem tocar
+   produção). Só depois restaure de verdade — e nunca por cima de
+   produção sem antes tirar um backup do estado atual.
 
 ## Forma 1 — Backup pelo app (a do dia a dia)
 
@@ -160,9 +246,12 @@ cascata).
 
 ## Resumo de bolso
 
-- Semanal: JSON pelo app → Google Drive.
+- Diário, sozinho: backup automático das 03:30 no cofre privado do
+  projeto (14 diários + 8 semanais). Última execução em Configurações.
+- Semanal: **Baixar cópia** (um toque) e/ou JSON pelo app → Google Drive.
+  É essa cópia fora que protege contra perder a conta/projeto.
 - Mensal: export do Supabase (CSV das tabelas principais ou `pg_dump`).
-- Plano grátis do Supabase: sem backup automático e pausa por inatividade —
-  quem faz backup é você.
+- Plano grátis do Supabase: sem backup automático próprio e pausa por
+  inatividade — o automático é do app, e o cofre fica no mesmo projeto.
 - Planilha .xlsx é para olhar, JSON é para restaurar.
 - Antes de mexer em algo grande: backup primeiro, sempre.

@@ -8,8 +8,11 @@ import { buscarCotacaoOnline, cotacaoAtual, MOEDAS_ESTRANGEIRAS, NOME_MOEDA } fr
 import type { Moeda } from '../domain/types'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
+import BackupAutomaticoCard from '../components/BackupAutomaticoCard'
+import BancoConectadoCard from '../components/BancoConectadoCard'
 import FamiliaCard from '../components/FamiliaCard'
 import ConsultorCard from '../components/ConsultorCard'
+import SegurancaCard from '../components/SegurancaCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
 
 function CotacoesCard() {
@@ -210,7 +213,11 @@ export default function Configuracoes() {
 
         <FamiliaCard />
 
+        <BancoConectadoCard />
+
         <ConsultorCard />
+
+        <SegurancaCard />
 
         <CotacoesCard />
 
@@ -231,6 +238,8 @@ export default function Configuracoes() {
         </Card>
 
         <div className="space-y-6">
+          <BackupAutomaticoCard />
+
           <Card>
             <h3 className="mb-2 text-sm font-semibold text-ink">Backup</h3>
             <p className="mb-3 text-sm text-ink-secondary">
