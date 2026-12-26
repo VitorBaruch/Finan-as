@@ -6,6 +6,8 @@ import { adicionarDias, chaveMes, hojeISO } from '../domain/format'
 import {
   AJUSTES_TRABALHO_PADRAO,
   calcularDia,
+  empresaAtualDe,
+  registrosDaEmpresa,
   calcularMes,
   freelanceAReceber,
   freelanceLiquido,
@@ -15,6 +17,7 @@ import {
   proximosPagamentos,
   type AjustesTrabalho,
   type CalculoDia,
+  type EmpresaTrabalho,
   type CalculoMes,
   type Freelance,
   type PagamentoConfirmado,
@@ -36,7 +39,7 @@ import {
  * Freelance pago também não entra.
  */
 
-export type { AjustesTrabalho, Freelance, PagamentoConfirmado, RegistroPonto, TipoDiaPonto }
+export type { AjustesTrabalho, EmpresaTrabalho, Freelance, PagamentoConfirmado, RegistroPonto, TipoDiaPonto }
 
 /** Campos extras que a UI guarda junto da confirmação (o domínio ignora). */
 export interface PagamentoConfirmadoUI extends PagamentoConfirmado {
@@ -145,6 +148,9 @@ export interface ReceitasTrabalho {
   proximoPagamento: PagamentoTrabalho | null
   pagamentos: PagamentoTrabalho[]
   ajustes: AjustesTrabalho | undefined
+  /** Empresas cadastradas (atual + histórico) e a atual, se houver. */
+  empresas: EmpresaTrabalho[]
+  empresaAtual: EmpresaTrabalho | undefined
   registros: RegistroPonto[]
   freelances: Freelance[]
   confirmacoes: PagamentoConfirmado[]
@@ -159,14 +165,23 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
   const registros = useLiveQuery(() => db.pontoRegistros.toArray(), [])
   const freelances = useLiveQuery(() => db.freelances.toArray(), [])
   const confirmacoes = useLiveQuery(() => db.pontoPagamentos.toArray(), [])
+  const empresasLista = useLiveQuery(() => db.empresasTrabalho.toArray(), [])
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
 
   return useMemo<ReceitasTrabalho>(() => {
     const hoje = hojeISO()
     const mes = chaveMes(hoje)
-    const ajustes = ajustesLista?.[0]
+    const empresas = empresasLista ?? []
+    const empresaAtual = empresaAtualDe(empresas)
+    // Só a empresa atual alimenta receita prevista/ganho: os ajustes dela
+    // vencem os globais (espelho) e o ponto de empresa antiga não entra.
+    const ajustes = empresaAtual
+      ? { ...empresaAtual.ajustes, id: ajustesLista?.[0]?.id }
+      : ajustesLista?.[0]
     const regs = registros ?? []
+    const regsAtual = registrosDaEmpresa(regs, empresaAtual?.id ?? 'todas', empresaAtual?.id)
+    const confsAtual = registrosDaEmpresa(confirmacoes ?? [], empresaAtual?.id ?? 'todas', empresaAtual?.id)
     const frees = freelances ?? []
     const confs = confirmacoes ?? []
 
@@ -183,7 +198,7 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
     )
 
     const pagamentos = ajustes
-      ? proximosPagamentos(ajustes, regs, hoje, confs, 3).map((p) => normalizarPagamento(p, confs))
+      ? proximosPagamentos(ajustes, regsAtual, hoje, confsAtual, 3).map((p) => normalizarPagamento(p, confsAtual))
       : []
     const limiteVencido = adicionarDias(hoje, -JANELA_VENCIDO_RECENTE_DIAS)
     // Vencido e não confirmado: conta como entrando amanhã, senão o livre
@@ -234,7 +249,7 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
       })
     }
 
-    const ganhoSalario = ajustes ? ganhoAcumuladoMes(ajustes, regs, mes, hoje).total : 0
+    const ganhoSalario = ajustes ? ganhoAcumuladoMes(ajustes, regsAtual, mes, hoje).total : 0
     const ganhoFreelance = frees
       .filter((f) => chaveMes(f.data) === mes && (f.pago || f.recebido > 0))
       .reduce((acc, f) => acc + freelanceLiquido(f), 0)
@@ -245,12 +260,14 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
       proximoPagamento: pagamentos.find((p) => p.data >= limiteVencido && p.valor > 0) ?? null,
       pagamentos,
       ajustes,
+      empresas,
+      empresaAtual,
       registros: regs,
       freelances: frees,
       confirmacoes: confs,
       contaPadraoId: contaPadrao?.id,
       carregando:
-        ajustesLista === undefined || registros === undefined || freelances === undefined || confirmacoes === undefined,
+        ajustesLista === undefined || empresasLista === undefined || registros === undefined || freelances === undefined || confirmacoes === undefined,
     }
-  }, [ajustesLista, registros, freelances, confirmacoes, contas, categorias])
+  }, [ajustesLista, empresasLista, registros, freelances, confirmacoes, contas, categorias])
 }

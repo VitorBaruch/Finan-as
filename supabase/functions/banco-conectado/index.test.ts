@@ -8,6 +8,8 @@ import {
   escolherContaExistente,
   mascararNumero,
   normalizarTransacao,
+  resolverContaMescladaBanco,
+  resolverTitularBanco,
   saldoInicialContaNova,
   traduzirErroPluggy,
   validarConexao,
@@ -258,5 +260,24 @@ describe('dataInicialSync', () => {
     const hoje = new Date('2026-12-26T15:00:00.000Z')
     expect(dataInicialSync(null, hoje)).toBe('2026-09-27')
     expect(dataInicialSync('2026-12-25T15:00:00.000Z', hoje)).toBe('2026-12-18')
+  })
+})
+
+
+describe('titular da conexão e conta mesclada', () => {
+  it('nome antigo resolve pela migração; sem nome vale o principal', () => {
+    const migracoes = [{ de_nome: 'Vitor', para_nome: 'Vitor Baruch' }]
+    expect(resolverTitularBanco('Vitor', migracoes, null, 'reserva')).toBe('Vitor Baruch')
+    expect(resolverTitularBanco('', migracoes, 'Vitor Baruch', 'reserva')).toBe('Vitor Baruch')
+    expect(resolverTitularBanco(null, [], null, 'reserva')).toBe('reserva')
+    // Excluído sem destino cai no principal, não ressuscita.
+    expect(
+      resolverTitularBanco('Vitor', [{ de_nome: 'Vitor', para_nome: null }], 'Nicole', 'reserva'),
+    ).toBe('Nicole')
+  })
+
+  it('conta mesclada resolve para a que ficou', () => {
+    expect(resolverContaMescladaBanco(29, [{ de_id: 29, para_id: 12 }])).toBe(12)
+    expect(resolverContaMescladaBanco(12, [{ de_id: 29, para_id: 12 }])).toBe(12)
   })
 })

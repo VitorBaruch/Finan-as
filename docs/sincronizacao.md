@@ -115,3 +115,14 @@ teste cobrindo a sobrevivência da estrutura. O card "Começar do zero"
 em Configurações executa a limpeza no servidor + marca para os outros
 aparelhos. Aparelho com versão antiga do app (sem a marca) ainda pode
 reenviar dados locais ao abrir — atualizar/recarregar antes de usar.
+
+## Empresas, titulares, mescla e preferências (26/12/2026)
+
+- `titulares` + `titular_migracoes`: ver `docs/titulares-e-contas.md`
+  (renomear/excluir sem ressuscitar nome antigo).
+- `conta_mesclas`: duplicada mesclada não volta pelo Dexie.
+- `empresas_trabalho`: histórico de empresas do Meu trabalho, cada uma
+  com os próprios ajustes; `ponto_registros.empresa_id` e
+  `ponto_pagamentos.empresa_id` vinculam o dia/pagamento. Só a empresa
+  atual alimenta receita prevista; `ajustes_trabalho` é o espelho dela.
+- `preferencias_usuario`: chave/valor do dono (avisos de segurança).

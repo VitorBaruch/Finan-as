@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { baixarBackup, limparTodosOsDados, montarBackup, restaurarBackup } from '../db/backup'
+import { registrarBackupBaixado } from '../cloud/preferenciasSeguranca'
 import { exportarPlanilhaCompleta } from '../domain/exportarPlanilha'
 import { definirOperadorAtual, obterOperadorAtual } from '../domain/operador'
 import { buscarCotacaoOnline, cotacaoAtual, MOEDAS_ESTRANGEIRAS, NOME_MOEDA } from '../domain/moeda'
@@ -11,6 +12,7 @@ import { ThemeToggle } from '../components/ThemeToggle'
 import BackupAutomaticoCard from '../components/BackupAutomaticoCard'
 import BancoConectadoCard from '../components/BancoConectadoCard'
 import FamiliaCard from '../components/FamiliaCard'
+import TitularesCard from '../components/TitularesCard'
 import ConsultorCard from '../components/ConsultorCard'
 import SegurancaCard from '../components/SegurancaCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
@@ -123,6 +125,7 @@ export default function Configuracoes() {
   async function exportar() {
     const backup = await montarBackup()
     baixarBackup(backup)
+    void registrarBackupBaixado()
     setMensagem({ tipo: 'ok', texto: 'Backup baixado com sucesso.' })
   }
 
@@ -213,6 +216,8 @@ export default function Configuracoes() {
         </Card>
 
         <FamiliaCard />
+
+        <TitularesCard />
 
         <BancoConectadoCard />
 

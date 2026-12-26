@@ -294,6 +294,57 @@ export function mascararNumero(numero?: string | null): string | null {
   return `•••• ${digitos.slice(-4)}`
 }
 
+export interface MigracaoTitularLinha {
+  de_nome: string
+  para_nome: string | null
+}
+
+/**
+ * Titular da conexão sem criar nome divergente: nome informado ou da
+ * credencial passa pela migração de titulares (renomeado/excluído em
+ * Configurações → Titulares); sem nome, vale o titular principal
+ * configurado; só então o nome da família/e-mail.
+ */
+export function resolverTitularBanco(
+  nome: string | null | undefined,
+  migracoes: MigracaoTitularLinha[],
+  principal: string | null | undefined,
+  reserva: string,
+): string {
+  const chave = (v: string) => normalizarTexto(v)
+  const resolver = (bruto: string): string | null => {
+    let atual: string | null = bruto.trim()
+    const visitados = new Set<string>()
+    while (atual) {
+      const migracao = migracoes.find((m) => chave(m.de_nome) === chave(atual!))
+      if (!migracao || visitados.has(chave(atual))) break
+      visitados.add(chave(atual))
+      atual = migracao.para_nome?.trim() || null
+    }
+    return atual
+  }
+  const doNome = nome?.trim() ? resolver(nome) : null
+  if (doNome) return doNome
+  const doPrincipal = principal?.trim() ? resolver(principal) : null
+  if (doPrincipal) return doPrincipal
+  return reserva
+}
+
+/** Conta mesclada em outra resolve para a conta que ficou. */
+export function resolverContaMescladaBanco(
+  contaId: number,
+  mesclas: { de_id: number | string; para_id: number | string }[],
+): number {
+  let atual = contaId
+  const visitados = new Set<number>()
+  for (;;) {
+    const mescla = mesclas.find((m) => Number(m.de_id) === atual)
+    if (!mescla || visitados.has(atual)) return atual
+    visitados.add(atual)
+    atual = Number(mescla.para_id)
+  }
+}
+
 export interface ContaAppExistente {
   id: number
   nome: string
@@ -559,6 +610,21 @@ if (deno?.serve) {
         if (familias.length > 0) donoDados = familias[0].dono_user_id
       }
       if (!titular) titular = (email ?? '').split('@')[0] || 'Titular'
+      // Titular principal configurado vence o nome da família/e-mail;
+      // migração de nome (renomear/excluir titular) é aplicada sempre.
+      try {
+        const [principais, migracoes] = await Promise.all([
+          rest<{ nome: string }[]>(
+            `titulares?user_id=eq.${donoDados}&principal=eq.true&select=nome&limit=1`,
+          ),
+          rest<MigracaoTitularLinha[]>(
+            `titular_migracoes?user_id=eq.${donoDados}&select=de_nome,para_nome`,
+          ),
+        ])
+        titular = resolverTitularBanco(null, migracoes, principais[0]?.nome, titular)
+      } catch {
+        // Tabelas de titulares ainda não liberadas: segue com o nome da família.
+      }
       return { donoDados, titular }
     }
 
@@ -621,7 +687,25 @@ if (deno?.serve) {
           throw new Error('Nenhum banco conectado nesta conta.')
         }
         const donoDados = metas[0].dono_dados_user_id
-        const titular = metas[0].titular_nome || 'Titular'
+        let titular = metas[0].titular_nome || 'Titular'
+        let mesclasContas: { de_id: number | string; para_id: number | string }[] = []
+        try {
+          const [principais, migracoes, mesclas] = await Promise.all([
+            rest<{ nome: string }[]>(
+              `titulares?user_id=eq.${donoDados}&principal=eq.true&select=nome&limit=1`,
+            ),
+            rest<MigracaoTitularLinha[]>(
+              `titular_migracoes?user_id=eq.${donoDados}&select=de_nome,para_nome`,
+            ),
+            rest<{ de_id: number | string; para_id: number | string }[]>(
+              `conta_mesclas?user_id=eq.${donoDados}&select=de_id,para_id`,
+            ),
+          ])
+          titular = resolverTitularBanco(titular, migracoes, principais[0]?.nome, titular)
+          mesclasContas = mesclas
+        } catch {
+          // Sem as tabelas novas, segue com o titular guardado na credencial.
+        }
         const segredo = await rpc<string | null>('banco_ler_credencial', { p_user_id: userId })
         if (!segredo) throw new Error('A credencial do Passport não foi encontrada no cofre. Conecte de novo.')
         const credencial = JSON.parse(segredo) as CredencialGuardada
@@ -711,6 +795,9 @@ if (deno?.serve) {
                   '&select=id,conta_local_id',
               )
               let contaLocalId = conhecidas[0]?.conta_local_id ?? null
+              if (contaLocalId != null) {
+                contaLocalId = resolverContaMescladaBanco(Number(contaLocalId), mesclasContas)
+              }
               let contaNovaCriada = false
               if (contaLocalId == null) {
                 const vinculadas = await rest<{ conta_local_id: number | null }[]>(
@@ -997,7 +1084,15 @@ if (deno?.serve) {
           await buscarContas(fetch, apiKey, itemId)
         }
         const contexto = await contextoDoUsuario(usuario.id, usuario.email)
-        const titular = titularInformado || contexto.titular
+        let titular = titularInformado || contexto.titular
+        try {
+          const migracoes = await rest<MigracaoTitularLinha[]>(
+            `titular_migracoes?user_id=eq.${contexto.donoDados}&select=de_nome,para_nome`,
+          )
+          titular = resolverTitularBanco(titular, migracoes, null, contexto.titular)
+        } catch {
+          // Sem a tabela de migrações, vale o nome informado/contexto.
+        }
         await rpc('banco_guardar_credencial', {
           p_user_id: usuario.id,
           p_segredo: JSON.stringify({ clientId, clientSecret, itemIds }),

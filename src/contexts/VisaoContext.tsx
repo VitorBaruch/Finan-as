@@ -23,7 +23,8 @@ const VisaoContext = createContext<VisaoContextValue | null>(null)
 export function VisaoProvider({ children }: { children: ReactNode }) {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
-  const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [])
+  const cadastrados = useLiveQuery(() => db.titulares.toArray(), [])
+  const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [], cadastrados ?? [])
 
   const [visao, setVisaoState] = useState<string>(() => localStorage.getItem(CHAVE_VISAO) || VISAO_CASAL)
 

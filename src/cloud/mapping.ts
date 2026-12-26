@@ -7,9 +7,11 @@ import type {
   Meta,
   OrcamentoCategoria,
   RegraCategorizacao,
+  TitularCadastro,
 } from '../domain/types'
 import type {
   AjustesTrabalho,
+  EmpresaTrabalho,
   Freelance,
   PagamentoConfirmado,
   RegistroPonto,
@@ -41,6 +43,9 @@ export type TabelaNuvem =
   | 'freelances'
   | 'ajustes_trabalho'
   | 'ponto_pagamentos'
+  | 'titulares'
+  | 'empresas_trabalho'
+  | 'preferencias_usuario'
 
 /** Ordem de envio/download respeitando as FKs remotas (categorias e contas primeiro). */
 export const ORDEM_TABELAS: TabelaNuvem[] = [
@@ -53,6 +58,10 @@ export const ORDEM_TABELAS: TabelaNuvem[] = [
   'regras_categorizacao',
   'itens_patrimoniais',
   // Ponto: sem FK entre si nem para as 8; ordem no fim basta.
+  // Titulares: cadastro de pessoas, sem FK para as demais.
+  'titulares',
+  'empresas_trabalho',
+  'preferencias_usuario',
   'ajustes_trabalho',
   'ponto_registros',
   'freelances',
@@ -73,6 +82,9 @@ export const TABELA_LOCAL: Record<TabelaNuvem, string> = {
   freelances: 'freelances',
   ajustes_trabalho: 'ajustesTrabalho',
   ponto_pagamentos: 'pontoPagamentos',
+  titulares: 'titulares',
+  empresas_trabalho: 'empresasTrabalho',
+  preferencias_usuario: 'preferenciasUsuario',
 }
 
 type Linha = Record<string, unknown>
@@ -146,7 +158,7 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
     case 'ponto_registros': {
       const r = local as unknown as RegistroPonto
       return {
-        ...base, data: r.data, tipo: r.tipo,
+        ...base, empresa_id: numOuNull(r.empresaId), data: r.data, tipo: r.tipo,
         entrada: textoOuNull(r.entrada), saida_almoco: textoOuNull(r.saidaAlmoco),
         volta_almoco: textoOuNull(r.voltaAlmoco), saida: textoOuNull(r.saida),
         observacao: textoOuNull(r.observacao),
@@ -177,10 +189,26 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
         meta_mes: numOuNull(a.metaMes),
       }
     }
+    case 'titulares': {
+      const t = local as unknown as TitularCadastro
+      return { ...base, nome: t.nome, principal: !!t.principal }
+    }
+    case 'empresas_trabalho': {
+      const e = local as unknown as EmpresaTrabalho
+      return {
+        ...base, nome: e.nome, cargo: textoOuNull(e.cargo),
+        inicio: textoOuNull(e.inicio), fim: textoOuNull(e.fim),
+        atual: !!e.atual, ajustes: e.ajustes,
+      }
+    }
+    case 'preferencias_usuario': {
+      const pref = local as unknown as { chave: string; valor: Record<string, unknown> }
+      return { ...base, chave: pref.chave, valor: pref.valor }
+    }
     case 'ponto_pagamentos': {
       const pg = local as unknown as PagamentoConfirmado
       return {
-        ...base, data_pagamento: pg.dataPagamento, competencia: pg.competencia,
+        ...base, empresa_id: numOuNull(pg.empresaId), data_pagamento: pg.dataPagamento, competencia: pg.competencia,
         tipo: pg.tipo, valor_previsto: pg.valorPrevisto, valor_real: pg.valorReal,
       }
     }
@@ -239,7 +267,8 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
       }
     case 'ponto_registros':
       return {
-        id, data: remoto.data, tipo: remoto.tipo,
+        id, empresaId: remoto.empresa_id == null ? undefined : num(remoto.empresa_id),
+        data: remoto.data, tipo: remoto.tipo,
         entrada: remoto.entrada ?? undefined, saidaAlmoco: remoto.saida_almoco ?? undefined,
         voltaAlmoco: remoto.volta_almoco ?? undefined, saida: remoto.saida ?? undefined,
         observacao: remoto.observacao ?? undefined,
@@ -270,9 +299,21 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
           (remoto.primeiro_pagamento_excepcional as AjustesTrabalho['primeiroPagamentoExcepcional']) ?? null,
         metaMes: remoto.meta_mes == null ? undefined : num(remoto.meta_mes),
       }
+    case 'titulares':
+      return { id, nome: remoto.nome, principal: !!remoto.principal }
+    case 'empresas_trabalho':
+      return {
+        id, nome: remoto.nome, cargo: remoto.cargo ?? undefined,
+        inicio: remoto.inicio ?? undefined, fim: remoto.fim ?? undefined,
+        atual: !!remoto.atual,
+        ajustes: (remoto.ajustes as EmpresaTrabalho['ajustes']) ?? {},
+      }
+    case 'preferencias_usuario':
+      return { id, chave: remoto.chave, valor: (remoto.valor as Record<string, unknown>) ?? {} }
     case 'ponto_pagamentos':
       return {
-        id, dataPagamento: remoto.data_pagamento, competencia: remoto.competencia,
+        id, empresaId: remoto.empresa_id == null ? undefined : num(remoto.empresa_id),
+        dataPagamento: remoto.data_pagamento, competencia: remoto.competencia,
         tipo: remoto.tipo, valorPrevisto: num(remoto.valor_previsto), valorReal: num(remoto.valor_real),
       }
   }

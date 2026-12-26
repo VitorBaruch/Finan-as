@@ -5,6 +5,7 @@ import { Button, Card, Input, Label, Select } from '../../components/ui'
 import { formatBRL, formatDataCurta, formatMesAno, hojeISO, chaveMes } from '../../domain/format'
 import {
   importarBackupPontoAntigo,
+  registrosDaEmpresa,
   type AjustesTrabalho,
   type Freelance,
   type RegistroPonto,
@@ -23,6 +24,8 @@ import {
   type PagamentoTrabalho,
 } from '../../components/useReceitasTrabalho'
 import { Barra, HeroRelatorio, Selo, TituloPergunta, useDados } from './comum'
+import { EmpresasTrabalho, type FiltroEmpresa } from '../../components/EmpresasTrabalho'
+import { gravarAjustesDaEmpresa } from '../../cloud/empresasTrabalho'
 import {
   FREELANCES_DEZEMBRO_2026,
   cenariosDeCorte,
@@ -261,9 +264,17 @@ export default function MeuTrabalho() {
   const [apagandoPonto, setApagandoPonto] = useState(false)
   const [agora, setAgora] = useState(() => new Date())
   const [erro, setErro] = useState<string | null>(null)
+  const [filtroEmpresa, setFiltroEmpresa] = useState<FiltroEmpresa | null>(null)
   const criandoAjustes = useRef(false)
 
-  const { ajustes, registros, freelances, confirmacoes } = trabalho
+  const { ajustes, registros, freelances, confirmacoes, empresas, empresaAtual } = trabalho
+  // Visão por empresa: padrão é a atual; 'todas' junta o histórico.
+  const filtroEfetivo: FiltroEmpresa = filtroEmpresa ?? empresaAtual?.id ?? 'todas'
+  const empresaSelecionada = empresas.find((e) => e.id === filtroEfetivo)
+  const ajustesVisao =
+    empresaSelecionada && ajustes ? { ...empresaSelecionada.ajustes, id: ajustes.id } : ajustes
+  const registrosVisao = registrosDaEmpresa(registros, filtroEfetivo, empresaAtual?.id)
+  const confirmacoesVisao = registrosDaEmpresa(confirmacoes, filtroEfetivo, empresaAtual?.id)
 
   // Relógio ao vivo (app antigo): trabalhado hoje e previsão de saída.
   useEffect(() => {
@@ -283,24 +294,24 @@ export default function MeuTrabalho() {
 
   const registroPorData = useMemo(() => {
     const mapa = new Map<string, RegistroPonto>()
-    for (const r of registros) mapa.set(r.data, r)
+    for (const r of registrosVisao) mapa.set(r.data, r)
     return mapa
-  }, [registros])
+  }, [registrosVisao])
 
   const fechamento = useMemo(
-    () => (ajustes ? fechamentoDoMes(ajustes, registros, competencia) : null),
-    [ajustes, registros, competencia],
+    () => (ajustesVisao ? fechamentoDoMes(ajustesVisao, registrosVisao, competencia) : null),
+    [ajustesVisao, registrosVisao, competencia],
   )
   const pagamentosMes = useMemo(
     () =>
-      ajustes
-        ? pagamentosDoMesNormalizados(ajustes, registros, competencia, hoje, confirmacoes)
+      ajustesVisao
+        ? pagamentosDoMesNormalizados(ajustesVisao, registrosVisao, competencia, hoje, confirmacoesVisao)
         : [],
-    [ajustes, registros, competencia, hoje, confirmacoes],
+    [ajustesVisao, registrosVisao, competencia, hoje, confirmacoesVisao],
   )
   const meta = useMemo(
-    () => (ajustes ? metaDoMesAtual(ajustes, registros, freelances, competencia, hoje) : null),
-    [ajustes, registros, freelances, competencia, hoje],
+    () => (ajustesVisao ? metaDoMesAtual(ajustesVisao, registrosVisao, freelances, competencia, hoje) : null),
+    [ajustesVisao, registrosVisao, freelances, competencia, hoje],
   )
   const freelancesMes = useMemo(
     () =>
@@ -319,40 +330,44 @@ export default function MeuTrabalho() {
     incluirSabado: simSabado,
   }
   const cenarios = useMemo(
-    () => (ajustes ? cenariosDeCorte(ajustes, registros, competencia, hoje, opcoesSimulacao) : []),
+    () => (ajustesVisao ? cenariosDeCorte(ajustesVisao, registrosVisao, competencia, hoje, opcoesSimulacao) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ajustes, registros, competencia, hoje, simExtras, simSabado],
   )
   const ficaSeguinte = useMemo(
-    () => (ajustes ? ficaParaMesSeguinte(ajustes, registros, competencia) : null),
-    [ajustes, registros, competencia],
+    () => (ajustesVisao ? ficaParaMesSeguinte(ajustesVisao, registrosVisao, competencia) : null),
+    [ajustesVisao, registrosVisao, competencia],
   )
   const tetoMeta = useMemo(
-    () => (ajustes ? tetoRealistaMeta(ajustes, registros, freelances, competencia, hoje) : null),
-    [ajustes, registros, freelances, competencia, hoje],
+    () => (ajustesVisao ? tetoRealistaMeta(ajustesVisao, registrosVisao, freelances, competencia, hoje) : null),
+    [ajustesVisao, registrosVisao, freelances, competencia, hoje],
   )
   const historicoConferencias = useMemo(
-    () => [...confirmacoes].sort((a, b) => b.dataPagamento.localeCompare(a.dataPagamento)),
-    [confirmacoes],
+    () => [...confirmacoesVisao].sort((a, b) => b.dataPagamento.localeCompare(a.dataPagamento)),
+    [confirmacoesVisao],
   )
   const diasLancadosMes = useMemo(
     () =>
-      registros
+      registrosVisao
         .filter((r) => r.data.slice(0, 7) === competencia)
         .sort((a, b) => a.data.localeCompare(b.data)),
-    [registros, competencia],
+    [registrosVisao, competencia],
   )
 
   const registroHoje = registroPorData.get(hoje)
   const proximaBatida = BATIDAS.find((b) => !registroHoje?.[b.campo])
   const ultimaBatida = [...BATIDAS].reverse().find((b) => registroHoje?.[b.campo])
-  const calculoHoje = ajustes ? diaCalculado(ajustes, registroHoje, hoje) : null
+  const calculoHoje = ajustesVisao ? diaCalculado(ajustesVisao, registroHoje, hoje) : null
   const proximo = trabalho.proximoPagamento
 
   async function salvarRegistro(dados: RegistroPonto) {
     const existente = registroPorData.get(dados.data)
-    if (existente?.id != null) await db.pontoRegistros.update(existente.id, dados)
-    else await db.pontoRegistros.add(dados)
+    const comEmpresa: RegistroPonto = {
+      ...dados,
+      empresaId: dados.empresaId ?? existente?.empresaId ?? empresaSelecionada?.id ?? empresaAtual?.id,
+    }
+    if (existente?.id != null) await db.pontoRegistros.update(existente.id, comEmpresa)
+    else await db.pontoRegistros.add(comEmpresa)
   }
 
   async function bater(campo: CampoBatida) {
@@ -427,6 +442,25 @@ export default function MeuTrabalho() {
         ]}
       />
 
+      <EmpresasTrabalho
+        empresas={empresas}
+        filtro={filtroEfetivo}
+        aoFiltrar={setFiltroEmpresa}
+        ajustesBase={ajustes}
+        aoAvisar={(mensagem) => {
+          setAviso(mensagem)
+          setErro(null)
+        }}
+        aoErrar={setErro}
+      />
+      {empresaSelecionada && !empresaSelecionada.atual && (
+        <p className="mt-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
+          Você está vendo o histórico da <strong className="text-ink">{empresaSelecionada.nome}</strong>:
+          ponto, fechamento, extras e holerites só dela. A receita prevista continua sendo a da
+          empresa atual{empresaAtual ? ` (${empresaAtual.nome})` : ''}.
+        </p>
+      )}
+
       {/* Batida de hoje */}
       <Card className="animar-subir animar-subir-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -476,7 +510,7 @@ export default function MeuTrabalho() {
           </div>
         )}
         <p className="mt-3 text-sm text-ink-secondary" aria-live="polite">
-          {textoStatusHoje(ajustes, registroHoje, calculoHoje)}
+          {textoStatusHoje(ajustesVisao ?? ajustes, registroHoje, calculoHoje)}
           {calculoHoje && calculoHoje.atrasoMin > 0
             ? ` Atraso de ${formatarHoras(calculoHoje.atrasoMin)} hoje.`
             : ''}
@@ -528,7 +562,7 @@ export default function MeuTrabalho() {
           </div>
           <CalendarioMes
             competencia={competencia}
-            ajustes={ajustes}
+            ajustes={ajustesVisao ?? ajustes}
             registroPorData={registroPorData}
             hoje={hoje}
             aoTocarDia={setDiaEditando}
@@ -698,7 +732,7 @@ export default function MeuTrabalho() {
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
                   Corte dia {cenario.corte}
-                  {cenario.corte === ajustes.corteSalario && <Selo tom="good">seu corte atual</Selo>}
+                  {cenario.corte === (ajustesVisao ?? ajustes).corteSalario && <Selo tom="good">seu corte atual</Selo>}
                 </p>
                 <p className="mt-0.5 text-xs text-ink-muted">
                   Extras até o corte {formatarHoras(cenario.ateCorte.extraMin)} (
@@ -716,12 +750,15 @@ export default function MeuTrabalho() {
                   {formatBRL(cenario.totalLiquido)}
                 </p>
               </div>
-              {cenario.corte !== ajustes.corteSalario && (
+              {cenario.corte !== (ajustesVisao ?? ajustes).corteSalario && (
                 <Button
                   variant="secondary"
                   onClick={async () => {
-                    if (ajustes.id != null) {
-                      await db.ajustesTrabalho.update(ajustes.id, { corteSalario: cenario.corte })
+                    if (ajustesVisao) {
+                      await gravarAjustesDaEmpresa(empresaSelecionada?.id, {
+                        ...ajustesVisao,
+                        corteSalario: cenario.corte,
+                      })
                       setAviso(`Corte do salário ajustado para o dia ${cenario.corte}. Confirme com o RH quando puder.`)
                     }
                   }}
@@ -867,11 +904,11 @@ export default function MeuTrabalho() {
             </p>
           )}
           <EditarMeta
-            key={`${competencia}-${ajustes.metaMes ?? 'sugestao'}`}
-            metaAtual={ajustes.metaMes}
+            key={`${competencia}-${(ajustesVisao ?? ajustes).metaMes ?? 'sugestao'}`}
+            metaAtual={(ajustesVisao ?? ajustes).metaMes}
             sugestao={tetoMeta?.sugestao ?? meta.meta}
             aoSalvar={async (valor) => {
-              if (ajustes.id != null) await db.ajustesTrabalho.update(ajustes.id, { metaMes: valor })
+              if (ajustesVisao) await gravarAjustesDaEmpresa(empresaSelecionada?.id, { ...ajustesVisao, metaMes: valor })
               setAviso(valor ? `Meta salva: ${formatBRL(valor)}.` : 'Meta voltou para a sugestão realista.')
             }}
           />
@@ -1043,18 +1080,18 @@ export default function MeuTrabalho() {
           </Button>
         </div>
         <p className="mt-1 text-sm text-ink-secondary">
-          Salário {formatBRL(ajustes.salarioBase)}
-          {ajustes.salarioNovo ? ` → ${formatBRL(ajustes.salarioNovo)} em ${ajustes.dataSalarioNovo ? dataCompletaBR(ajustes.dataSalarioNovo) : 'data a definir'}` : ''}
-          {' '}· jornada {ajustes.horaEntrada}–{ajustes.horaSaida} · adiantamento dia {ajustes.diaAdiantamento} (
-          {ajustes.pctAdiantamento}%) · salário dia {ajustes.diaSalario}.
+          {empresaSelecionada ? `${empresaSelecionada.nome}: ` : ''}
+          Salário {formatBRL((ajustesVisao ?? ajustes).salarioBase)}
+          {(ajustesVisao ?? ajustes).salarioNovo ? ` → ${formatBRL((ajustesVisao ?? ajustes).salarioNovo!)} em ${(ajustesVisao ?? ajustes).dataSalarioNovo ? dataCompletaBR((ajustesVisao ?? ajustes).dataSalarioNovo!) : 'data a definir'}` : ''}
+          {' '}· jornada {(ajustesVisao ?? ajustes).horaEntrada}–{(ajustesVisao ?? ajustes).horaSaida} · adiantamento dia {(ajustesVisao ?? ajustes).diaAdiantamento} (
+          {(ajustesVisao ?? ajustes).pctAdiantamento}%) · salário dia {(ajustesVisao ?? ajustes).diaSalario}.
         </p>
         {mostrarAjustes && (
           <FormularioAjustes
-            key={ajustes.id ?? 'novo'}
-            ajustes={ajustes}
+            key={`${empresaSelecionada?.id ?? 'sem-empresa'}-${ajustes.id ?? 'novo'}`}
+            ajustes={ajustesVisao ?? ajustes}
             aoSalvar={async (novos) => {
-              if (ajustes.id != null) await db.ajustesTrabalho.put({ ...novos, id: ajustes.id })
-              else await db.ajustesTrabalho.add(novos)
+              await gravarAjustesDaEmpresa(empresaSelecionada?.id, { ...novos, id: ajustes.id })
               setAviso('Ajustes salvos. As estimativas já recalcularam.')
               setErro(null)
             }}
@@ -1079,7 +1116,7 @@ export default function MeuTrabalho() {
             key={diaEditando}
             data={diaEditando}
             registro={registroPorData.get(diaEditando)}
-            ajustes={ajustes}
+            ajustes={ajustesVisao ?? ajustes}
             aoSalvar={async (dados) => {
               await salvarRegistro(dados)
               setDiaEditando(null)
@@ -1132,7 +1169,7 @@ export default function MeuTrabalho() {
         <Folha titulo="Apagar dados do ponto?" fechar={() => setApagandoPonto(false)}>
           <p className="text-sm leading-relaxed text-ink-secondary">
             Apaga <strong className="text-ink">só o controle de ponto</strong>: dias batidos,
-            freelances, conferências de holerite e ajustes do trabalho, aqui e na nuvem da
+            freelances, conferências de holerite, empresas e ajustes do trabalho, aqui e na nuvem da
             família. Suas finanças (contas, lançamentos, orçamento) ficam intactas — inclusive a
             receita já lançada de pagamento confirmado. Não tem volta: baixe a cópia de segurança
             antes se quiser guardar.
@@ -1143,12 +1180,13 @@ export default function MeuTrabalho() {
               onClick={async () => {
                 await db.transaction(
                   'rw',
-                  [db.pontoRegistros, db.freelances, db.pontoPagamentos, db.ajustesTrabalho],
+                  [db.pontoRegistros, db.freelances, db.pontoPagamentos, db.ajustesTrabalho, db.empresasTrabalho],
                   async () => {
                     await db.pontoRegistros.clear()
                     await db.freelances.clear()
                     await db.pontoPagamentos.clear()
                     await db.ajustesTrabalho.clear()
+                    await db.empresasTrabalho.clear()
                   },
                 )
                 criandoAjustes.current = false
@@ -1170,6 +1208,7 @@ export default function MeuTrabalho() {
             contas={contas}
             categorias={categorias}
             contaPadraoId={trabalho.contaPadraoId}
+            empresaId={empresaSelecionada?.id ?? empresaAtual?.id}
             aoConfirmar={async (mensagem) => {
               setConfirmando(null)
               setAviso(mensagem)
@@ -1553,6 +1592,7 @@ function FormularioConfirmacao({
   contas,
   categorias,
   contaPadraoId,
+  empresaId,
   aoConfirmar,
   aoErrar,
 }: {
@@ -1560,6 +1600,7 @@ function FormularioConfirmacao({
   contas: ReturnType<typeof useDados>['contas']
   categorias: ReturnType<typeof useDados>['categorias']
   contaPadraoId: number | undefined
+  empresaId?: number
   aoConfirmar: (mensagem: string) => Promise<void>
   aoErrar: (mensagem: string) => void
 }) {
@@ -1647,6 +1688,7 @@ function FormularioConfirmacao({
                   observacao: `Previsto pelo controle de ponto: ${formatBRL(pagamento.valor)} para ${dataCompletaBR(pagamento.data)}. Diferença: ${formatBRL(diferenca)}.`,
                 })
                 const confirmacao: PagamentoConfirmadoUI = {
+                  empresaId,
                   // dataPagamento = data prevista: é assim que o domínio casa
                   // a confirmação com a previsão e tira a estimativa da lista.
                   dataPagamento: pagamento.data,
@@ -1810,10 +1852,10 @@ function FormularioAjustes({
                 divisor: parseNumero(divisor) || 220,
                 extraDiaUtilPct: parseNumero(extraDiaUtilPct),
                 extraFimSemanaPct: parseNumero(extraFimSemanaPct),
-                diaAdiantamento: Math.min(31, Math.max(1, Math.round(parseNumero(diaAdiantamento)) || 15)),
+                diaAdiantamento: Math.min(31, Math.max(1, Math.round(parseNumero(diaAdiantamento)) || ajustes.diaAdiantamento)),
                 corteAdiantamento: Math.min(28, Math.max(1, Math.round(parseNumero(corteAdiantamento)) || 15)),
                 pctAdiantamento: parseNumero(pctAdiantamento),
-                diaSalario: Math.min(31, Math.max(1, Math.round(parseNumero(diaSalario)) || 30)),
+                diaSalario: Math.min(31, Math.max(1, Math.round(parseNumero(diaSalario)) || ajustes.diaSalario)),
                 corteSalario: Math.min(31, Math.max(1, Math.round(parseNumero(corteSalario)) || 25)),
                 vtPct: parseNumero(vtPct),
                 dependentesIrrf: Math.max(0, Math.round(parseNumero(dependentesIrrf))),

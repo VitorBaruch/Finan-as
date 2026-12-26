@@ -71,3 +71,25 @@ ativo; o que é app entra no próximo deploy aprovado.
 - Fluxo legado `consultor_clientes` continua existindo para o app
   antigo; ele não dá mais leitura de dados, mas convites antigos
   seguem lá (1 registro, nenhum aceito em 2026-12-26).
+
+## Avisos de segurança de vez em quando (26/12/2026)
+
+- Card discreto na tela **Hoje**: no máximo uma dica por vez, próxima
+  só ~30 dias depois de dispensar, rotação entre os 4 riscos (senha
+  fraca/repetida; celular desbloqueado e e-mail como chave; golpe de
+  link falso — o app nunca pede senha do banco; vazamento nas
+  empresas — só leitura no banco, backup, revogar acesso).
+- **Entendi** volta no próximo ciclo; **Não mostrar de novo** tira da
+  rotação para sempre. Nunca bloqueia o uso.
+- **Checklist de proteção** em Configurações → Segurança, sem inventar
+  estado: senha trocada pelo app (registrado ao trocar), push ativo
+  neste aparelho, cópia de segurança baixada (registrado ao baixar),
+  banco só leitura; bloqueio de tela e e-mail protegido são marcação
+  manual da pessoa.
+- Preferências sincronizam (`preferencias_usuario`, chave
+  `seguranca`, RLS só do dono): dispensar num aparelho vale nos outros.
+- E-mail de segurança **no máximo mensal**, só quando o SMTP estiver
+  ativo, desligável em Configurações → Segurança. Template pt-BR em
+  `supabase/templates/seguranca_mensal.html`; a regra de quando pode
+  sair é `emailSegurancaDevido` em `src/domain/segurancaDicas.ts`
+  (o envio em si entra com o SMTP — hoje não sai nenhum).

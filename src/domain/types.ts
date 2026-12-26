@@ -1,3 +1,17 @@
+/**
+ * Titular cadastrado (pessoa da casa): nome que aparece em contas,
+ * lançamentos e no acerto do casal. Editável em Configurações →
+ * Titulares; renomear/excluir migra os dados que usam o nome antigo
+ * (ver src/domain/titulares.ts). "Casal" não entra aqui: é o titular
+ * especial do gasto compartilhado, não uma pessoa.
+ */
+export interface TitularCadastro {
+  id?: number
+  nome: string
+  /** Titular padrão (ex.: nome usado pelo banco conectado). Só um por casa. */
+  principal?: boolean
+}
+
 export type TipoConta = 'corrente' | 'poupanca' | 'carteira' | 'cartao' | 'investimento'
 
 /** Classificação contábil para os indicadores de liquidez: dinheiro de acesso rápido vs. imobilizado a longo prazo. */

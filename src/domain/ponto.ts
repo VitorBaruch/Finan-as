@@ -45,6 +45,8 @@ export type TipoDiaPonto = 'trabalho' | 'folga' | 'feriado' | 'falta' | 'atestad
 
 export interface RegistroPonto {
   id?: number
+  /** Empresa dona do dia. Ausente = registro antigo, conta como da empresa atual. */
+  empresaId?: number
   data: string
   tipo: TipoDiaPonto
   entrada?: string
@@ -71,6 +73,8 @@ export interface Freelance {
 
 export interface PagamentoConfirmado {
   id?: number
+  /** Empresa que pagou. Ausente = confirmação antiga, conta como da empresa atual. */
+  empresaId?: number
   dataPagamento: string
   competencia: string
   tipo: 'adiantamento' | 'salario' | 'excepcional'
@@ -80,7 +84,11 @@ export interface PagamentoConfirmado {
   dataRecebimento?: string
 }
 
-/** Configuração inicial do Vitor na LTA (seg–sex 8h–17h, almoço 60min). */
+/** Configuração inicial do Vitor na LTA (seg–sex 8h–17h, almoço 60min).
+ * Adiantamento dia 30 (40%) e salário dia 15 — correção dele em
+ * 26/12/2026 (antes estava invertido). São só valores iniciais:
+ * editáveis em Meu trabalho → ajustes, e nenhum cálculo assume que o
+ * adiantamento cai antes do salário no mês. */
 export const AJUSTES_TRABALHO_PADRAO: Omit<AjustesTrabalho, 'id'> = {
   salarioBase: 2260.33,
   salarioNovo: 3260,
@@ -92,9 +100,9 @@ export const AJUSTES_TRABALHO_PADRAO: Omit<AjustesTrabalho, 'id'> = {
   almocoMin: 60,
   extraDiaUtilPct: 50,
   extraFimSemanaPct: 100,
-  diaAdiantamento: 15,
+  diaAdiantamento: 30,
   pctAdiantamento: 40,
-  diaSalario: 30,
+  diaSalario: 15,
   corteAdiantamento: 15,
   corteSalario: 25,
   vtPct: 0,
@@ -111,6 +119,48 @@ export const AJUSTES_TRABALHO_PADRAO: Omit<AjustesTrabalho, 'id'> = {
   // Autorizado pela diretoria: dezembro proporcional inteiro em 08/01/2027
   // (5º dia útil); nada em 30/12/2026 nem adiantamento em dezembro.
   primeiroPagamentoExcepcional: { data: '2027-01-08', competencia: '2026-12' },
+}
+
+/**
+ * Empresa onde a pessoa trabalha/trabalhou (histórico em Meu trabalho).
+ * Cada empresa guarda os próprios parâmetros de pagamento/jornada
+ * (`ajustes`), então trocar de emprego não mistura cálculo: ponto,
+ * fechamento, extras e holerite de uma não entram nos da outra.
+ * Só a empresa `atual` alimenta a receita prevista (livre por dia,
+ * vencimentos, fôlego) — os ajustes globais da tabela ajustesTrabalho
+ * são o espelho dela, mantido pela UI ao trocar/editar.
+ */
+export interface EmpresaTrabalho {
+  id?: number
+  nome: string
+  cargo?: string
+  inicio?: string // AAAA-MM-DD
+  fim?: string // AAAA-MM-DD; vazio = ainda trabalha lá
+  atual: boolean
+  ajustes: Omit<AjustesTrabalho, 'id'>
+}
+
+export function empresaAtualDe(empresas: EmpresaTrabalho[]): EmpresaTrabalho | undefined {
+  return empresas.find((e) => e.atual) ?? empresas[0]
+}
+
+/**
+ * Registros de uma empresa ('todas' = tudo). Registro antigo sem
+ * empresaId conta como da empresa atual, para o histórico anterior a
+ * este recurso não sumir nem duplicar.
+ */
+export function registrosDaEmpresa<T extends { empresaId?: number }>(
+  registros: T[],
+  empresaId: number | 'todas',
+  empresaAtualId: number | undefined,
+): T[] {
+  if (empresaId === 'todas') return registros
+  return registros.filter((r) => (r.empresaId ?? empresaAtualId) === empresaId)
+}
+
+/** Marca uma empresa como atual (as outras deixam de ser), sem apagar nenhuma. */
+export function marcarEmpresaAtual(empresas: EmpresaTrabalho[], id: number): EmpresaTrabalho[] {
+  return empresas.map((e) => ({ ...e, atual: e.id === id }))
 }
 
 export interface CalculoDia {

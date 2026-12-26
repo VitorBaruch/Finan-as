@@ -7,6 +7,7 @@ import { TelaLogin, CHAVE_MODO_LOCAL } from './TelaLogin'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { EntradaRapida } from './EntradaRapida'
 import { BoletoRapido } from './BoletoRapido'
+import { FotoCaderno } from './FotoCaderno'
 import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
 import { useTema } from '../contexts/ThemeContext'
@@ -160,9 +161,6 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
                   <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 <span className="flex-1">{link.label}</span>
-                <kbd className="hidden rounded border border-hairline-strong px-1 text-[10px] font-semibold text-ink-muted lg:inline" aria-hidden="true">
-                  {link.atalho}
-                </kbd>
               </span>
             </NavLink>
           ))}
@@ -198,7 +196,6 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
             className="flex items-center justify-between rounded-xl px-3 py-1.5 text-left text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink"
           >
             Teclado e gestos
-            <kbd className="hidden rounded border border-hairline-strong px-1 text-[10px] font-semibold text-ink-muted lg:inline" aria-hidden="true">?</kbd>
           </button>
         )}
         <p className="px-3 pt-1.5 text-xs text-ink-muted">
@@ -261,11 +258,11 @@ function MarcaApp({ comSubtitulo = true }: { comSubtitulo?: boolean }) {
 }
 
 function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fechar: () => void; tipoInicial?: 'despesa' | 'receita' }) {
-  const [aba, setAba] = useState<'texto' | 'boleto'>('texto')
+  const [aba, setAba] = useState<'texto' | 'boleto' | 'foto'>('texto')
   if (!aberto) return null
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8 sm:items-center" role="dialog" aria-modal="true" aria-label="Novo lançamento">
-      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white/85 p-5 shadow-xl backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/90">
+      <div className={clsx('w-full rounded-3xl border border-slate-200 bg-white/85 p-5 shadow-xl backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/90', aba === 'foto' ? 'max-w-2xl' : 'max-w-lg')}>
         <div className="mb-3 flex items-center justify-between">
           <h3 className="font-display text-lg font-semibold text-ink">Novo lançamento</h3>
           <button onClick={fechar} aria-label="Fechar" className="rounded-md p-1 text-ink-secondary hover:bg-surface-2">
@@ -274,8 +271,8 @@ function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fec
             </svg>
           </button>
         </div>
-        <div className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Forma de lançar">
-          {([['texto', 'Escrevendo'], ['boleto', 'Boleto']] as const).map(([valor, rotulo]) => (
+        <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Forma de lançar">
+          {([['texto', 'Escrevendo'], ['boleto', 'Boleto'], ['foto', 'Foto']] as const).map(([valor, rotulo]) => (
             <button
               key={valor}
               type="button"
@@ -291,7 +288,10 @@ function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fec
             </button>
           ))}
         </div>
-        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : <BoletoRapido onSucesso={fechar} />}
+        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : aba === 'boleto' ? <BoletoRapido onSucesso={fechar} /> : <FotoCaderno />}
+        <button onClick={fechar} className="mt-4 w-full rounded-2xl bg-surface-2 py-3 text-sm font-semibold text-ink-secondary hover:text-ink sm:hidden">
+          Fechar
+        </button>
       </div>
     </div>
   )

@@ -1,4 +1,12 @@
-import type { Categoria, ContaFinanceira, Cotacao, Lancamento, Meta, StatusLancamento } from './types'
+import type {
+  Categoria,
+  ContaFinanceira,
+  Cotacao,
+  Lancamento,
+  Meta,
+  StatusLancamento,
+  TitularCadastro,
+} from './types'
 import { chaveMes } from './format'
 import { converterParaBRL, moedaDaConta } from './moeda'
 
@@ -11,15 +19,30 @@ export function titularEfetivo(l: Lancamento, contas: ContaFinanceira[]): string
   return conta?.titular || TITULAR_CASAL
 }
 
-/** Lista de titulares em uso, para popular filtros — inclui quem só aparece numa divisão personalizada de algum lançamento. */
-export function titularesDisponiveis(contas: ContaFinanceira[], lancamentos: Lancamento[]): string[] {
+/**
+ * Lista de titulares (pessoas) para filtros e seletores: cadastro +
+ * nomes em uso em contas/lançamentos/divisão personalizada. "Casal"
+ * fica fora de propósito: é o titular especial do gasto compartilhado,
+ * não uma pessoa — incluí-lo quebrava o acerto (virava um terceiro
+ * titular) quando algum lançamento trazia o nome explícito.
+ */
+export function titularesDisponiveis(
+  contas: ContaFinanceira[],
+  lancamentos: Lancamento[],
+  cadastrados: TitularCadastro[] = [],
+): string[] {
   const set = new Set<string>()
-  for (const c of contas) if (c.titular) set.add(c.titular)
-  for (const l of lancamentos) {
-    if (l.titular) set.add(l.titular)
-    for (const parte of l.divisaoPersonalizada ?? []) set.add(parte.titular)
+  const adicionar = (nome: string | undefined) => {
+    const limpo = nome?.trim()
+    if (limpo && limpo.toLowerCase() !== TITULAR_CASAL.toLowerCase()) set.add(limpo)
   }
-  return [...set].sort()
+  for (const t of cadastrados) adicionar(t.nome)
+  for (const c of contas) adicionar(c.titular)
+  for (const l of lancamentos) {
+    adicionar(l.titular)
+    for (const parte of l.divisaoPersonalizada ?? []) adicionar(parte.titular)
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'))
 }
 
 /** Valor especial de "visão" (ver VisaoContext) que significa "sem filtro, mostra a família toda". */

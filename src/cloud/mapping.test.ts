@@ -50,6 +50,9 @@ describe('mapeamento Dexie <-> Supabase', () => {
       freelances: { id: 1, data: '2026-12-20', cliente: 'Pizzaria', descricao: 'entrega', horas: 5, inicio: '18:00', fim: '23:00', valor: 150, recebido: 150, transporte: 20, alimentacao: 0, pago: true },
       ajustes_trabalho: { id: 1, salarioBase: 2260.33, salarioNovo: 3260, dataSalarioNovo: '2027-03-21', dataInicio: '2026-12-21', divisor: 220, horaEntrada: '08:00', horaSaida: '17:00', almocoMin: 60, extraDiaUtilPct: 50, extraFimSemanaPct: 100, diaAdiantamento: 15, pctAdiantamento: 40, diaSalario: 30, corteAdiantamento: 15, corteSalario: 30, vtPct: 0, dependentesIrrf: 0, feriados: ['2026-12-25'], folgas: [], primeiroPagamentoExcepcional: { data: '2027-01-08', competencia: '2026-12' }, metaMes: 3000 },
       ponto_pagamentos: { id: 1, dataPagamento: '2027-01-08', competencia: '2026-12', tipo: 'salario', valorPrevisto: 946.07, valorReal: 946.07 },
+      titulares: { id: 1, nome: 'Vitor Baruch', principal: true },
+      empresas_trabalho: { id: 1, nome: 'LTA Transportes', cargo: 'Auxiliar Administrativo de Expedição', inicio: '2026-12-21', atual: true, ajustes: { salarioBase: 2260.33, diaAdiantamento: 30, diaSalario: 15 } },
+      preferencias_usuario: { id: 1, chave: 'seguranca', valor: { emailMensal: true } },
     }
     for (const tabela of ORDEM_TABELAS) {
       const remoto = paraRemoto(tabela, exemplos[tabela], USER)

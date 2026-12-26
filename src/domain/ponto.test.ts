@@ -15,7 +15,10 @@ import {
   type RegistroPonto,
 } from './ponto'
 
-const ajustes: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO }
+// Dias fixados no teste: adiantamento/pagamento são editáveis e o
+// cálculo não assume ordem — o padrão atual é adiantamento dia 30 e
+// salário dia 15 (correção do Vitor), testado à parte abaixo.
+const ajustes: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO, diaAdiantamento: 15, diaSalario: 30 }
 
 /** Dia útil 8h–19h com almoço 12h–13h = jornada de 8h + 2h extras. */
 function diaCom2hExtras(data: string): RegistroPonto {
@@ -195,6 +198,20 @@ describe('pagamentosDoMes', () => {
     expect(pagamentos[1].detalhe.adiantamentoDescontado).toBeCloseTo(pagamentos[0].valor, 6)
     expect(pagamentos.every((p) => p.estimativa)).toBe(true)
     expect(pagamentos[0].detalhe.premissa).toContain('extras só as já registradas')
+  })
+
+  it('ordem invertida (adiantamento dia 30, salário dia 15) não quebra: datas saem ordenadas', () => {
+    const invertido: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO }
+    expect(invertido.diaAdiantamento).toBe(30)
+    expect(invertido.diaSalario).toBe(15)
+    const pagamentos = pagamentosDoMes(invertido, registrosDezembro, '2027-01', '2026-12-25')
+    expect(pagamentos.map((p) => [p.tipo, p.data])).toEqual([
+      ['salario', '2027-01-15'],
+      ['adiantamento', '2027-01-30'],
+    ])
+    // Total da competência é o líquido do mês, independente da ordem.
+    const mes = calcularMes(invertido, registrosDezembro, '2027-01')
+    expect(pagamentos.reduce((soma, p) => soma + p.valor, 0)).toBeCloseTo(mes.liquido, 6)
   })
 
   it('extras até o corte entram no adiantamento e no salário', () => {

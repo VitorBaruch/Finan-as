@@ -18,9 +18,11 @@ import type {
   RegistroAuditoria,
   RegraCategorizacao,
   SimulacaoFinanciamento,
+  TitularCadastro,
 } from '../domain/types'
 import type {
   AjustesTrabalho,
+  EmpresaTrabalho,
   Freelance,
   PagamentoConfirmado,
   RegistroPonto,
@@ -43,6 +45,12 @@ export interface ProgressoAcademiaLocal {
   membroNome?: string | null
   concluidaEm?: string | null
   atualizadoEm: string // ISO datetime
+}
+
+export interface PreferenciaUsuario {
+  id?: number
+  chave: string
+  valor: Record<string, unknown>
 }
 
 export const db = new Dexie('financas-familiares') as Dexie & {
@@ -73,6 +81,12 @@ export const db = new Dexie('financas-familiares') as Dexie & {
   pontoPagamentos: EntityTable<PagamentoConfirmado, 'id'>
   // Academia CFO (frente nuvem/consultor): progresso local dos dois modos.
   academiaProgresso: EntityTable<ProgressoAcademiaLocal, 'id'>
+  // Titulares cadastrados (pessoas da casa), editáveis em Configurações.
+  titulares: EntityTable<TitularCadastro, 'id'>
+  // Empresas do Meu trabalho (atual + histórico), cada uma com os próprios ajustes.
+  empresasTrabalho: EntityTable<EmpresaTrabalho, 'id'>
+  // Preferências do usuário sincronizadas (ex.: avisos de segurança).
+  preferenciasUsuario: EntityTable<PreferenciaUsuario, 'id'>
 }
 
 db.version(1).stores({
@@ -253,4 +267,94 @@ db.version(12).stores({
   ajustesTrabalho: '++id',
   pontoPagamentos: '++id, dataPagamento, competencia',
   academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+})
+
+// Titulares editáveis: só acrescenta o cadastro de pessoas da casa;
+// nenhuma tabela existente muda. Nomes em uso sem cadastro continuam
+// valendo (a tela de Titulares mostra os dois e permite cadastrar).
+db.version(13).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+  titulares: '++id, nome',
+})
+
+// Empresas do Meu trabalho: só acrescenta o histórico de empresas;
+// ponto/pagamentos ganham empresaId opcional (sem índice novo).
+db.version(14).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+  titulares: '++id, nome',
+  empresasTrabalho: '++id, nome, atual',
+})
+
+// Preferências sincronizadas do usuário (avisos de segurança etc.).
+db.version(15).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+  titulares: '++id, nome',
+  empresasTrabalho: '++id, nome, atual',
+  preferenciasUsuario: '++id, chave',
 })

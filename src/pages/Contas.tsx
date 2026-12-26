@@ -5,6 +5,7 @@ import type { ClassificacaoPatrimonial, ContaFinanceira, Moeda, TipoConta } from
 import { contaRestrita, saldoConta, titularesDisponiveis } from '../domain/reports'
 import { formatMoeda, moedaDaConta, NOME_MOEDA, temCotacao } from '../domain/moeda'
 import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
+import { mesclarContas } from '../cloud/contasMescla'
 
 const TIPOS: { value: TipoConta; label: string }[] = [
   { value: 'corrente', label: 'Conta Corrente' },
@@ -32,13 +33,18 @@ export default function Contas() {
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
   const categoriasDespesa = useLiveQuery(() => db.categorias.where('tipo').equals('despesa').toArray(), [])
   const cotacoes = useLiveQuery(() => db.cotacoes.toArray(), [])
+  const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const [form, setForm] = useState(vazio)
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const [restringir, setRestringir] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [mesclandoId, setMesclandoId] = useState<number | null>(null)
+  const [destinoMescla, setDestinoMescla] = useState('')
+  const [executandoMescla, setExecutandoMescla] = useState(false)
+  const [avisoMescla, setAvisoMescla] = useState('')
 
   const listaContas = (todasContas ?? []).filter((c) => !c.arquivada)
-  const titulares = titularesDisponiveis(todasContas ?? [], lancamentos ?? [])
+  const titulares = titularesDisponiveis(todasContas ?? [], lancamentos ?? [], titularesCadastrados ?? [])
 
   async function salvar() {
     setErro(null)
@@ -100,7 +106,15 @@ export default function Contas() {
 
   return (
     <div>
-      <PageHeader title="Contas" subtitle="Onde o dinheiro da família está: bancos, carteira, cartões." />
+      <PageHeader
+        title="Contas"
+        subtitle="Onde o dinheiro da família está: bancos, carteira, cartões. Titulares se editam em Configurações → Titulares."
+      />
+      {avisoMescla && (
+        <p className="mb-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+          {avisoMescla}
+        </p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
@@ -147,9 +161,19 @@ export default function Contas() {
                     </span>
                   )}
                 </div>
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button onClick={() => editar(conta)} className="text-xs font-medium text-accent hover:underline">
                     Editar
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMesclandoId(mesclandoId === conta.id ? null : conta.id!)
+                      setDestinoMescla('')
+                      setAvisoMescla('')
+                    }}
+                    className="text-xs font-medium text-ink-muted hover:text-accent hover:underline"
+                  >
+                    Mesclar em outra conta
                   </button>
                   <button
                     onClick={() => arquivar(conta.id!)}
@@ -158,6 +182,54 @@ export default function Contas() {
                     Arquivar
                   </button>
                 </div>
+                {mesclandoId === conta.id && (
+                  <div className="mt-3 space-y-2 border-t border-hairline pt-3">
+                    <Label>{conta.nome} é a mesma conta que qual outra?</Label>
+                    <Select value={destinoMescla} onChange={(e) => setDestinoMescla(e.target.value)}>
+                      <option value="">Escolha a conta que fica…</option>
+                      {listaContas
+                        .filter((outra) => outra.id !== conta.id)
+                        .map((outra) => (
+                          <option key={outra.id} value={outra.id}>
+                            {outra.nome}
+                            {outra.titular ? ` (${outra.titular})` : ''}
+                          </option>
+                        ))}
+                    </Select>
+                    <p className="text-xs text-ink-muted">
+                      Os lançamentos de {conta.nome} passam para a conta escolhida, o saldo inicial
+                      soma (o saldo total não muda), a conexão do banco passa a apontar para ela e{' '}
+                      {conta.nome} some. Nenhum lançamento é apagado.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        disabled={executandoMescla || !destinoMescla}
+                        onClick={async () => {
+                          setExecutandoMescla(true)
+                          setErro(null)
+                          try {
+                            const destino = listaContas.find((c) => c.id === Number(destinoMescla))
+                            const r = await mesclarContas(conta.id!, Number(destinoMescla))
+                            setMesclandoId(null)
+                            setAvisoMescla(
+                              `${conta.nome} foi mesclada em ${destino?.nome ?? 'outra conta'}: ` +
+                                `${r.lancamentos} lançamento(s), ${r.recorrentes} recorrência(s) e ${r.metas} meta(s) movidos.`,
+                            )
+                          } catch (err) {
+                            setErro(err instanceof Error ? err.message : 'Não foi possível mesclar agora.')
+                          } finally {
+                            setExecutandoMescla(false)
+                          }
+                        }}
+                      >
+                        {executandoMescla ? 'Mesclando…' : 'Mesclar contas'}
+                      </Button>
+                      <Button variant="secondary" disabled={executandoMescla} onClick={() => setMesclandoId(null)}>
+                        Cancelar
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </Card>
             ))}
             {listaContas.length === 0 && (

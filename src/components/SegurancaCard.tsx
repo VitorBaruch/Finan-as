@@ -1,9 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../cloud/supabaseClient'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { traduzirErroAuth } from '../cloud/errosAuth'
 import { avaliarSenha, DESCRICAO_REQUISITOS } from '../domain/senhaForte'
 import { Button, Card, Input, Label } from './ui'
+import { hojeISO } from '../domain/format'
+import { checklistProtecao } from '../domain/segurancaDicas'
+import {
+  registrarSenhaTrocada,
+  salvarPreferenciasSeguranca,
+  usePreferenciasSeguranca,
+} from '../cloud/preferenciasSeguranca'
+import { verificarEstadoAvisos } from '../pwa/avisosPush'
 
 /**
  * "Segurança" (Configurações): trocar a senha da conta estando logado,
@@ -33,6 +41,32 @@ export default function SegurancaCard() {
   const [saindoDeTudo, setSaindoDeTudo] = useState(false)
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
+  const prefsSeguranca = usePreferenciasSeguranca()
+  const [pushAtivo, setPushAtivo] = useState<boolean | null>(null)
+  const [bancoConectado, setBancoConectado] = useState(false)
+
+  // Fatos reais do checklist (sem inventar estado).
+  useEffect(() => {
+    if (!usuario) return
+    let vivo = true
+    verificarEstadoAvisos(true)
+      .then((estado) => {
+        if (vivo) setPushAtivo(estado === 'ativo' ? true : estado === 'verificando' ? null : false)
+      })
+      .catch(() => vivo && setPushAtivo(null))
+    if (supabase) {
+      supabase
+        .from('banco_conexoes')
+        .select('id')
+        .limit(1)
+        .then(({ data }) => {
+          if (vivo) setBancoConectado((data?.length ?? 0) > 0)
+        })
+    }
+    return () => {
+      vivo = false
+    }
+  }, [usuario])
 
   if (!configurada) {
     return (
@@ -78,6 +112,7 @@ export default function SegurancaCard() {
       //    senhas fracas/vazadas quando a proteção está ativa.
       const { error } = await supabase.auth.updateUser({ password: novaSenha })
       if (error) throw new Error(traduzirErroAuth(error).mensagem)
+      void registrarSenhaTrocada()
       setSenhaAtual('')
       setNovaSenha('')
       setConfirmacao('')
@@ -200,6 +235,69 @@ export default function SegurancaCard() {
           A senha vai direto daqui para o servidor da conta. Não mande sua senha para ninguém — nem por chat.
         </p>
       </form>
+
+
+      {prefsSeguranca && (
+        <div className="mt-5 border-t border-hairline pt-4">
+          <h4 className="mb-1 text-sm font-semibold text-ink">Checklist de proteção</h4>
+          <p className="mb-3 text-sm text-ink-secondary">
+            O que o app sabe aparece conferido; o que só você sabe, você marca. De vez em
+            quando uma dica aparece na tela Hoje — no máximo uma por mês, sem bloquear nada.
+          </p>
+          <ul className="space-y-2">
+            {checklistProtecao(
+              prefsSeguranca,
+              {
+                senhaTrocadaEm: prefsSeguranca.senhaTrocadaEm,
+                pushAtivo,
+                backupBaixadoEm: prefsSeguranca.backupBaixadoEm,
+                bancoConectado,
+              },
+              hojeISO(),
+            ).map((item) => (
+              <li key={item.id} className="flex gap-2 text-sm">
+                {item.manual ? (
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={item.feito === true}
+                    aria-label={item.rotulo}
+                    onChange={(e) =>
+                      salvarPreferenciasSeguranca({
+                        ...prefsSeguranca,
+                        checklistManual: {
+                          ...prefsSeguranca.checklistManual,
+                          [item.id]: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                ) : (
+                  <span aria-hidden="true">{item.feito === true ? '✓' : item.feito === false ? '○' : '?'}</span>
+                )}
+                <span>
+                  <strong className="text-ink">{item.rotulo}</strong>
+                  <span className="block text-xs text-ink-secondary">{item.detalhe}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <label className="mt-4 flex items-start gap-2 text-sm text-ink-secondary">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={prefsSeguranca.emailMensal}
+              onChange={(e) =>
+                salvarPreferenciasSeguranca({ ...prefsSeguranca, emailMensal: e.target.checked })
+              }
+            />
+            <span>
+              Receber um e-mail de segurança por mês, no máximo. Ele só começa a sair quando o
+              envio de e-mails do app estiver ativo; desligar aqui vale na hora.
+            </span>
+          </label>
+        </div>
+      )}
 
       <div className="mt-5 border-t border-hairline pt-4">
         <h4 className="mb-1 text-sm font-semibold text-ink">Aparelhos conectados</h4>

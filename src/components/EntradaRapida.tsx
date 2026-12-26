@@ -27,6 +27,7 @@ export function EntradaRapida({
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
+  const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
 
   const [texto, setTexto] = useState('')
   const [tipoManual, setTipoManual] = useState<TipoEntrada | null>(tipoInicial ?? null)
@@ -40,8 +41,8 @@ export function EntradaRapida({
   const [ultimaSugestao, setUltimaSugestao] = useState<{ contaId: number; categoriaId: number } | null>(null)
 
   const titulares = useMemo(
-    () => titularesDisponiveis(contas ?? [], lancamentos ?? []),
-    [contas, lancamentos],
+    () => titularesDisponiveis(contas ?? [], lancamentos ?? [], titularesCadastrados ?? []),
+    [contas, lancamentos, titularesCadastrados],
   )
   const interpretado = useMemo(
     () => interpretarTextoLancamento(texto, categorias ?? [], titulares),

@@ -42,6 +42,7 @@ export default function Lancamentos() {
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.orderBy('data').reverse().toArray(), [])
   const anexos = useLiveQuery(() => db.anexos.toArray(), [])
+  const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
 
   const { visao } = useVisao()
   const [form, setForm] = useState(vazio)
@@ -105,7 +106,7 @@ export default function Lancamentos() {
     .filter((c) => c.tipo === form.tipo)
     .filter((c) => form.tipo !== 'despesa' || !contaSelecionada || categoriaPermitidaNaConta(contaSelecionada, c.id))
 
-  const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [])
+  const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [], titularesCadastrados ?? [])
   const tags = tagsDisponiveis(lancamentos ?? [])
 
   const listaFiltrada = useMemo(() => {

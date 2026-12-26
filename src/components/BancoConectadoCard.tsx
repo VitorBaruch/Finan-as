@@ -16,6 +16,7 @@ import {
   type EstadoBancoConectado,
 } from '../cloud/bancoConectado'
 import { formatBRL } from '../domain/format'
+import { listarTitulares, titularPrincipal } from '../domain/titulares'
 import { Button, Card, Input, Label, Select } from './ui'
 
 /**
@@ -62,6 +63,18 @@ export default function BancoConectadoCard() {
   const { configurada, usuario } = useAuthNuvem()
   const { estado, carregando, recarregar } = useEstadoBanco(usuario?.id)
   const contasApp = useLiveQuery(() => db.contas.toArray(), [])
+  const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
+  const lancamentosApp = useLiveQuery(() => db.lancamentos.toArray(), [])
+  const recorrentesApp = useLiveQuery(() => db.recorrentes.toArray(), [])
+  // Titular padrão da conexão: o principal configurado em
+  // Configurações → Titulares (não um nome novo divergente).
+  const principal = titularPrincipal(titularesCadastrados ?? [])
+  const nomesTitulares = listarTitulares(
+    titularesCadastrados ?? [],
+    contasApp ?? [],
+    lancamentosApp ?? [],
+    recorrentesApp ?? [],
+  ).map((t) => t.nome)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [itemIdsTexto, setItemIdsTexto] = useState('')
@@ -395,12 +408,29 @@ export default function BancoConectadoCard() {
                 />
               </div>
               <div>
-                <Label>Nome do titular (como aparece nos lançamentos)</Label>
-                <Input
-                  value={titularNome}
-                  onChange={(e) => setTitularNome(e.target.value)}
-                  placeholder="Ex.: Vitor, Nicole… (vazio usa seu nome da família)"
-                />
+                <Label>Titular desta conexão (como aparece nos lançamentos)</Label>
+                {nomesTitulares.length > 0 ? (
+                  <Select value={titularNome} onChange={(e) => setTitularNome(e.target.value)}>
+                    <option value="">
+                      {principal ? `Titular principal (${principal})` : 'Usar meu nome da família'}
+                    </option>
+                    {nomesTitulares.map((nome) => (
+                      <option key={nome} value={nome}>
+                        {nome}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    value={titularNome}
+                    onChange={(e) => setTitularNome(e.target.value)}
+                    placeholder="Ex.: Vitor Baruch, Nicole… (vazio usa seu nome da família)"
+                  />
+                )}
+                <p className="mt-1 text-xs text-ink-muted">
+                  Os titulares se editam em Configurações → Titulares. Vazio usa o titular
+                  principal configurado.
+                </p>
               </div>
               <Button onClick={conectar} disabled={acaoEmCurso !== null}>
                 {acaoEmCurso === 'conectar'

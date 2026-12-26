@@ -18,6 +18,17 @@ import {
   type MinhaFamilia,
 } from './familia'
 import {
+  aplicarMigracoesNasLinhas,
+  buscarMigracoesTitular,
+  resolverTitularParaSubir,
+} from './titulares'
+import {
+  aplicarMesclasNasLinhas,
+  buscarMesclasContas,
+  contaFoiMesclada,
+  resolverReferenciasConta,
+} from './contasMescla'
+import {
   aplicarLimpezaLocal,
   deveAplicarLimpeza,
   gravarLimpezaAplicada,
@@ -379,9 +390,20 @@ async function enviarLinha(tabela: TabelaNuvem, id: number, profundidade = 0) {
     if (reparo === 'descartada') return
     const linha = await tabelaLocal(tabela).get(idAtual)
     if (!linha) return // foi excluída antes de enviar; o delete enfileirado cuida
+    // Conta mesclada em outra nunca sobe de novo (a duplicada some).
+    if (tabela === 'contas' && contaFoiMesclada(idAtual, dono)) return
+    // Trava anti-ressurreição de titular: linha local com nome antigo
+    // (renomeado/excluído em outro aparelho) sobe já com o nome novo.
+    // Idem conta: lançamento apontando para a duplicada sobe para a
+    // conta que ficou.
+    const linhaParaSubir = resolverReferenciasConta(
+      tabela,
+      resolverTitularParaSubir(tabela, linha, dono),
+      dono,
+    )
     const { error } = await supabase
       .from(tabela)
-      .upsert(paraRemoto(tabela, linha, dono), { onConflict: 'user_id,id' })
+      .upsert(paraRemoto(tabela, linhaParaSubir, dono), { onConflict: 'user_id,id' })
     if (!error) {
       idsConhecidos.get(tabela)?.add(idAtual)
       return
@@ -566,6 +588,79 @@ export async function comecarDoZero(): Promise<void> {
 }
 
 /**
+ * Titulares renomeados/excluídos (em qualquer aparelho): busca as
+ * migrações de nome no servidor e aplica nas linhas locais antes de
+ * mesclar/subir, para o nome antigo não ressuscitar pelo Dexie.
+ * Sem a tabela no servidor, ignora (buscarMigracoesTitular é tolerante).
+ */
+async function verificarEAplicarMigracoesTitular(dono: string): Promise<void> {
+  const migracoes = await buscarMigracoesTitular(dono)
+  if (migracoes.length === 0) return
+  aplicandoRemoto = true
+  try {
+    const resultado = await aplicarMigracoesNasLinhas(
+      {
+        contas: tabelaLocal('contas'),
+        lancamentos: tabelaLocal('lancamentos'),
+        recorrentes: tabelaLocal('recorrentes'),
+      },
+      migracoes,
+    )
+    const total = resultado.contas + resultado.lancamentos + resultado.recorrentes
+    if (total > 0) {
+      registrarAjuste(
+        `Titular renomeado aplicado neste aparelho: ${total} registro(s) atualizado(s) para o nome novo`,
+      )
+    }
+  } finally {
+    aplicandoRemoto = false
+  }
+}
+
+/**
+ * Contas mescladas (em qualquer aparelho): busca as marcas no
+ * servidor e aplica localmente antes de mesclar/subir — referências
+ * passam para a conta que ficou e a duplicada local some, sem somar
+ * saldo de novo (o somado desce da nuvem).
+ */
+async function verificarEAplicarMesclasContas(dono: string): Promise<void> {
+  const mesclas = await buscarMesclasContas(dono)
+  if (mesclas.length === 0) return
+  aplicandoRemoto = true
+  try {
+    const resultado = await aplicarMesclasNasLinhas(
+      {
+        contas: tabelaLocal('contas'),
+        lancamentos: tabelaLocal('lancamentos'),
+        recorrentes: tabelaLocal('recorrentes'),
+        metas: tabelaLocal('metas'),
+      },
+      mesclas,
+    )
+    const total = resultado.lancamentos + resultado.recorrentes + resultado.metas
+    if (total > 0 || resultado.contaRemovida) {
+      registrarAjuste(
+        `Conta duplicada mesclada aplicada neste aparelho: ${total} registro(s) movido(s) para a conta que ficou`,
+      )
+    }
+  } finally {
+    aplicandoRemoto = false
+  }
+}
+
+/**
+ * Linha baixada da nuvem já com o titular resolvido pela migração
+ * (cobre grafia antiga que ainda esteja no servidor).
+ */
+function paraLocalComTitularResolvido(
+  tabela: TabelaNuvem,
+  remota: Record<string, unknown>,
+  dono: string,
+): Record<string, unknown> {
+  return resolverReferenciasConta(tabela, resolverTitularParaSubir(tabela, paraLocal(tabela, remota), dono), dono)
+}
+
+/**
  * Baixa os dados (seus ou da família) e mescla com o local:
  * - linha que existe nos dois (mesmo id): a da nuvem vence;
  * - linha só na nuvem: entra no Dexie;
@@ -592,6 +687,8 @@ export async function sincronizarInicial(userId: string): Promise<number> {
   // Marca de limpeza antes de mesclar/subir: dado financeiro antigo
   // só-local não pode ressuscitar depois de um "começar do zero".
   await verificarEAplicarLimpeza(dono)
+  await verificarEAplicarMigracoesTitular(dono)
+  await verificarEAplicarMesclasContas(dono)
   const souConvidado = dono !== userId
   let baixadas = 0
 
@@ -619,7 +716,7 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     aplicandoRemoto = true
     try {
       if (remotas.length > 0) {
-        await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocal(tabela, r)))
+        await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
       }
     } finally {
       aplicandoRemoto = false
@@ -657,6 +754,8 @@ export async function atualizarDaNuvem(): Promise<void> {
   atualizandoDaNuvem = true
   try {
     await verificarEAplicarLimpeza(dono)
+    await verificarEAplicarMigracoesTitular(dono)
+    await verificarEAplicarMesclasContas(dono)
     await processarIsolado(ORDEM_TABELAS, async (tabela) => {
       const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
       if (error) throw new Error(`${tabela}: ${error.message}`)
@@ -667,7 +766,7 @@ export async function atualizarDaNuvem(): Promise<void> {
       aplicandoRemoto = true
       try {
         if (remotas.length > 0) {
-          await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocal(tabela, r)))
+          await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
         }
         if (sumiram.length > 0) await tabelaLocal(tabela).bulkDelete(sumiram)
       } finally {
@@ -712,7 +811,7 @@ async function aplicarEventoTempoReal(
         idsConhecidos.get(tabela)?.delete(id)
       }
     } else if (evento.new && evento.new.id != null) {
-      await tabelaLocal(tabela).put(paraLocal(tabela, evento.new))
+      await tabelaLocal(tabela).put(resolverReferenciasConta(tabela, resolverTitularParaSubir(tabela, paraLocal(tabela, evento.new), donoEfetivo() ?? ''), donoEfetivo() ?? ''))
       idsConhecidos.get(tabela)?.add(Number(evento.new.id))
     }
   } finally {
