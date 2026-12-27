@@ -47,6 +47,7 @@ import {
   textoPerguntasRH,
   type ConfigAvisoPonto,
 } from '../../domain/pontoMelhorias'
+import PrestadorServico, { CHAVE_PRESTADOR_ATIVO } from '../../components/PrestadorServico'
 import {
   estadoPermissaoNotificacao,
   mostrarAvisos,
@@ -268,10 +269,13 @@ export default function MeuTrabalho() {
   const [erro, setErro] = useState<string | null>(null)
   const [filtroEmpresa, setFiltroEmpresa] = useState<FiltroEmpresa | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  const [prestadorAtivo, setPrestadorAtivo] = useState(() => {
+    try { return localStorage.getItem(CHAVE_PRESTADOR_ATIVO) === '1' } catch { return false }
+  })
   const abaParam = searchParams.get('aba')
-  const aba: 'hoje' | 'mes' | 'ajustes' =
-    abaParam === 'mes' || abaParam === 'ajustes' ? abaParam : 'hoje'
-  const trocarAba = (nova: 'hoje' | 'mes' | 'ajustes') =>
+  const aba: 'hoje' | 'mes' | 'servicos' | 'ajustes' =
+    abaParam === 'mes' || abaParam === 'ajustes' || abaParam === 'servicos' ? abaParam : 'hoje'
+  const trocarAba = (nova: 'hoje' | 'mes' | 'servicos' | 'ajustes') =>
     setSearchParams(nova === 'hoje' ? {} : { aba: nova }, { replace: true })
   const [configAviso, setConfigAviso] = useState<ConfigAvisoPonto>(() => {
     try {
@@ -445,8 +449,8 @@ export default function MeuTrabalho() {
         </p>
       )}
 
-      <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Meu trabalho">
-        {([['hoje', 'Hoje'], ['mes', 'Mês e pagamento'], ['ajustes', 'Ajustes']] as const).map(([valor, rotulo]) => (
+      <div className={`mb-4 grid gap-1 rounded-2xl bg-surface-2 p-1 ${prestadorAtivo || freelances.length > 0 ? 'grid-cols-4' : 'grid-cols-3'}`} role="tablist" aria-label="Meu trabalho">
+        {([['hoje', 'Hoje'], ['mes', 'Mês e pagamento'], ...((prestadorAtivo || freelances.length > 0) ? [['servicos', 'Serviços']] as const : []), ['ajustes', 'Ajustes']] as const).map(([valor, rotulo]) => (
           <button
             key={valor}
             type="button"
@@ -1063,7 +1067,14 @@ export default function MeuTrabalho() {
           <h3 className="font-display text-lg font-semibold text-ink">
             Freelance de {formatMesAno(competencia).toLowerCase()}
           </h3>
-          <Button onClick={() => setFreelanceEditando('novo')}>Novo freelance</Button>
+          <div className="flex flex-wrap gap-2">
+            {!prestadorAtivo && freelances.length === 0 && (
+              <Button variant="secondary" onClick={() => { try { localStorage.setItem(CHAVE_PRESTADOR_ATIVO, '1') } catch { /* sem storage */ } setPrestadorAtivo(true); trocarAba('servicos') }}>
+                Sou prestador de serviço
+              </Button>
+            )}
+            <Button onClick={() => setFreelanceEditando('novo')}>Novo freelance</Button>
+          </div>
         </div>
         <p className="mt-1 text-sm text-ink-secondary">
           Líquido do mês: <strong className="text-ink">{formatBRL(freelanceLiquidoMes)}</strong> · a receber (todos
@@ -1215,6 +1226,9 @@ export default function MeuTrabalho() {
         </>
       )}
 
+      {aba === 'servicos' && (
+        <PrestadorServico freelances={freelances} competencia={competencia} hoje={hoje} />
+      )}
       {aba === 'ajustes' && (
         <>
       <EmpresasTrabalho
