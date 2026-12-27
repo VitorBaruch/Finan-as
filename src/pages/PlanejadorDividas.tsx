@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AvisoEstimativa } from '../components/AceiteTermos'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import clsx from 'clsx'
@@ -632,6 +633,7 @@ export default function PlanejadorDividas() {
           </p>
         </Card>
       )}
+      <AvisoEstimativa />
     </div>
   )
 }

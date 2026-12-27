@@ -5,6 +5,7 @@ import { assinarEstadoSync, lerAjustesSync, lerEstadoSync } from '../cloud/sync'
 import { Button, Input } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
+import { AceiteTermos } from './AceiteTermos'
 
 /**
  * Bloco de conta na nuvem (rodapé da navegação). Sem login o app funciona
@@ -23,6 +24,7 @@ export function LoginNuvem() {
   const [mostrarReenvio, setMostrarReenvio] = useState(false)
   const [reenviando, setReenviando] = useState(false)
   const [, forcar] = useState(0)
+  const [aceitouTermos, setAceitouTermos] = useState(false)
 
   useEffect(() => assinarEstadoSync(() => forcar((n) => n + 1)), [])
 
@@ -70,12 +72,16 @@ export function LoginNuvem() {
     setErro(null)
     setAviso(null)
     setMostrarReenvio(false)
+    if (modo === 'cadastrar' && !aceitouTermos) {
+      setErro('Para criar a conta, confirme o aceite dos Termos de Uso e da Política de Privacidade.')
+      return
+    }
     setEnviando(true)
     try {
       if (modo === 'entrar') {
         await entrar(email.trim(), senha)
       } else {
-        const resultado = await cadastrar(email.trim(), senha)
+        const resultado = await cadastrar(email.trim(), senha, 'cadastro-menu')
         if (resultado === 'confirmar-email') {
           setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Confirme pelo link (confira o spam) e depois entre aqui.')
           setMostrarReenvio(true)
@@ -121,6 +127,7 @@ export function LoginNuvem() {
       <Input type="email" required autoComplete="email" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} />
       <CampoSenha required autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} placeholder="Sua senha" value={senha} onChange={(e) => setSenha(e.target.value)} />
       {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
+      {modo === 'cadastrar' && <AceiteTermos aceito={aceitouTermos} onChange={setAceitouTermos} />}
       {erro && <p className="text-xs text-red-600 dark:text-red-300">{erro}</p>}
       {aviso && <p className="text-xs text-ink-secondary">{aviso}</p>}
       {mostrarReenvio && (

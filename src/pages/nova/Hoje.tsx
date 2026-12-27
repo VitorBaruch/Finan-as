@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AvisoEstimativa } from '../../components/AceiteTermos'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/db'
 import { calcularFolego } from '../../domain/folego'
@@ -450,6 +451,7 @@ export default function Hoje() {
           </p>
         </>
       )}
+      <AvisoEstimativa />
     </div>
   )
 }

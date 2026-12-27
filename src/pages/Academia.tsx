@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AvisoEstimativa } from '../components/AceiteTermos'
 import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Card } from '../components/ui'
@@ -135,6 +136,7 @@ export default function Academia() {
           Simuladores →
         </Link>
       </nav>
+      <AvisoEstimativa />
     </div>
   )
 }

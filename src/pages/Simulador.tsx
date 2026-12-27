@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AvisoEstimativa } from '../components/AceiteTermos'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
@@ -517,6 +518,7 @@ export default function Simulador() {
           )}
         </Card>
       )}
+      <AvisoEstimativa />
     </div>
   )
 }

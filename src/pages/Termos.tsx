@@ -1,4 +1,5 @@
 import { Card, PageHeader } from '../components/ui'
+import { CONTATO_DADOS, DATA_JURIDICO, VERSAO_TERMOS } from '../domain/juridico'
 
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
@@ -14,7 +15,7 @@ export default function Termos() {
     <>
       <PageHeader title="Termos de Uso" subtitle="Regras simples de uso do Finanças da Família." />
       <Card className="space-y-5 text-sm leading-relaxed text-ink-secondary">
-        <p className="text-xs text-ink-muted">Última atualização: 26 de dezembro de 2026.</p>
+        <p className="text-xs text-ink-muted">Versão {VERSAO_TERMOS} · Última atualização: {DATA_JURIDICO}. O aceite desta versão fica registrado com data e hora.</p>
 
         <Secao titulo="O que é (e o que não é)">
           <p>
@@ -66,8 +67,7 @@ export default function Termos() {
             Configurações → Segurança e saia de todos os aparelhos.
           </p>
           <p>
-            O app é feito para pessoas maiores de 18 anos. Menores só devem usar com autorização e acompanhamento do
-            responsável.
+            O app é feito para pessoas maiores de 18 anos. Ao criar a conta você declara ter 18 anos ou mais. Menores só devem usar com autorização e acompanhamento do responsável, na conta dele.
           </p>
         </Secao>
 
@@ -139,9 +139,25 @@ export default function Termos() {
 
         <Secao titulo="Mudanças nestes termos">
           <p>
-            Estes termos podem mudar conforme o app evolui. Mudanças importantes serão avisadas no app. Continuar
-            usando depois do aviso significa aceitar a nova versão; se não concordar, exporte seus dados e exclua a
-            conta.
+            Estes termos podem mudar conforme o app evolui. Mudanças importantes serão avisadas no app e pedirão um novo aceite registrado, com a nova versão. Se não concordar, exporte seus dados e exclua a conta.
+          </p>
+        </Secao>
+        <Secao titulo="Responsabilidade e limites">
+          <p>
+            Na medida permitida pela lei, o responsável pelo app não responde por decisões financeiras tomadas a
+            partir de estimativas, por dados lançados ou importados errados, por atraso ou divergência de dados do
+            banco, nem por indisponibilidade de provedores (nuvem, hospedagem, Pluggy ou o seu banco). Nada nestes
+            termos retira direitos que a lei garante a você como consumidor ou titular de dados.
+          </p>
+        </Secao>
+
+        <Secao titulo="Contato e foro">
+          <p>
+            O Finanças da Família é um projeto pessoal, ainda sem empresa ou CNPJ por trás. Para dúvidas sobre estes
+            termos ou sobre os seus dados, o contato do responsável é{' '}
+            <a className="font-medium text-ink underline" href={`mailto:${CONTATO_DADOS}`}>{CONTATO_DADOS}</a>.
+            Se houver disputa, vale o foro do seu domicílio, como manda a lei do consumidor, e tentaremos resolver
+            antes por esse contato.
           </p>
         </Secao>
       </Card>

@@ -5,6 +5,7 @@ import { REGRA_SENHA } from '../cloud/errosAuth'
 import { Button, Input, Label } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { Logo } from './Logo'
+import { AceiteTermos } from './AceiteTermos'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
 
@@ -48,6 +49,7 @@ export function TelaLogin({
   const [reenviando, setReenviando] = useState(false)
   const [espera, setEspera] = useState(0)
   const [armadilha, setArmadilha] = useState('')
+  const [aceitouTermos, setAceitouTermos] = useState(false)
   useEffect(() => {
     if (espera <= 0) return
     const t = setInterval(() => setEspera((v) => Math.max(0, v - 1)), 1000)
@@ -60,6 +62,10 @@ export function TelaLogin({
     setAviso(null)
     setMostrarReenvio(false)
     if (armadilha) return // campo invisível: só robô preenche
+    if (modo === 'cadastrar' && !aceitouTermos) {
+      setErro('Para criar a conta, confirme o aceite dos Termos de Uso e da Política de Privacidade.')
+      return
+    }
     if (modo !== 'entrar' && espera > 0) {
       setErro(`Aguarde ${espera}s para pedir outro e-mail. Isso protege as contas de abuso.`)
       return
@@ -69,7 +75,7 @@ export function TelaLogin({
       if (modo === 'entrar') {
         await entrar(email.trim(), senha)
       } else if (modo === 'cadastrar') {
-        const resultado = await cadastrar(email.trim(), senha)
+        const resultado = await cadastrar(email.trim(), senha, embutida ? 'convite' : 'cadastro')
         setEspera(60)
         if (resultado === 'confirmar-email') {
           setAviso(
@@ -166,6 +172,7 @@ export function TelaLogin({
             </div>
           )}
           {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
+          {modo === 'cadastrar' && <AceiteTermos aceito={aceitouTermos} onChange={setAceitouTermos} />}
           {erro && (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-600 dark:bg-red-950/50 dark:text-red-300">
               {erro}

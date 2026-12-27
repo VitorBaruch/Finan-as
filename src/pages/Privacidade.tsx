@@ -1,4 +1,5 @@
 import { Card, PageHeader } from '../components/ui'
+import { CONTATO_DADOS, DATA_JURIDICO, VERSAO_PRIVACIDADE } from '../domain/juridico'
 
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
@@ -14,7 +15,7 @@ export default function Privacidade() {
     <>
       <PageHeader title="Privacidade" subtitle="O que acontece com os seus dados, em linguagem simples." />
       <Card className="space-y-5 text-sm leading-relaxed text-ink-secondary">
-        <p className="text-xs text-ink-muted">Última atualização: 26 de dezembro de 2026.</p>
+        <p className="text-xs text-ink-muted">Versão {VERSAO_PRIVACIDADE} · Última atualização: {DATA_JURIDICO}. O aceite desta versão fica registrado com data e hora.</p>
 
         <Secao titulo="Resumo">
           <p>
@@ -124,13 +125,46 @@ export default function Privacidade() {
           </p>
         </Secao>
 
+        <Secao titulo="Quem é o responsável e as bases legais">
+          <p>
+            O responsável pelo tratamento dos dados (controlador, na linguagem da LGPD) é a pessoa física que
+            mantém este projeto pessoal, ainda sem empresa ou CNPJ. O canal para falar sobre os seus dados é{' '}
+            <a className="font-medium text-ink underline" href={`mailto:${CONTATO_DADOS}`}>{CONTATO_DADOS}</a>.
+            Tratamos dados para executar o serviço que você pediu (conta, sincronização, família, consultor e banco
+            conectado), com o seu consentimento onde ele é necessário (convites, consultor e conexão bancária) e
+            para segurança e prevenção de abuso.
+          </p>
+        </Secao>
+
+        <Secao titulo="Por quanto tempo guardamos">
+          <p>
+            Os dados da conta ficam enquanto a conta existir. Ao excluir a conta, os dados sincronizados são
+            apagados e cópias de segurança do servidor saem no ciclo normal de retenção (backup diário guardado por
+            até cerca de dois meses). Registros de aceite de termos e de consentimento do banco podem ser mantidos
+            pelo tempo necessário para comprovar o que foi aceito, mesmo após a exclusão, sem os seus lançamentos.
+            Dados só do aparelho saem quando você apaga em Configurações ou limpa o navegador.
+          </p>
+        </Secao>
+
+        <Secao titulo="Seus direitos (LGPD)">
+          <p>
+            Você pode pedir confirmação do tratamento, acesso, correção, portabilidade (exportar em Configurações),
+            anonimização ou exclusão, informação sobre compartilhamentos e revogação de consentimento. Muita coisa
+            você faz sozinho no app: exportar, revogar família/consultor/banco e excluir a conta. Para o restante,
+            escreva para o contato acima; responderemos em prazo razoável. Você também pode reclamar à ANPD.
+          </p>
+        </Secao>
+
+        <Secao titulo="Cookies e armazenamento local">
+          <p>
+            Não usamos cookies de publicidade nem rastreadores de terceiros para anúncio. O app guarda no seu
+            aparelho o necessário para funcionar: sessão de login, dados locais, tema, apresentação e preferências.
+            Limpar os dados do navegador apaga essas informações deste aparelho.
+          </p>
+        </Secao>
         <Secao titulo="Mudanças e contato">
           <p>
-            Esta página pode mudar conforme o app evolui; mudanças importantes serão avisadas no app. O Finanças da
-            Família é um projeto pessoal, sem empresa nem canal formal de suporte por trás — se você recebeu o link
-            de alguém da família ou por uma rede social, é com essa pessoa que você fala sobre o convite. Para
-            exercer o controle sobre os seus dados (exportar, revogar acessos, excluir a conta), use as opções das
-            Configurações descritas acima.
+            Esta página pode mudar conforme o app evolui; mudanças importantes serão avisadas no app e pedirão novo aceite registrado. Para exercer o controle sobre os seus dados (exportar, revogar acessos, excluir a conta), use as opções das Configurações ou escreva para o contato do responsável acima.
           </p>
         </Secao>
       </Card>

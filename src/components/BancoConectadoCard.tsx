@@ -19,6 +19,8 @@ import { formatBRL } from '../domain/format'
 import { listarTitulares, titularPrincipal } from '../domain/titulares'
 import { Button, Card, Input, Label, Select } from './ui'
 import { CampoSenha } from './CampoSenha'
+import { registrarAceite } from '../cloud/aceites'
+import { erroFormatoPluggy } from '../domain/juridico'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -83,6 +85,14 @@ export default function BancoConectadoCard() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [acaoEmCurso, setAcaoEmCurso] = useState<string | null>(null)
   const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [consentiuBanco, setConsentiuBanco] = useState(false)
+  const [passo, setPasso] = useState<number>(() => {
+    try { return Math.min(4, Math.max(1, Number(localStorage.getItem('financas-familiares:pluggy-passo')) || 1)) } catch { return 1 }
+  })
+  function irPasso(n: number) {
+    setPasso(n)
+    try { localStorage.setItem('financas-familiares:pluggy-passo', String(n)) } catch { /* segue */ }
+  }
 
   if (!configurada) return null
 
@@ -104,6 +114,16 @@ export default function BancoConectadoCard() {
   const formularioAberto = mostrarFormulario || !estado?.tenhoCredencial
 
   async function conectar() {
+    if (!consentiuBanco) {
+      setMensagem({ tipo: 'erro', texto: 'Confirme o consentimento de leitura do banco para continuar.' })
+      return
+    }
+    const erroFormato =
+      erroFormatoPluggy('Client ID', clientId) ||
+      erroFormatoPluggy('Client Secret', clientSecret) ||
+      analisarItemIdsTexto(itemIdsTexto).map((id) => erroFormatoPluggy('itemId', id)).find(Boolean) ||
+      null
+    if (erroFormato) { setMensagem({ tipo: 'erro', texto: erroFormato }); return }
     const erroValidacao = validarFormularioBanco({ clientId, clientSecret, itemIdsTexto })
     if (erroValidacao) {
       setMensagem({ tipo: 'erro', texto: erroValidacao })
@@ -112,6 +132,7 @@ export default function BancoConectadoCard() {
     setAcaoEmCurso('conectar')
     setMensagem(null)
     try {
+      await registrarAceite('banco-conectado', 'banco-conectado')
       const resultado = await conectarBanco({
         clientId,
         clientSecret,
@@ -344,6 +365,21 @@ export default function BancoConectadoCard() {
 
           {formularioAberto && (
             <div className="space-y-3 border-t border-hairline pt-4">
+              <div aria-label="Progresso da conexão do banco">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Passo {passo} de 4</p>
+                <div className="mt-1.5 flex gap-1.5" aria-hidden>
+                  {[1,2,3,4].map((n) => (
+                    <span key={n} className={n <= passo ? 'h-1.5 flex-1 rounded-full bg-accent' : 'h-1.5 flex-1 rounded-full bg-surface-2'} />
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-ink-muted">
+                  O Passport é pessoal e gratuito, um por CPF, só para as suas contas. Não existe conexão
+                  direta do banco de outra pessoa aqui: cada pessoa cria o próprio Passport. Você pode sair
+                  e voltar depois, o passo fica guardado neste aparelho.
+                </p>
+              </div>
+              {passo < 4 ? (
+              <>
               <ol className="list-decimal space-y-2 pl-5 text-sm text-ink-secondary">
                 <li>
                   Crie sua conta gratuita em{' '}
@@ -371,8 +407,39 @@ export default function BancoConectadoCard() {
                   Em <strong>Conexões na API</strong>, espere aparecer “Disponível na API” e copie o{' '}
                   <strong>itemId</strong> abaixo de cada banco.
                 </li>
-                <li>Cole os três dados abaixo. Eles vão direto para o cofre do servidor.</li>
+                <li>Cole os três dados no último passo. Eles vão direto para o cofre do servidor.</li>
               </ol>
+              <div className="flex flex-wrap gap-2">
+                {passo > 1 && <Button variant="secondary" onClick={() => irPasso(passo - 1)}>Voltar</Button>}
+                <Button onClick={() => irPasso(passo + 1)}>
+                  {passo === 1 ? 'Criei meu Passport, continuar' : passo === 2 ? 'Conectei meu banco, continuar' : 'Tenho os códigos, continuar'}
+                </Button>
+              </div>
+              <p className="text-xs text-ink-muted">
+                {passo === 1 && 'Passo 1: crie o Passport gratuito com o seu CPF.'}
+                {passo === 2 && 'Passo 2: conecte cada banco e aprove no app do próprio banco. A senha do banco nunca é digitada aqui.'}
+                {passo === 3 && 'Passo 3: crie o Acesso via API e copie Client ID, Client Secret e o itemId de cada banco.'}
+              </p>
+              </>
+              ) : (
+              <>
+              <div className="rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
+                <p className="font-semibold text-ink">Consentimento de leitura do banco</p>
+                <p className="mt-1">
+                  Ao conectar, o app lê pelo Pluggy Passport, <strong>somente leitura</strong>: saldos, contas,
+                  cartões e transações das suas próprias contas, para lançar e categorizar aqui. Ninguém paga,
+                  transfere ou movimenta seu dinheiro, e a senha do banco fica no banco. Quem está na sua
+                  família vê os lançamentos importados, conforme o acesso de cada um.
+                </p>
+                <p className="mt-1">
+                  Você pode revogar em três lugares: aqui em Desconectar, no Pluggy Passport e no app do seu
+                  banco em Open Finance. Revogar para a leitura nova; lançamentos já importados ficam até você apagar.
+                </p>
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed">
+                  <input type="checkbox" checked={consentiuBanco} onChange={(e) => setConsentiuBanco(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" aria-label="Consinto com a leitura das minhas contas pelo Pluggy Passport" />
+                  <span>Consinto com essa leitura das minhas próprias contas e entendo como revogar.</span>
+                </label>
+              </div>
 
               <div>
                 <Label>Client ID</Label>
@@ -445,6 +512,9 @@ export default function BancoConectadoCard() {
                 conciliado, não duplicado. Se a conta do banco ainda não existe aqui, ela é criada
                 com o saldo batendo com o banco — depois você pode vincular a outra conta acima.
               </p>
+              <Button variant="secondary" onClick={() => irPasso(3)}>Voltar aos passos</Button>
+              </>
+              )}
             </div>
           )}
         </>

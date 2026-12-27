@@ -5,6 +5,7 @@ import { pararSync, sincronizarInicial } from './sync'
 import { gerarLancamentosPendentes } from '../domain/recorrencia'
 import { ErroAuth, problemaComSenha, traduzirErroAuth } from './errosAuth'
 import { CampoSenha } from '../components/CampoSenha'
+import { guardarAceitePendente, registrarAceite, registrarAceitePendenteSeHouver } from './aceites'
 
 export { ErroAuth } from './errosAuth'
 
@@ -13,7 +14,7 @@ interface AuthNuvem {
   usuario: User | null
   carregando: boolean
   entrar: (email: string, senha: string) => Promise<void>
-  cadastrar: (email: string, senha: string) => Promise<'confirmar-email' | 'entrou'>
+  cadastrar: (email: string, senha: string, origemAceite?: string) => Promise<'confirmar-email' | 'entrou'>
   sair: () => Promise<void>
   recuperarSenha: (email: string) => Promise<void>
   reenviarConfirmacao: (email: string) => Promise<void>
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setUsuario(user)
     if (sincronizadoPara.current === user.id) return
     sincronizadoPara.current = user.id
+    try { await registrarAceitePendenteSeHouver() } catch { /* pedido de aceite aparece na tela */ }
     try {
       await sincronizarInicial(user.id)
       await gerarLancamentosPendentes()
@@ -88,7 +90,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (data.user) await aoLogar(data.user)
   }, [aoLogar])
 
-  const cadastrar = useCallback(async (email: string, senha: string) => {
+  const cadastrar = useCallback(async (email: string, senha: string, origemAceite = 'cadastro') => {
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     const problema = problemaComSenha(senha)
     if (problema) throw new ErroAuth({ mensagem: problema })
@@ -98,7 +100,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       options: { emailRedirectTo: window.location.origin + window.location.pathname },
     })
     if (error) throw new ErroAuth(traduzirErroAuth(error))
+    guardarAceitePendente(origemAceite)
     if (data.session?.user) {
+      try { await registrarAceite('termos-privacidade', origemAceite) } catch { /* fica pendente */ }
       await aoLogar(data.session.user)
       return 'entrou' as const
     }
