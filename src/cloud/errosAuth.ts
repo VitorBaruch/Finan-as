@@ -8,7 +8,7 @@
  * - Limite de envio: dizemos que é espera, não erro da pessoa, e quanto
  *   esperar quando o servidor informa os segundos.
  * - Senha fraca: explicamos a regra inteira (a mesma configurada no
- *   Supabase Auth: mín. 8, minúscula + maiúscula + número + símbolo).
+ *   Supabase Auth: mín. 12, minúscula + maiúscula + número + símbolo).
  * - Erro desconhecido vira mensagem genérica em pt-BR; o texto cru em
  *   inglês do servidor não vaza para a tela.
  */
@@ -34,12 +34,12 @@ export class ErroAuth extends Error {
 }
 
 export const REGRA_SENHA =
-  'A senha precisa ter pelo menos 8 caracteres, com letra minúscula, letra maiúscula, número e símbolo (ex.: ! @ # $ %).'
+  'A senha precisa ter pelo menos 12 caracteres, com letra minúscula, letra maiúscula, número e símbolo (ex.: ! @ # $ %).'
 
 /** Validação local da senha (mesma regra do servidor). Retorna o problema ou null. */
 export function problemaComSenha(senha: string): string | null {
   const faltas: string[] = []
-  if (senha.length < 8) faltas.push('pelo menos 8 caracteres')
+  if (senha.length < 12) faltas.push('pelo menos 12 caracteres')
   if (!/[a-z]/.test(senha)) faltas.push('uma letra minúscula')
   if (!/[A-Z]/.test(senha)) faltas.push('uma letra maiúscula')
   if (!/[0-9]/.test(senha)) faltas.push('um número')

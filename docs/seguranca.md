@@ -93,3 +93,34 @@ ativo; o que é app entra no próximo deploy aprovado.
   `supabase/templates/seguranca_mensal.html`; a regra de quando pode
   sair é `emailSegurancaDevido` em `src/domain/segurancaDicas.ts`
   (o envio em si entra com o SMTP — hoje não sai nenhum).
+
+## Endurecimento 2026-12-27
+
+- **Authenticator TOTP opcional** em Configurações → Segurança
+  (`src/components/MfaCard.tsx`): QR/chave manual, confirmação por código,
+  segundo fator de reserva, desativar. No login, sessão `aal1` com fator
+  verificado não sincroniza nem libera a conta até virar `aal2`
+  (`src/cloud/AuthContext.tsx`). Biometria continua só trava de abertura
+  no app instalado; authenticator vale web + app.
+- Supabase TOTP não gera códigos de reserva: orientar segundo
+  authenticator em outro aparelho/gerenciador.
+- Senha nova/trocada: mínimo **12** no cliente e no servidor (backup da
+  config anterior fora do repo), mantendo maiúscula/minúscula/número/símbolo.
+  Senhas atuais continuam entrando; a regra vale ao criar/trocar.
+- Alertas por e-mail ativados: senha alterada (já), e-mail alterado,
+  authenticator adicionado/removido e identidade vinculada/desvinculada.
+  Entrega real depende do SMTP/Brevo.
+- Rate limits Supabase conferidos e mantidos (verify/otp 30, refresh 150,
+  anônimos 30); captcha continua desligado porque exige conta/chaves
+  hCaptcha ou Turnstile do dono + widget no login — ativar sem isso
+  quebraria cadastro/login. Honeypot e espera de reenvio já existiam.
+- Headers conferidos; `Permissions-Policy` liberou câmera/microfone só
+  para o próprio site (foto/voz), demais sensores fechados.
+- Auditoria sem ataque a produção: sem `dangerouslySetInnerHTML`, sem
+  segredo no cliente, enumeração genérica no cadastro/recuperação/login,
+  convites com hash/validade/uso único, MCP com chave hash/revogável e
+  OAuth, Pluggy só leitura com credencial no servidor, RLS já auditado.
+- Residual: nenhum sistema é 100%. Riscos restantes: e-mail/celular
+  comprometido, golpe de link, senha reutilizada (HIBP só Pro), SMTP
+  pendente, captcha pendente de chaves, perda de todos os authenticators,
+  fornecedores (Supabase/Vercel/Pluggy) e aparelho desbloqueado.

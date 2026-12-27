@@ -7,7 +7,7 @@ describe('problemaComSenha (regra: mín. 8, minúscula+maiúscula+número+símbo
   })
 
   it('aponta cada falta sem aceitar atalho', () => {
-    expect(problemaComSenha('curta')).toContain('pelo menos 8 caracteres')
+    expect(problemaComSenha('curta')).toContain('pelo menos 12 caracteres')
     expect(problemaComSenha('so-minuscula1!')).toContain('letra maiúscula')
     expect(problemaComSenha('SO-MAIUSCULA1!')).toContain('letra minúscula')
     expect(problemaComSenha('SemNumero!aqui')).toContain('um número')
@@ -61,7 +61,7 @@ describe('traduzirErroAuth', () => {
       { message: 'Password should contain at least one character of each: abcdefghijklmnopqrstuvwxyz, ABCDEFGHIJKLMNOPQRSTUVWXYZ, 0123456789, !@#$%^&*()', code: 'weak_password' },
     ]) {
       const r = traduzirErroAuth(erro)
-      expect(r.mensagem).toContain('8 caracteres')
+      expect(r.mensagem).toContain('12 caracteres')
       expect(r.mensagem).toContain('minúscula')
       expect(r.mensagem).toContain('maiúscula')
       expect(r.mensagem).toContain('número')

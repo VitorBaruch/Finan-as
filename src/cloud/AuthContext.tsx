@@ -47,8 +47,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [erroSenha, setErroSenha] = useState('')
   const [salvandoSenha, setSalvandoSenha] = useState(false)
   const sincronizadoPara = useRef<string | null>(null)
+  const [mfaPendente, setMfaPendente] = useState<{ user: User; factorId: string } | null>(null)
+  const [codigoMfa, setCodigoMfa] = useState('')
+  const [erroMfa, setErroMfa] = useState('')
+  const [verificandoMfa, setVerificandoMfa] = useState(false)
 
   const aoLogar = useCallback(async (user: User) => {
+    // MFA: sessao aal1 com fator verificado nao sincroniza nem libera a
+    // conta ate confirmar o codigo do authenticator (aal2).
+    if (supabase) {
+      try {
+        const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+        if (aal?.currentLevel === 'aal1' && aal.nextLevel === 'aal2') {
+          const { data: fatores } = await supabase.auth.mfa.listFactors()
+          const fator = fatores?.totp?.find((f) => f.status === 'verified')
+          if (fator) { setMfaPendente({ user, factorId: fator.id }); setUsuario(null); return }
+        }
+      } catch { /* sem leitura de AAL, segue o fluxo normal */ }
+    }
+    setMfaPendente(null)
     setUsuario(user)
     if (sincronizadoPara.current === user.id) return
     sincronizadoPara.current = user.id
@@ -150,6 +167,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
   return (
     <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, entrar, cadastrar, sair, recuperarSenha, reenviarConfirmacao, recuperandoSenha, definirNovaSenha }}>
       {children}
+      {mfaPendente && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">
+          <form className="w-full max-w-sm rounded-3xl bg-white/80 p-6 shadow-xl backdrop-blur-md dark:bg-neutral-900/80" onSubmit={async (e) => {
+            e.preventDefault(); if (!supabase) return; setErroMfa(''); setVerificandoMfa(true)
+            try {
+              const { data: desafio, error: e1 } = await supabase.auth.mfa.challenge({ factorId: mfaPendente.factorId })
+              if (e1 || !desafio) throw new Error('desafio')
+              const { error } = await supabase.auth.mfa.verify({ factorId: mfaPendente.factorId, challengeId: desafio.id, code: codigoMfa.replace(/\D/g, '') })
+              if (error) throw new Error('codigo')
+              const user = mfaPendente.user; setCodigoMfa(''); setMfaPendente(null); await aoLogar(user)
+            } catch { setErroMfa('Codigo nao confere. Confira o authenticator e tente de novo.') } finally { setVerificandoMfa(false) }
+          }}>
+            <h2 className="mb-1 text-lg font-semibold">Confirme no authenticator</h2>
+            <p className="mb-4 text-sm opacity-70">Digite o codigo de 6 digitos. A senha sozinha nao abre a conta com a verificacao em duas etapas ativa.</p>
+            <input required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigoMfa} onChange={(e) => setCodigoMfa(e.target.value)} placeholder="000000" className="mb-3 w-full rounded-xl border px-4 py-3 text-center text-xl tracking-[0.4em]" />
+            {erroMfa && <p className="mb-3 text-sm text-red-600">{erroMfa}</p>}
+            <button type="submit" disabled={verificandoMfa} className="w-full rounded-xl bg-gradient-to-r from-blue-500 to-blue-700 px-4 py-3 font-medium text-white disabled:opacity-60">{verificandoMfa ? 'Conferindo…' : 'Confirmar e entrar'}</button>
+            <button type="button" className="mt-3 w-full text-sm opacity-70" onClick={() => { void sair(); setMfaPendente(null) }}>Cancelar e sair</button>
+          </form>
+        </div>
+      )}
       {recuperandoSenha && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">
           <form
@@ -172,10 +210,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
             <div className="mb-3">
               <CampoSenha
                 required
-                minLength={8}
+                minLength={12}
                 autoComplete="new-password"
                 rotuloOlho="nova senha"
-                placeholder="Nova senha (8+ caracteres, com maiúscula, número e símbolo)"
+                placeholder="Nova senha (12+ caracteres, com maiúscula, número e símbolo)"
                 value={novaSenha}
                 onChange={(e) => setNovaSenha(e.target.value)}
                 className="px-4 py-3"

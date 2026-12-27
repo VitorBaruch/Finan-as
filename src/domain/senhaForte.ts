@@ -1,6 +1,6 @@
 /**
  * Regra de senha da conta (nuvem) — a mesma que o servidor (Supabase Auth)
- * exige: mínimo 8 caracteres, com minúscula, maiúscula, número e símbolo.
+ * exige: mínimo 12 caracteres, com minúscula, maiúscula, número e símbolo.
  * Este módulo só avalia e explica; quem barra de verdade é o servidor.
  * A senha nunca é guardada nem enviada para lugar nenhum além do Auth.
  */
@@ -22,7 +22,7 @@ export interface AvaliacaoSenha {
   rotulo: 'vazia' | 'fraca' | 'razoável' | 'boa' | 'forte'
 }
 
-export const TAMANHO_MINIMO_SENHA = 8
+export const TAMANHO_MINIMO_SENHA = 12
 
 export function avaliarSenha(senha: string): AvaliacaoSenha {
   const requisitos: RequisitosSenha = {

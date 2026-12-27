@@ -27,6 +27,7 @@ describe('dicas de segurança — rotação e dispensa', () => {
     prefs = dispensarDica(prefs, 'golpe-link', 'nunca', '2027-03-05')
     expect(dicaParaMostrar(prefs, '2027-04-10')?.id).toBe('vazamento-empresas')
     prefs = dispensarDica(prefs, 'vazamento-empresas', 'nunca', '2027-04-10')
+    prefs = dispensarDica(prefs, 'authenticator', 'nunca', '2027-05-11')
     expect(dicaParaMostrar(prefs, '2028-01-01')).toBeNull()
   })
 
@@ -34,7 +35,7 @@ describe('dicas de segurança — rotação e dispensa', () => {
     let prefs = base
     const ordem: string[] = []
     let hoje = '2026-12-26'
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const dica = dicaParaMostrar(prefs, hoje)
       ordem.push(dica!.id)
       prefs = dispensarDica(prefs, dica!.id, 'entendi', hoje)
@@ -47,6 +48,7 @@ describe('dicas de segurança — rotação e dispensa', () => {
       'celular-email',
       'golpe-link',
       'vazamento-empresas',
+      'authenticator',
       'senha-unica',
     ])
   })
@@ -73,6 +75,7 @@ describe('dicas de segurança — rotação e dispensa', () => {
     expect(porId['banco-leitura'].feito).toBeNull()
     expect(porId['bloqueio-tela'].feito).toBeNull()
     expect(porId['bloqueio-tela'].manual).toBe(true)
+    expect(porId['mfa'].feito).toBeNull()
 
     const feitos = checklistProtecao(
       { ...base, checklistManual: { 'bloqueio-tela': true } },
@@ -81,6 +84,7 @@ describe('dicas de segurança — rotação e dispensa', () => {
         pushAtivo: true,
         backupBaixadoEm: '2026-12-20',
         bancoConectado: true,
+        mfaAtivo: true,
       },
       '2026-12-26',
     )

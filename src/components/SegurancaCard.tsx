@@ -13,6 +13,7 @@ import {
   usePreferenciasSeguranca,
 } from '../cloud/preferenciasSeguranca'
 import { verificarEstadoAvisos } from '../pwa/avisosPush'
+import MfaCard from './MfaCard'
 
 /**
  * "Segurança" (Configurações): trocar a senha da conta estando logado,
@@ -44,6 +45,7 @@ export default function SegurancaCard() {
   const prefsSeguranca = usePreferenciasSeguranca()
   const [pushAtivo, setPushAtivo] = useState<boolean | null>(null)
   const [bancoConectado, setBancoConectado] = useState(false)
+  const [mfaAtivo, setMfaAtivo] = useState<boolean | null>(null)
 
   // Fatos reais do checklist (sem inventar estado).
   useEffect(() => {
@@ -229,6 +231,8 @@ export default function SegurancaCard() {
       </form>
 
 
+      <MfaCard onMudou={setMfaAtivo} />
+
       {prefsSeguranca && (
         <div className="mt-5 border-t border-hairline pt-4">
           <h4 className="mb-1 text-sm font-semibold text-ink">Checklist de proteção</h4>
@@ -244,6 +248,7 @@ export default function SegurancaCard() {
                 pushAtivo,
                 backupBaixadoEm: prefsSeguranca.backupBaixadoEm,
                 bancoConectado,
+                mfaAtivo,
               },
               hojeISO(),
             ).map((item) => (

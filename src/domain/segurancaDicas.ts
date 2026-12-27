@@ -39,6 +39,11 @@ export const DICAS_SEGURANCA: DicaSeguranca[] = [
     texto:
       'Nenhum sistema é 100%. Aqui, a conexão com o banco é só leitura (não move dinheiro), há cópia de segurança dos seus dados e você pode revogar o acesso ao banco e sair de todos os aparelhos quando quiser, em Configurações.',
   },
+  {
+    id: 'authenticator',
+    titulo: 'Authenticator protege a conta',
+    texto: 'Ative a verificacao em duas etapas em Configuracoes, Seguranca. Mesmo com sua senha, sem o codigo do authenticator ninguem entra.',
+  },
 ]
 
 export interface PreferenciasSeguranca {
@@ -134,6 +139,7 @@ export interface FatosChecklist {
   pushAtivo: boolean | null
   backupBaixadoEm?: string
   bancoConectado: boolean
+  mfaAtivo?: boolean | null
 }
 
 /**
@@ -158,6 +164,13 @@ export function checklistProtecao(
       detalhe: fatos.senhaTrocadaEm
         ? `Trocada em ${fatos.senhaTrocadaEm.split('-').reverse().join('/')}${senhaRecente ? '' : ' — já faz um tempo, vale trocar de novo'}.`
         : 'O app não sabe quando sua senha foi criada. Troque em Configurações → Segurança para registrar.',
+      manual: false,
+    },
+    {
+      id: 'mfa',
+      rotulo: 'Authenticator (duas etapas) ativo',
+      feito: fatos.mfaAtivo ?? null,
+      detalhe: fatos.mfaAtivo ? 'Login pede senha e codigo de 6 digitos.' : 'Ative em Seguranca para a senha sozinha nao abrir a conta.',
       manual: false,
     },
     {

@@ -10,7 +10,7 @@ describe('avaliarSenha', () => {
   })
 
   it('exige os 5 requisitos do servidor', () => {
-    expect(avaliarSenha('Abcdef1!').valida).toBe(true)
+    expect(avaliarSenha('Abcdefghij1!').valida).toBe(true)
     expect(avaliarSenha('Abcde1!').requisitos.tamanhoMinimo).toBe(false) // 7 chars
     expect(avaliarSenha('ABCDEF1!').requisitos.minuscula).toBe(false)
     expect(avaliarSenha('abcdef1!').requisitos.maiuscula).toBe(false)
@@ -33,7 +33,7 @@ describe('avaliarSenha', () => {
 
   it('força cresce com os requisitos cumpridos', () => {
     expect(avaliarSenha('abc').forca).toBe(1)
-    expect(avaliarSenha('Abcdefgh').forca).toBe(2)
+    expect(avaliarSenha('Abcdefghijkl').forca).toBe(2)
   })
 
   it('acento e espaço contam como símbolo, como no servidor', () => {
