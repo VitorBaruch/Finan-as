@@ -13,7 +13,9 @@ import { calcularFolego } from '../../../src/domain/folego.ts'
 import { calcularProgressoOrcamentos, resumirOrcamentos } from '../../../src/domain/orcamento.ts'
 import { calcularAcerto } from '../../../src/domain/divisaoCasal.ts'
 import { listarDividas, alertasDividas } from '../../../src/domain/planejadorDividas.ts'
-import { calcularMes, ganhoAcumuladoMes, proximosPagamentos, freelanceLiquido } from '../../../src/domain/ponto.ts'
+import { calcularMes, ganhoAcumuladoMes, proximosPagamentos, freelanceAReceber, empresaAtualDe, registrosDaEmpresa } from '../../../src/domain/ponto.ts'
+import { adicionarDias } from '../../../src/domain/format.ts'
+import { dividirProporcional } from '../../../src/domain/dinheiro.ts'
 import { resumirInvestimentos } from '../../../src/domain/avancadoInvestimentos.ts'
 import { interpretarTextoLancamento } from '../../../src/domain/parseTexto.ts'
 import { saldoConta } from '../../../src/domain/reports.ts'
@@ -29,11 +31,14 @@ export const FERRAMENTAS = [
   { name: 'orcamento', description: 'Orçamento do mês por categoria: limite, gasto, previsto e folga projetada.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'folego', description: 'Fôlego do mês: quanto guardar para passar 30 dias sem faltar, inclusive com contas +25%. Estimativa.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'dividas', description: 'Inventário de dívidas sem dupla contagem, com alertas de atraso. Não recomenda produto financeiro.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
-  { name: 'casal_acerto', description: 'Acerto do mês entre os dois titulares (50/50) e gasto de cada um.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'casal_acerto', description: 'Acerto do mês entre os dois titulares (50/50). Padrão escopo compartilhado (só despesa da casa/divisão); escopo tudo divide todo gasto. Devolve os dois para transparência.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' }, escopo: { type: 'string', enum: ['compartilhado', 'tudo'] } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'meu_trabalho_resumo', description: 'Ponto do mês: já ganhou, fechamento estimado, próximos pagamentos e freelance. Estimativa.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'investimentos_resumo', description: 'Posições consolidadas (manual + banco conectado), alocação e vencimentos. Só leitura, sem recomendação de investimento.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
-  { name: 'lancar_texto', description: 'Lança gasto/receita por texto, ex. "Uber 25,90". Sem confirmar=true, devolve só a prévia do que entendeu.', inputSchema: { type: 'object', required: ['texto'], properties: { texto: { type: 'string' }, conta_nome: { type: 'string' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean', description: 'true só depois de a pessoa aprovar a prévia' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: 'lancar_texto', description: 'Lança gasto/receita por texto, ex. "Uber 25,90". Sem confirmar=true, devolve só a prévia do que entendeu.', inputSchema: { type: 'object', required: ['texto'], properties: { texto: { type: 'string' }, conta_nome: { type: 'string' }, data: { type: 'string', description: 'yyyy-MM-dd' }, criar_novo: { type: 'boolean', description: 'true força lançamento novo mesmo havendo previsto parecido para baixar' }, confirmar: { type: 'boolean', description: 'true só depois de a pessoa aprovar a prévia' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: 'marcar_pago', description: 'Marca uma conta prevista como paga/realizada. Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd do pagamento' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: 'listar_lancamentos', description: 'Lista lançamentos do mês com filtros, para auditar duplicidade e composição de totais.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' }, categoria: { type: 'string' }, titular: { type: 'string' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, tipo: { type: 'string', enum: ['despesa', 'receita', 'transferencia'] }, limite: { type: 'number', description: 'Máx 200, padrão 100' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'saldos_contas', description: 'Saldo realizado de cada conta até hoje e total em reais das contas comuns.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'editar_lancamento', description: 'Edita descrição, valor, data, categoria, titular ou status de um lançamento. Sem confirmar=true, devolve só prévia antes/depois. Não apaga lançamento.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, descricao: { type: 'string' }, valor: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd' }, categoria_nome: { type: 'string' }, titular: { type: 'string' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: 'bater_ponto', description: 'Registra batida de ponto de hoje (entrada, almoco, retorno, saida). Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['batida'], properties: { batida: { type: 'string', enum: ['entrada', 'almoco', 'retorno', 'saida'] }, hora: { type: 'string', description: 'HH:MM (padrão agora, São Paulo)' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
 ] as const
 
@@ -142,7 +147,7 @@ async function auditar(ctx: Contexto, ferramenta: string, sucesso: boolean, deta
 }
 
 async function carregar(ctx: Contexto) {
-  const tabelas = ['contas', 'categorias', 'lancamentos', 'recorrentes', 'orcamentos', 'itens_patrimoniais', 'titulares', 'ponto_registros', 'ajustes_trabalho', 'freelances', 'ponto_pagamentos'] as const
+  const tabelas = ['contas', 'categorias', 'lancamentos', 'recorrentes', 'orcamentos', 'itens_patrimoniais', 'titulares', 'ponto_registros', 'ajustes_trabalho', 'freelances', 'ponto_pagamentos', 'empresas_trabalho'] as const
   const dados: Record<string, any[]> = {}
   await Promise.all(tabelas.map(async (t) => {
     const linhas = await rest(`${t}?user_id=eq.${ctx.donoId}&select=*&limit=10000`)
@@ -156,6 +161,61 @@ function exigirEscrita(ctx: Contexto, args: Json, previa: unknown): unknown | nu
   if (ctx.acesso === 'so_ver') throw new Error('Seu acesso na família é só ver; a IA não pode lançar por você.')
   if (args.confirmar !== true) return { precisa_confirmacao: true, previa, instrucao: 'Mostre a prévia para a pessoa e só chame de novo com confirmar=true depois que ela aprovar.' }
   return null
+}
+
+
+/** Contrato MCP limpo: snake_case, strings aparadas, números a 2 casas. */
+export function normalizarResposta(valor: unknown): unknown {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? Math.round(valor * 100) / 100 : null
+  if (typeof valor === 'string') return valor.trim()
+  if (Array.isArray(valor)) return valor.map(normalizarResposta)
+  if (valor && typeof valor === 'object') {
+    return Object.fromEntries(Object.entries(valor as Json).map(([k, v]) => [
+      k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase(),
+      normalizarResposta(v),
+    ]))
+  }
+  return valor
+}
+
+function contextoTrabalho(d: Record<string, any[]>) {
+  const empresaAtual = empresaAtualDe(d.empresas_trabalho ?? [])
+  const ajustes = empresaAtual ? { ...empresaAtual.ajustes, id: d.ajustes_trabalho[0]?.id } : d.ajustes_trabalho[0]
+  const registros = registrosDaEmpresa(d.ponto_registros ?? [], empresaAtual?.id ?? 'todas', empresaAtual?.id)
+  const confirmacoes = registrosDaEmpresa(d.ponto_pagamentos ?? [], empresaAtual?.id ?? 'todas', empresaAtual?.id)
+  return { empresaAtual, ajustes, registros, confirmacoes }
+}
+
+/**
+ * Receitas previstas virtuais do ponto/freelance, iguais às da tela
+ * (useReceitasTrabalho): sem isto o MCP dizia receita prevista zero
+ * enquanto meu_trabalho_resumo conhecia o salário a caminho.
+ */
+export function receitasVirtuaisTrabalho(d: Record<string, any[]>, hoje: string): any[] {
+  const { ajustes, registros, confirmacoes } = contextoTrabalho(d)
+  const contasComuns = (d.contas ?? []).filter((c: any) => c.id != null && !c.arquivada && c.tipo !== 'cartao' && (c.moeda ?? 'BRL') === 'BRL')
+  const contaPadrao = contasComuns.find((c: any) => !c.titular) ?? contasComuns[0]
+  if (!contaPadrao) return []
+  const catSalario = (d.categorias ?? []).find((c: any) => c.tipo === 'receita' && c.nome.trim().toLowerCase() === 'salário')
+  const catFreelance = (d.categorias ?? []).find((c: any) => c.tipo === 'receita' && c.nome.trim().toLowerCase().includes('freelance'))
+  const limiteVencido = adicionarDias(hoje, -31)
+  const dataVirtual = (data: string) => (data < hoje ? adicionarDias(hoje, 1) : data)
+  const rotulos: Record<string, string> = { adiantamento: 'Adiantamento', salario: 'Salário', excepcional: 'Primeiro pagamento' }
+  let id = -1001
+  const virtuais: any[] = []
+  if (ajustes) {
+    for (const pg of proximosPagamentos(ajustes, registros, hoje, confirmacoes, 3)) {
+      if (pg.data < limiteVencido || pg.valor <= 0) continue
+      virtuais.push({ id: id--, data: dataVirtual(pg.data), descricao: `${rotulos[pg.tipo] ?? pg.descricao} (estimativa do ponto)`, valor: pg.valor, tipo: 'receita', categoriaId: catSalario?.id, contaId: contaPadrao.id, status: 'previsto', observacao: pg.detalhe.premissa })
+    }
+  }
+  for (const f of d.freelances ?? []) {
+    if (f.pago) continue
+    const aReceber = freelanceAReceber(f)
+    if (aReceber <= 0 || f.data < limiteVencido) continue
+    virtuais.push({ id: id--, data: dataVirtual(f.data), descricao: `Freelance ${String(f.cliente ?? '').trim() || 'a receber'} (estimativa do ponto)`, valor: aReceber, tipo: 'receita', categoriaId: catFreelance?.id ?? catSalario?.id, contaId: contaPadrao.id, status: 'previsto' })
+  }
+  return virtuais.sort((a, b) => a.data.localeCompare(b.data))
 }
 
 async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknown> {
@@ -184,28 +244,38 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
 
   const d = await carregar(ctx)
   const contas = d.contas, categorias = d.categorias, lancamentos = d.lancamentos
+  const virtuais = receitasVirtuaisTrabalho(d, hoje)
+  const comVirtuais = [...lancamentos, ...virtuais]
 
   switch (nome) {
     case 'livre_por_dia':
-      return { estimativa: true, ...calcularLivrePorDia(contas, lancamentos, hojeDate) }
+      return { estimativa: true, inclui_salario_previsto_do_ponto: virtuais.length > 0, ...calcularLivrePorDia(contas, comVirtuais, hojeDate) }
     case 'folego': {
-      const f = calcularFolego(contas, categorias, lancamentos, d.recorrentes, d.orcamentos, hojeDate)
-      return { estimativa: true, saldo_disponivel: f.saldoDisponivel, custo_mes: f.custoMes, dias_folego: f.diasFolego, necessidade_com_receita: f.necessidadeComReceita, falta_hoje: f.faltaHoje, cenarios: f.cenarios, linhas: f.linhas }
+      const f = calcularFolego(contas, categorias, comVirtuais, d.recorrentes, d.orcamentos, hojeDate)
+      return { estimativa: true, saldo_disponivel: f.saldoDisponivel, custo_mes: f.custoMes, dias_folego: f.diasFolego, necessidade_com_receita: f.necessidadeComReceita, necessidade_sem_receita: f.necessidadeSemReceita, falta_hoje: f.faltaHoje, receitas_previstas_30d: f.receitasPrevistas30d, previstas_extras_30d: f.previstasExtras30d, atrasadas: (f as any).atrasadas30d ?? (f as any).atrasadas ?? null, parcelas_temporarias_mes: (f as any).parcelasTemporariasMes ?? null, cenarios: f.cenarios, linhas: f.linhas }
     }
     case 'vencimentos': {
       const dias = Math.min(90, Math.max(1, Number(args.dias ?? 30) || 30))
       const limite = new Date(hojeDate.getTime() + dias * 86400000).toISOString().slice(0, 10)
       const nomeConta = new Map(contas.map((c: any) => [c.id, c.nome]))
-      const itens = lancamentos
+      const nomeCategoria = new Map(categorias.map((c: any) => [c.id, c.nome]))
+      const itens = comVirtuais
         .filter((l: any) => l.status === 'previsto' && l.data <= limite)
         .sort((a: any, b: any) => a.data.localeCompare(b.data))
-        .map((l: any) => ({ id: l.id, data: l.data, vencida: l.data < hoje, descricao: l.descricao, valor: l.valor, tipo: l.tipo, conta: nomeConta.get(l.contaId) ?? null, titular: l.titular ?? null }))
-      return { hoje, dias, vencidas: itens.filter((i: any) => i.vencida && i.tipo === 'despesa'), itens }
+        .map((l: any) => ({ id: l.id, data: l.data, vencida: l.data < hoje, descricao: String(l.descricao ?? '').trim(), valor: l.valor, tipo: l.tipo, categoria: nomeCategoria.get(l.categoriaId) ?? null, conta: nomeConta.get(l.contaId) ?? null, titular: l.titular?.trim() ?? null, estimativa_ponto: l.id < 0 }))
+      return { hoje, dias, vencidas: itens.filter((i: any) => i.vencida && i.tipo === 'despesa'), a_vencer: itens.filter((i: any) => !i.vencida) }
     }
     case 'orcamento': {
       const mes = String(args.mes ?? mesAtual)
       const progressos = calcularProgressoOrcamentos(d.orcamentos, categorias, lancamentos, mes)
-      return { mes, resumo: resumirOrcamentos(progressos), categorias: progressos.map((p) => ({ categoria: p.categoria?.nome ?? p.orcamento.categoriaId, limite: p.orcamento.valorLimite, gasto: p.gasto, previsto: p.previsto, projetado: p.projetado, percentual_projetado: Math.round(p.percentualProjetado * 10) / 10, status: p.statusProjetado })) }
+      const comLimite = new Set(d.orcamentos.map((o: any) => o.categoriaId))
+      const semLimite = categorias.filter((c: any) => c.tipo === 'despesa' && !comLimite.has(c.id)).map((c: any) => {
+        const doMes = lancamentos.filter((l: any) => l.tipo === 'despesa' && l.categoriaId === c.id && l.data.startsWith(mes))
+        const gasto = doMes.filter((l: any) => l.status === 'realizado').reduce((a: number, l: any) => a + l.valor, 0)
+        const previsto = doMes.filter((l: any) => l.status === 'previsto').reduce((a: number, l: any) => a + l.valor, 0)
+        return { categoria: c.nome, gasto, previsto, projetado: gasto + previsto }
+      }).filter((x: any) => x.projetado > 0).sort((a: any, b: any) => b.projetado - a.projetado)
+      return { mes, resumo: resumirOrcamentos(progressos), categorias: progressos.map((p) => ({ categoria: p.categoria?.nome ?? p.orcamento.categoriaId, limite: p.orcamento.valorLimite, gasto: p.gasto, previsto: p.previsto, projetado: p.projetado, percentual_projetado: Math.round(p.percentualProjetado * 10) / 10, status: p.statusProjetado })), sem_limite: semLimite, gasto_fora_do_orcamento: semLimite.reduce((a: number, x: any) => a + x.projetado, 0) }
     }
     case 'dividas': {
       const dividas = listarDividas(contas, lancamentos, d.itens_patrimoniais, [], (c: any, ls: any) => saldoConta(c, ls), d.recorrentes, [], hojeDate)
@@ -213,29 +283,44 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
     }
     case 'casal_acerto': {
       const mes = String(args.mes ?? mesAtual)
-      const titulares = d.titulares.map((t: any) => t.nome).filter((n: string) => n && n !== 'Casal').slice(0, 2)
+      const escopo = args.escopo === 'tudo' ? 'tudo' : 'compartilhado'
+      const titulares = d.titulares.map((t: any) => String(t.nome).trim()).filter((n: string) => n && n !== 'Casal').slice(0, 2)
       const contaPorId = new Map(contas.map((c: any) => [c.id, c]))
-      const pago = new Map<string, number>()
-      let total = 0, gastoCasal = 0
-      for (const l of lancamentos) {
-        if (l.status !== 'realizado' || l.tipo !== 'despesa' || !l.data.startsWith(mes)) continue
-        total += l.valor
-        const titular = l.titular || contaPorId.get(l.contaId)?.titular
-        if (!titular || titular === 'Casal') gastoCasal += l.valor
-        else pago.set(titular, (pago.get(titular) ?? 0) + l.valor)
+      const montar = (esc: string) => {
+        const pago = new Map<string, number>(titulares.map((t: string) => [t, 0]))
+        let total = 0, gastoCasal = 0
+        for (const l of lancamentos) {
+          if (l.status !== 'realizado' || l.tipo !== 'despesa' || !l.data.startsWith(mes)) continue
+          const titular = (l.titular?.trim() || contaPorId.get(l.contaId)?.titular?.trim()) as string | undefined
+          const compartilhada = titular === 'Casal' || !!l.divisaoPersonalizada?.length
+          if (esc === 'compartilhado' && !compartilhada) continue
+          total += l.valor
+          if (l.divisaoPersonalizada?.length) {
+            const partes = dividirProporcional(l.valor, l.divisaoPersonalizada.map((x: any) => x.percentual))
+            l.divisaoPersonalizada.forEach((parte: any, i: number) => pago.set(parte.titular, (pago.get(parte.titular) ?? 0) + partes[i]))
+          } else if (!titular || titular === 'Casal') gastoCasal += l.valor
+          else pago.set(titular, (pago.get(titular) ?? 0) + l.valor)
+        }
+        return { pago_por_titular: Object.fromEntries(pago), gasto_compartilhado: gastoCasal, total, acerto_50_50: calcularAcerto(titulares, pago, () => 50, total, gastoCasal) }
       }
-      return { mes, titulares, pago_por_titular: Object.fromEntries(pago), gasto_compartilhado: Math.round(gastoCasal * 100) / 100, total, acerto_50_50: calcularAcerto(titulares, pago, () => 50, total, gastoCasal) }
+      const escolhido = montar(escopo)
+      return { mes, titulares, escopo, ...escolhido, acerto_compartilhado: montar('compartilhado').acerto_50_50, acerto_tudo: montar('tudo').acerto_50_50, nota: 'Padrão compartilhado: gasto individual não entra no 50/50. escopo=tudo divide todo o gasto do mês, como no seletor da tela Casal e família.' }
     }
     case 'meu_trabalho_resumo': {
-      const ajustes = d.ajustes_trabalho[0]
+      const { ajustes, registros, confirmacoes, empresaAtual } = contextoTrabalho(d)
       if (!ajustes) return { configurado: false, instrucao: 'Configure Meu trabalho no app primeiro.' }
+      const notaSalario = ajustes.salarioNovo && ajustes.dataSalarioNovo
+        ? `Salário muda para R$ ${Number(ajustes.salarioNovo).toFixed(2)} a partir de ${ajustes.dataSalarioNovo} (cadastrado em Meu trabalho); competência da virada tem base proporcional aos dois salários.`
+        : null
       return {
         estimativa: true,
+        empresa_atual: empresaAtual?.nome?.trim() ?? null,
         competencia: mesAtual,
-        ja_ganhou: ganhoAcumuladoMes(ajustes, d.ponto_registros, mesAtual, hoje),
-        fechamento: calcularMes(ajustes, d.ponto_registros, mesAtual),
-        proximos_pagamentos: proximosPagamentos(ajustes, d.ponto_registros, hoje, d.ponto_pagamentos),
-        freelance_a_receber: d.freelances.filter((f: any) => !f.pago).reduce((a: number, f: any) => a + freelanceLiquido(f), 0),
+        nota_salario: notaSalario,
+        ja_ganhou: ganhoAcumuladoMes(ajustes, registros, mesAtual, hoje),
+        fechamento: calcularMes(ajustes, registros, mesAtual),
+        proximos_pagamentos: proximosPagamentos(ajustes, registros, hoje, confirmacoes),
+        freelance_a_receber: d.freelances.filter((f: any) => !f.pago).reduce((a: number, f: any) => a + freelanceAReceber(f), 0),
       }
     }
     case 'investimentos_resumo': {
@@ -252,6 +337,39 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
         total_banco_conectado: (banco ?? []).reduce((a: number, i: any) => a + Number(i.saldo_liquido ?? 0), 0),
       }
     }
+    case 'listar_lancamentos': {
+      const mes = String(args.mes ?? mesAtual)
+      const limite = Math.min(200, Math.max(1, Number(args.limite ?? 100) || 100))
+      const nomeConta = new Map(contas.map((c: any) => [c.id, c.nome]))
+      const nomeCategoria = new Map(categorias.map((c: any) => [c.id, c.nome]))
+      const filtrados = lancamentos.filter((l: any) =>
+        l.data.startsWith(mes) &&
+        (!args.status || l.status === args.status) &&
+        (!args.tipo || l.tipo === args.tipo) &&
+        (!args.titular || (l.titular?.trim() ?? '') === String(args.titular).trim()) &&
+        (!args.categoria || (nomeCategoria.get(l.categoriaId) ?? '').toLowerCase().includes(String(args.categoria).toLowerCase())))
+        .sort((a: any, b: any) => a.data.localeCompare(b.data) || a.id - b.id)
+      return { mes, total_encontrado: filtrados.length, soma_despesas: filtrados.filter((l: any) => l.tipo === 'despesa').reduce((a: number, l: any) => a + l.valor, 0), soma_receitas: filtrados.filter((l: any) => l.tipo === 'receita').reduce((a: number, l: any) => a + l.valor, 0),
+        lancamentos: filtrados.slice(0, limite).map((l: any) => ({ id: l.id, data: l.data, descricao: String(l.descricao ?? '').trim(), valor: l.valor, tipo: l.tipo, status: l.status, categoria: nomeCategoria.get(l.categoriaId) ?? null, conta: nomeConta.get(l.contaId) ?? null, titular: l.titular?.trim() ?? null, recorrente_id: l.recorrenteId ?? null })) }
+    }
+    case 'saldos_contas': {
+      const lista = contas.map((c: any) => ({ id: c.id, nome: String(c.nome).trim(), tipo: c.tipo, moeda: c.moeda ?? 'BRL', titular: c.titular?.trim() ?? null, arquivada: !!c.arquivada, saldo_realizado: saldoConta(c, lancamentos, { status: 'realizado', ateData: hoje }) }))
+      return { hoje, contas: lista, total_contas_comuns_brl: lista.filter((c: any) => !c.arquivada && c.tipo !== 'cartao' && c.moeda === 'BRL').reduce((a: number, c: any) => a + c.saldo_realizado, 0), nota: 'Cartão negativo é fatura a pagar; moeda estrangeira fora do total em reais.' }
+    }
+    case 'editar_lancamento': {
+      const id = Number(args.lancamento_id)
+      const alvo = lancamentos.find((l: any) => l.id === id)
+      if (!alvo) throw new Error('Lançamento não encontrado. Use listar_lancamentos para achar o id.')
+      const categoriaNova = args.categoria_nome ? categorias.find((c: any) => c.nome.toLowerCase().includes(String(args.categoria_nome).toLowerCase())) : undefined
+      if (args.categoria_nome && !categoriaNova) throw new Error('Categoria não encontrada.')
+      const depois = { descricao: args.descricao != null ? String(args.descricao).trim() : String(alvo.descricao ?? '').trim(), valor: args.valor != null ? Number(args.valor) : alvo.valor, data: args.data != null ? String(args.data) : alvo.data, categoria: categoriaNova?.nome ?? categorias.find((c: any) => c.id === alvo.categoriaId)?.nome ?? null, titular: args.titular != null ? String(args.titular).trim() : alvo.titular?.trim() ?? null, status: args.status ?? alvo.status }
+      if (!(depois.valor > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(depois.data) || !depois.descricao) throw new Error('Valor, data ou descrição inválidos.')
+      const previa = { id, antes: { descricao: String(alvo.descricao ?? '').trim(), valor: alvo.valor, data: alvo.data, status: alvo.status, titular: alvo.titular?.trim() ?? null }, depois, apaga: false }
+      const pendente = exigirEscrita(ctx, args, previa)
+      if (pendente) return pendente
+      await rest(`lancamentos?user_id=eq.${ctx.donoId}&id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ descricao: depois.descricao, valor: depois.valor, data: depois.data, categoria_id: categoriaNova?.id ?? alvo.categoriaId, titular: depois.titular, status: depois.status }) })
+      return { editado: true, ...previa }
+    }
     case 'lancar_texto': {
       const texto = String(args.texto ?? '').trim()
       if (!texto) throw new Error('Informe o texto, ex. "Uber 25,90".')
@@ -265,10 +383,21 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
       const categoria = categorias.find((c: any) => c.id === entendido.categoriaSugeridaId)
         ?? categorias.find((c: any) => c.tipo === entendido.tipo && /outr/i.test(c.nome))
         ?? categorias.find((c: any) => c.tipo === entendido.tipo)
-      const previa = { descricao: entendido.descricao || texto, valor: entendido.valor, tipo: entendido.tipo, categoria: categoria?.nome ?? null, conta: conta.nome, titular: entendido.titular, data: String(args.data ?? hoje) }
+      const dataLanc = String(args.data ?? hoje)
+      // Conciliação: previsto aberto parecido vira baixa, não lançamento solto duplicado.
+      const possivelBaixa = lancamentos.find((l: any) => l.status === 'previsto' && l.tipo === entendido.tipo &&
+        Math.abs(l.valor - entendido.valor) <= Math.max(1, entendido.valor * 0.15) &&
+        (l.categoriaId === categoria?.id || String(l.descricao ?? '').trim().toLowerCase() === String(entendido.descricao ?? '').trim().toLowerCase()) &&
+        Math.abs(new Date(`${l.data}T12:00:00`).getTime() - new Date(`${dataLanc}T12:00:00`).getTime()) <= 45 * 86400000)
+      const previa = { descricao: (entendido.descricao || texto).trim(), valor: entendido.valor, tipo: entendido.tipo, categoria: categoria?.nome ?? null, conta: conta.nome, titular: entendido.titular?.trim() ?? null, data: dataLanc,
+        possivel_baixa_de_previsto: possivelBaixa ? { id: possivelBaixa.id, descricao: String(possivelBaixa.descricao ?? '').trim(), valor: possivelBaixa.valor, vencimento: possivelBaixa.data, acao_ao_confirmar: 'dar baixa neste previsto em vez de criar lançamento novo (passe criar_novo=true para forçar lançamento separado)' } : null }
       const pendente = exigirEscrita(ctx, args, previa)
       if (pendente) return pendente
-      const local = { id: Date.now(), data: previa.data, descricao: previa.descricao, valor: previa.valor, tipo: previa.tipo, categoriaId: categoria?.id, contaId: conta.id, status: 'realizado', titular: entendido.titular ?? undefined, tags: ['ia-mcp'], observacao: 'Lançado via IA (MCP), confirmado pela pessoa' }
+      if (possivelBaixa && args.criar_novo !== true) {
+        await rest(`lancamentos?user_id=eq.${ctx.donoId}&id=eq.${possivelBaixa.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'realizado', data: dataLanc, valor: entendido.valor }) })
+        return { lancado: true, baixou_previsto_id: possivelBaixa.id, id: possivelBaixa.id, ...previa }
+      }
+      const local = { id: Date.now(), data: previa.data, descricao: previa.descricao, valor: previa.valor, tipo: previa.tipo, categoriaId: categoria?.id, contaId: conta.id, status: 'realizado', titular: entendido.titular?.trim() || undefined, tags: ['ia-mcp'], observacao: 'Lançado via IA (MCP), confirmado pela pessoa' }
       const inserido = await rest('lancamentos', { method: 'POST', body: JSON.stringify(paraRemoto('lancamentos', local as any, ctx.donoId)) })
       return { lancado: true, id: inserido?.[0]?.id ?? local.id, ...previa }
     }
@@ -362,8 +491,9 @@ export async function tratarMcp(req: Request): Promise<Response> {
     const nome = String(params.name ?? '')
     const args = (params.arguments ?? {}) as Json
     try {
-      const resultado = await executar(ctx, nome, args)
-      await auditar(ctx, nome, true, (resultado as Json)?.precisa_confirmacao ? 'previa' : undefined)
+      const bruto = await executar(ctx, nome, args)
+      await auditar(ctx, nome, true, (bruto as Json)?.precisa_confirmacao ? 'previa' : undefined)
+      const resultado = normalizarResposta(bruto)
       return respostaJson({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(resultado, null, 2) }], structuredContent: resultado } })
     } catch (e) {
       const mensagem = e instanceof Error ? e.message : 'Erro inesperado'

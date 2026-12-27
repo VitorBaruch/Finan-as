@@ -15,9 +15,10 @@ import {
   type RegistroPonto,
 } from './ponto'
 
-// Dias fixados no teste: adiantamento/pagamento são editáveis e o
-// cálculo não assume ordem — o padrão atual é adiantamento dia 30 e
-// salário dia 15 (correção do Vitor), testado à parte abaixo.
+// Dias fixados no teste: adiantamento/pagamento são editáveis. Aqui
+// adiantamento dia 15 e salário dia 30 (mesmo mês); o padrão atual é
+// adiantamento dia 30 e salário dia 15 (correção do Vitor), com o
+// salário da competência no mês seguinte, testado à parte abaixo.
 const ajustes: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO, diaAdiantamento: 15, diaSalario: 30 }
 
 /** Dia útil 8h–19h com almoço 12h–13h = jornada de 8h + 2h extras. */
@@ -199,18 +200,35 @@ describe('pagamentosDoMes', () => {
     expect(pagamentos[0].detalhe.premissa).toContain('extras só as já registradas')
   })
 
-  it('ordem invertida (adiantamento dia 30, salário dia 15) não quebra: datas saem ordenadas', () => {
+  it('adiantamento dia 30 e salário dia 15: salário da competência cai no mês seguinte', () => {
     const invertido: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO }
     expect(invertido.diaAdiantamento).toBe(30)
     expect(invertido.diaSalario).toBe(15)
     const pagamentos = pagamentosDoMes(invertido, registrosDezembro, '2027-01', '2026-12-25')
-    expect(pagamentos.map((p) => [p.tipo, p.data])).toEqual([
-      ['salario', '2027-01-15'],
-      ['adiantamento', '2027-01-30'],
+    // Nada de salário em 15/01: o de janeiro cai em 15/02, depois do
+    // adiantamento de 30/01 que ele desconta.
+    expect(pagamentos.map((p) => [p.tipo, p.data, p.competencia])).toEqual([
+      ['adiantamento', '2027-01-30', '2027-01'],
+      ['salario', '2027-02-15', '2027-01'],
     ])
-    // Total da competência é o líquido do mês, independente da ordem.
+    expect(pagamentos[1].detalhe.adiantamentoDescontado).toBeCloseTo(pagamentos[0].valor, 6)
+    expect(pagamentos[1].detalhe.premissa).toContain('15/02/2027')
+    expect(pagamentos[1].detalhe.premissa).toContain('30/01/2027')
+    expect(pagamentos[0].detalhe.premissa).toContain('15/02/2027')
+    // Total da competência é o líquido do mês, independente da ordem
+    // (sem extras depois do corte, que cairiam no salário seguinte).
     const mes = calcularMes(invertido, registrosDezembro, '2027-01')
     expect(pagamentos.reduce((soma, p) => soma + p.valor, 0)).toBeCloseTo(mes.liquido, 6)
+  })
+
+  it('diaSalario igual ao diaAdiantamento: salário fica no mesmo mês', () => {
+    const mesmoDia: AjustesTrabalho = { ...ajustes, diaAdiantamento: 20, diaSalario: 20 }
+    const pagamentos = pagamentosDoMes(mesmoDia, [], '2027-01', '2026-12-25')
+    expect(pagamentos.map((p) => [p.tipo, p.data])).toEqual([
+      ['adiantamento', '2027-01-20'],
+      ['salario', '2027-01-20'],
+    ])
+    expect(pagamentos[1].detalhe.premissa).not.toContain('mês seguinte')
   })
 
   it('extras até o corte entram no adiantamento e no salário', () => {
@@ -243,6 +261,35 @@ describe('pagamentosDoMes', () => {
 })
 
 describe('proximosPagamentos', () => {
+  it('padrão LTA (adiantamento 30, salário 15): excepcional, adiantamento e salário no mês seguinte', () => {
+    const proximos = proximosPagamentos(
+      { ...AJUSTES_TRABALHO_PADRAO },
+      registrosDezembro,
+      '2026-12-25',
+      [],
+    )
+    expect(proximos.map((p) => [p.data, p.tipo, p.competencia])).toEqual([
+      ['2027-01-08', 'excepcional', '2026-12'],
+      ['2027-01-30', 'adiantamento', '2027-01'],
+      ['2027-02-15', 'salario', '2027-01'],
+      ['2027-02-28', 'adiantamento', '2027-02'], // dia 30 limitado ao fim de fevereiro
+      ['2027-03-15', 'salario', '2027-02'],
+    ])
+    // Confirmar o adiantamento de janeiro não some com o salário de janeiro.
+    const adiantamentoJan = proximos[1]
+    const semAdiantamento = proximosPagamentos({ ...AJUSTES_TRABALHO_PADRAO }, registrosDezembro, '2026-12-25', [
+      {
+        dataPagamento: '2027-01-30',
+        competencia: '2027-01',
+        tipo: 'adiantamento',
+        valorPrevisto: adiantamentoJan.valor,
+        valorReal: adiantamentoJan.valor,
+      },
+    ])
+    expect(semAdiantamento.some((p) => p.data === '2027-01-30')).toBe(false)
+    expect(semAdiantamento.some((p) => p.data === '2027-02-15' && p.competencia === '2027-01')).toBe(true)
+  })
+
   it('a partir de 25/12/2026 começa pelo excepcional de 08/01', () => {
     const proximos = proximosPagamentos(ajustes, registrosDezembro, '2026-12-25', [])
     expect(proximos[0]).toMatchObject({ data: '2027-01-08', tipo: 'excepcional', competencia: '2026-12' })

@@ -18,8 +18,14 @@ export interface ProgressoOrcamento {
   statusProjetado: StatusOrcamento
 }
 
+/**
+ * Estourado é só ACIMA de 100%: gastar exatamente o limite é estar no
+ * limite ('atencao'), não ter estourado — restante 0 não é dívida. A
+ * tolerância de 1e-9 absorve resíduo de ponto flutuante na soma dos
+ * centavos (gasto = limite pode virar 100,00000000001%).
+ */
 export function statusPorPercentual(percentual: number): StatusOrcamento {
-  if (percentual >= 100) return 'estourado'
+  if (percentual > 100 + 1e-9) return 'estourado'
   if (percentual >= 80) return 'atencao'
   return 'ok'
 }
@@ -81,7 +87,9 @@ export interface ResumoOrcamentos {
   projetadoTotal: number
   /** Limite menos o projetado: negativo = o mês fecha estourado se nada mudar. */
   folgaProjetada: number
+  /** Gasto realizado acima de 100% do limite (exatamente 100% é no limite, não conta). */
   categoriasEstouradas: number
+  /** Ainda não estouradas, mas o projetado (gasto + previsto) passa de 100%. */
   categoriasEmRisco: number
 }
 

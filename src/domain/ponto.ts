@@ -89,8 +89,11 @@ export interface PagamentoConfirmado {
 /** Configuração inicial do Vitor na LTA (seg–sex 8h–17h, almoço 60min).
  * Adiantamento dia 30 (40%) e salário dia 15 — correção dele em
  * 26/12/2026 (antes estava invertido). São só valores iniciais:
- * editáveis em Meu trabalho → ajustes, e nenhum cálculo assume que o
- * adiantamento cai antes do salário no mês. */
+ * editáveis em Meu trabalho → ajustes. Como o dia do salário (15) é
+ * menor que o do adiantamento (30), o salário de uma competência cai
+ * no dia 15 do mês SEGUINTE, já descontando o adiantamento do dia 30
+ * da competência (ex.: adiantamento de janeiro em 30/01, salário de
+ * janeiro em 15/02) — ver pagamentosDoMes. */
 export const AJUSTES_TRABALHO_PADRAO: Omit<AjustesTrabalho, 'id'> = {
   salarioBase: 2260.33,
   salarioNovo: 3260,
@@ -602,12 +605,21 @@ const PREMISSA_PROJECAO =
 
 /**
  * Pagamentos da competência (paymentsCalc do app antigo + excepcional):
- * - adiantamento no diaAdiantamento = pctAdiantamento% de (base da
- *   competência + extras do período corteAdiantamento anterior+1 até o
- *   corte desta competência + DSR dessas extras);
- * - salário no diaSalario = base + extras (corteSalario anterior+1 até o
- *   corte desta) + DSR − faltas da competência − INSS − IRRF − VT −
- *   adiantamento. Extras depois do corte caem no salário seguinte.
+ * - adiantamento no diaAdiantamento da competência = pctAdiantamento% de
+ *   (base da competência + extras do período corteAdiantamento anterior+1
+ *   até o corte desta competência + DSR dessas extras);
+ * - salário = base + extras (corteSalario anterior+1 até o corte desta) +
+ *   DSR − faltas da competência − INSS − IRRF − VT − adiantamento. Extras
+ *   depois do corte caem no salário seguinte. A DATA do salário depende
+ *   da ordem dos dias: se diaSalario >= diaAdiantamento, cai no diaSalario
+ *   da própria competência; se diaSalario < diaAdiantamento (ex.:
+ *   adiantamento dia 30 e salário dia 15), o salário da competência só
+ *   pode cair DEPOIS do adiantamento que ele desconta, então cai no
+ *   diaSalario do mês SEGUINTE (adiantamento de janeiro em 30/01 é
+ *   descontado do salário de janeiro em 15/02). Sem isso o salário
+ *   "descontaria" um adiantamento ainda não pago e a lista de próximos
+ *   pagamentos mostraria salário antes do adiantamento da mesma
+ *   competência.
  * - competência do primeiroPagamentoExcepcional: só ele, inteiro, na data
  *   autorizada (sem adiantamento nem salário no mês). No mês seguinte, os
  *   períodos de extras começam no dia 1 para não pagar as extras da
@@ -659,6 +671,14 @@ export function pagamentosDoMes(
   const anterior = somarMeses(competencia, -1)
   const anteriorExcepcional = !!excepcional && excepcional.competencia === anterior
   const pagamentos: PagamentoPrevisto[] = []
+  // Dia do salário menor que o do adiantamento: o salário da competência
+  // cai no mês seguinte (depois do adiantamento que ele desconta).
+  const salarioMesSeguinte = ajustes.diaSalario < ajustes.diaAdiantamento
+  const dataSalario = dataDoMes(
+    salarioMesSeguinte ? somarMeses(competencia, 1) : competencia,
+    ajustes.diaSalario,
+  )
+  const dataBR = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}`
 
   // Adiantamento
   const dataAdiantamento = dataDoMes(competencia, ajustes.diaAdiantamento)
@@ -700,13 +720,19 @@ export function pagamentosDoMes(
         periodoInicio: periodoAdiantamentoInicio,
         periodoFim: periodoAdiantamentoFim,
         premissa:
-          `${ajustes.pctAdiantamento}% de base + extras do período de corte + DSR. ` + PREMISSA_PROJECAO,
+          `${ajustes.pctAdiantamento}% de base + extras do período de corte + DSR. ` +
+          (salarioMesSeguinte
+            ? `Este adiantamento é descontado do salário da competência ${competencia}, ` +
+              `que cai em ${dataBR(dataSalario)} (mês seguinte, porque o dia do salário ` +
+              `${ajustes.diaSalario} é menor que o do adiantamento ${ajustes.diaAdiantamento}). `
+            : '') +
+          PREMISSA_PROJECAO,
       },
     })
   }
 
-  // Salário
-  const dataSalario = dataDoMes(competencia, ajustes.diaSalario)
+  // Salário (dataSalario já resolvida acima: mês seguinte quando
+  // diaSalario < diaAdiantamento)
   const corteSalario = Math.min(31, Math.max(1, ajustes.corteSalario))
   const periodoSalarioInicio = anteriorExcepcional
     ? `${competencia}-01`
@@ -738,6 +764,12 @@ export function pagamentosDoMes(
       premissa:
         'Base + extras até o corte + DSR − faltas − INSS − IRRF − VT − adiantamento; ' +
         'extras depois do corte caem no salário seguinte. ' +
+        (salarioMesSeguinte
+          ? `Como o dia do salário (${ajustes.diaSalario}) é menor que o do adiantamento ` +
+            `(${ajustes.diaAdiantamento}), o salário da competência ${competencia} cai em ` +
+            `${dataBR(dataSalario)}, no mês seguinte, já descontando o adiantamento de ` +
+            `${dataBR(dataAdiantamento)}. `
+          : '') +
         PREMISSA_PROJECAO,
     },
   })
@@ -748,7 +780,10 @@ export function pagamentosDoMes(
 /**
  * Próximos pagamentos a partir de hoje (inclui vencidos não confirmados
  * de até 45 dias), cobrindo `meses` meses à frente. Confirmados (mesma
- * data + tipo + competência) saem da lista.
+ * data + tipo + competência) saem da lista. A varredura começa 2
+ * competências atrás porque, com diaSalario < diaAdiantamento, o salário
+ * de uma competência cai no mês seguinte a ela (e pode estar vencido
+ * dentro da janela de 45 dias mesmo com a competência já passada).
  */
 export function proximosPagamentos(
   ajustes: AjustesTrabalho,

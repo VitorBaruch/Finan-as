@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contasAPagar } from '../projecao'
-import { calcularProgressoOrcamento, resumirOrcamentos } from '../orcamento'
+import { calcularProgressoOrcamento, resumirOrcamentos, statusPorPercentual } from '../orcamento'
 import { atalhosFrequentes, padroesMaisUsados } from '../sugestaoLancamento'
 import { calcularAcerto } from '../divisaoCasal'
 import type { Categoria, Lancamento } from '../types'
@@ -65,6 +65,41 @@ describe('orçamento realizado x previsto', () => {
   it('resumo soma limite, gasto, previsto e folga projetada', () => {
     const r = resumirOrcamentos([calcularProgressoOrcamento(orcamento, [categoria], lista, '2026-12')])
     expect(r).toMatchObject({ limiteTotal: 1000, gastoTotal: 700, previstoTotal: 400, folgaProjetada: -100, categoriasEmRisco: 1 })
+  })
+
+  it('exatamente 100% é no limite (atenção), estourado só acima de 100%', () => {
+    expect(statusPorPercentual(79.99)).toBe('ok')
+    expect(statusPorPercentual(80)).toBe('atencao')
+    expect(statusPorPercentual(100)).toBe('atencao')
+    expect(statusPorPercentual(100.01)).toBe('estourado')
+
+    const noLimite = calcularProgressoOrcamento(orcamento, [categoria], [
+      lanc({ categoriaId: 1, valor: 600, status: 'realizado', data: '2026-12-10' }),
+      lanc({ categoriaId: 1, valor: 400, status: 'realizado', data: '2026-12-11' }),
+    ], '2026-12')
+    expect(noLimite.percentual).toBe(100)
+    expect(noLimite.restante).toBe(0)
+    expect(noLimite.status).toBe('atencao')
+    expect(noLimite.statusProjetado).toBe('atencao')
+
+    // Projetado exatamente no limite também não é risco de estouro.
+    const projetadoNoLimite = calcularProgressoOrcamento(orcamento, [categoria], [
+      lanc({ categoriaId: 1, valor: 700, status: 'realizado', data: '2026-12-10' }),
+      lanc({ categoriaId: 1, valor: 300, status: 'previsto', data: '2026-12-28' }),
+    ], '2026-12')
+    expect(projetadoNoLimite.percentualProjetado).toBe(100)
+    expect(projetadoNoLimite.statusProjetado).toBe('atencao')
+
+    const resumo = resumirOrcamentos([noLimite, projetadoNoLimite])
+    expect(resumo.categoriasEstouradas).toBe(0)
+    expect(resumo.categoriasEmRisco).toBe(0)
+    expect(resumo.folgaProjetada).toBe(0)
+
+    const estourado = calcularProgressoOrcamento(orcamento, [categoria], [
+      lanc({ categoriaId: 1, valor: 1000.01, status: 'realizado', data: '2026-12-10' }),
+    ], '2026-12')
+    expect(estourado.status).toBe('estourado')
+    expect(resumirOrcamentos([estourado]).categoriasEstouradas).toBe(1)
   })
 })
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FERRAMENTAS, hojeSaoPaulo, metadadosRecurso, sha256Hex, tratarMcp } from './index'
+import { FERRAMENTAS, hojeSaoPaulo, metadadosRecurso, normalizarResposta, receitasVirtuaisTrabalho, sha256Hex, tratarMcp } from './index'
 
 function req(corpo: unknown, auth?: string): Request {
   return new Request('https://exemplo.test/functions/v1/mcp', {
@@ -70,9 +70,10 @@ describe('MCP Finanças da Família', () => {
     expect(nomes).toEqual([
       'livre_por_dia', 'vencimentos', 'orcamento', 'folego', 'dividas',
       'casal_acerto', 'meu_trabalho_resumo', 'investimentos_resumo',
-      'lancar_texto', 'marcar_pago', 'bater_ponto',
+      'lancar_texto', 'marcar_pago',
+      'listar_lancamentos', 'saldos_contas', 'editar_lancamento', 'bater_ponto',
     ])
-    for (const escrita of ['lancar_texto', 'marcar_pago', 'bater_ponto']) {
+    for (const escrita of ['lancar_texto', 'marcar_pago', 'bater_ponto', 'editar_lancamento']) {
       const f = FERRAMENTAS.find((x) => x.name === escrita)!
       expect(JSON.stringify(f.inputSchema)).toContain('confirmar')
     }
@@ -88,5 +89,25 @@ describe('MCP Finanças da Família', () => {
   it('hoje em São Paulo usa o fuso certo', () => {
     // 2026-12-28T01:30Z = 2026-12-27 22:30 em São Paulo (-03).
     expect(hojeSaoPaulo(new Date('2026-12-28T01:30:00Z'))).toEqual({ data: '2026-12-27', hora: '22:30' })
+  })
+})
+
+describe('auditoria Gemini 27/12/2026', () => {
+  it('normaliza snake_case, trim e centavos', () => {
+    expect(normalizarResposta({ necessidadeSemReceita: 4533.070000000001, descricao: ' Aluguel ', limiteTotal: 10 }))
+      .toEqual({ necessidade_sem_receita: 4533.07, descricao: 'Aluguel', limite_total: 10 })
+  })
+  it('salário do ponto vira receita virtual para livre/fôlego do MCP', () => {
+    const d: any = {
+      contas: [{ id: 1, nome: 'Nubank', tipo: 'corrente', saldoInicial: 0 }],
+      categorias: [{ id: 9, nome: 'Salário', tipo: 'receita' }],
+      ajustes_trabalho: [{ salarioBase: 2260.33, salarioNovo: 3260, dataSalarioNovo: '2027-03-21', dataInicio: '2026-12-21', divisor: 220, horaEntrada: '08:00', horaSaida: '17:00', almocoMin: 60, extraDiaUtilPct: 50, extraFimSemanaPct: 100, diaAdiantamento: 30, pctAdiantamento: 40, diaSalario: 15, corteAdiantamento: 15, corteSalario: 25, vtPct: 0, dependentesIrrf: 0, feriados: [], folgas: [], primeiroPagamentoExcepcional: { data: '2027-01-08', competencia: '2026-12' } }],
+      empresas_trabalho: [], ponto_registros: [], ponto_pagamentos: [], freelances: [],
+    }
+    const v = receitasVirtuaisTrabalho(d, '2026-12-27')
+    expect(v[0]).toMatchObject({ data: '2027-01-08', tipo: 'receita', status: 'previsto', contaId: 1 })
+    expect(v.map((x: any) => x.data)).toContain('2027-01-30')
+    expect(v.map((x: any) => x.data)).toContain('2027-02-15') // salário de janeiro, não 15/01
+    expect(v.map((x: any) => x.data)).not.toContain('2027-01-15')
   })
 })

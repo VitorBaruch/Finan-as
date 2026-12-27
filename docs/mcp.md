@@ -73,3 +73,38 @@ dinheiro, pagar boleto ou recomendar investimento.
    login → aprovar → `tools/list` → “quanto posso gastar hoje?”.
    Registro dinâmico permite qualquer cliente se registrar; a proteção
    é a aprovação da pessoa na tela de consentimento.
+
+## Auditoria do Gemini (27/12/2026) — veredito
+
+Fazia sentido na maior parte. Correções aplicadas no código (publicar
+site + republicar a Edge Function para valer):
+
+- **Salário no livre/fôlego do MCP**: bug real só do MCP. A tela já
+  somava receitas virtuais do ponto/freelance; o MCP não. Agora soma as
+  mesmas, com empresa atual.
+- **Adiantamento × salário**: bug real de fluxo de caixa. Adiantamento
+  dia 30 e salário dia 15 ⇒ salário da competência cai dia 15 do mês
+  seguinte (30/01 desconta em 15/02, não em 15/01).
+- **Fôlego**: prevista manual que duplicava ocorrência de fixa saiu da
+  conta; vencida virou linha própria de atrasadas (continua precisando
+  de caixa, não é dupla contagem quando é ocorrência passada não paga);
+  parcela finita separada de conta fixa eterna nas linhas.
+- **Orçamento**: exatamente 100% é "atenção/no limite", estourado só
+  acima de 100; categorias sem limite aparecem em `sem_limite`.
+- **Casal**: padrão `compartilhado` (gasto individual fora do 50/50),
+  `escopo=tudo` disponível e os dois acertos devolvidos; titular sem
+  gasto aparece com 0. A tela já tinha essa escolha; o MCP dividia tudo.
+- **Conciliação**: `lancar_texto` acha previsto parecido e dá baixa
+  nele ao confirmar (`criar_novo=true` força lançamento separado).
+- **Contrato**: respostas em snake_case, strings aparadas, números a
+  2 casas; `vencimentos` sem duplicar (`vencidas` + `a_vencer`).
+- **Ferramentas novas**: `listar_lancamentos`, `saldos_contas`,
+  `editar_lancamento` (prévia antes/depois, confirmação). Excluir
+  continua recusado de propósito: apagar por IA é irreversível e a
+  promessa do MCP é nunca apagar; duplicidade se corrige editando ou
+  dando baixa no previsto.
+- **Falso alarme parcial**: contas vencidas sem baixa e Moradia a 300%
+  são higiene de dado (pago lançado à parte sem baixar o previsto), não
+  fórmula — a conciliação acima ataca a causa. Base de março maior é o
+  salário novo cadastrado a partir de 21/03, agora explicado em
+  `nota_salario`.

@@ -88,12 +88,85 @@ describe('calcularFolego', () => {
     expect(semNada.tom).toBe('warn')
   })
 
-  it('despesa prevista vencida entra como saída de hoje, sem duplicar fixa gerada', () => {
+  it('despesa prevista vencida entra como saída de hoje, rotulada como atrasada', () => {
     const f = calcularFolego([conta], [mercado], [
       lanc({ data: '2026-12-20', valor: 300, categoriaId: 10, status: 'previsto' }), // vencida
       lanc({ data: '2027-01-05', valor: 1200, categoriaId: 10, status: 'previsto', recorrenteId: 1 }),
+      lanc({ data: '2027-01-10', valor: 200, categoriaId: 10, status: 'previsto' }), // futura
     ], [aluguel], [], hoje)
-    expect(f.previstasExtras30d).toBe(300)
-    expect(f.necessidadeSemReceita).toBe(1500) // 1200 fixa + 300 vencida
+    expect(f.atrasadas30d).toBe(300)
+    expect(f.previstasExtras30d).toBe(200) // só a futura; vencida não mistura
+    expect(f.necessidadeSemReceita).toBe(1700) // 1200 fixa + 300 atrasada + 200 futura
+    expect(f.linhas.find((l) => l.rotulo.includes('atrasadas'))?.valor).toBe(300)
+  })
+
+  it('parcela finita é separada da fixa eterna sem mudar o custo do mês', () => {
+    const tv: LancamentoRecorrente = {
+      id: 2, descricao: 'TV', valor: 300, tipo: 'despesa', categoriaId: 11, contaId: 1,
+      diaDoMes: 10, dataInicio: '2026-10-10', totalParcelas: 10, ativo: true,
+    }
+    const f = calcularFolego([conta], [mercado, lazer], [], [aluguel, tv], [], hoje)
+    expect(f.contasFixasMes).toBe(1500)
+    expect(f.contasFixasEternasMes).toBe(1200)
+    expect(f.parcelasTemporariasMes).toBe(300)
+    expect(f.custoMes).toBe(1500)
+    expect(f.parcelasTemporarias).toEqual([
+      {
+        descricao: 'TV', valor: 300, parcelaAtual: 3, totalParcelas: 10,
+        ultimaParcela: '2027-07-10', mesesRestantes: 8,
+      },
+    ])
+    const linhaParcelas = f.linhas.find((l) => l.rotulo.includes('Parcelas'))
+    expect(linhaParcelas?.valor).toBe(300)
+    expect(linhaParcelas?.detalhe).toContain('TV: parcela 3 de 10')
+    expect(linhaParcelas?.detalhe).toContain('10/07/2027')
+    expect(f.linhas.find((l) => l.rotulo.includes('fixas que se repetem'))?.valor).toBe(1200)
+    expect(f.necessidadeSemReceita).toBe(1500) // aluguel 05/01 + TV 10/01
+  })
+
+  it('parcelada na última parcela não gera ocorrência no mês seguinte', () => {
+    const acabando: LancamentoRecorrente = {
+      id: 2, descricao: 'Geladeira', valor: 300, tipo: 'despesa', categoriaId: 11, contaId: 1,
+      diaDoMes: 5, dataInicio: '2026-10-05', totalParcelas: 3, ativo: true,
+    }
+    const f = calcularFolego([conta], [mercado, lazer], [], [acabando], [], hoje)
+    // Custo do mês ainda conta a parcela de dezembro (última, dia 5 já passou)…
+    expect(f.contasFixasMes).toBe(300)
+    expect(f.parcelasTemporarias[0]).toMatchObject({ parcelaAtual: 3, mesesRestantes: 1, ultimaParcela: '2026-12-05' })
+    // …mas 05/01 não é parcela nenhuma: necessidade não cobra de novo.
+    expect(f.necessidadeSemReceita).toBe(0)
+  })
+
+  it('prevista manual futura que duplica a ocorrência da fixa não conta duas vezes', () => {
+    const manual = lanc({ data: '2027-01-05', valor: 1200, categoriaId: 10, status: 'previsto' })
+    const f = calcularFolego([conta], [mercado], [manual], [aluguel], [], hoje)
+    expect(f.previstasExtras30d).toBe(0)
+    expect(f.necessidadeSemReceita).toBe(1200) // só a fixa
+
+    // Segunda manual igual: uma ocorrência absorve uma manual; a outra é
+    // um segundo gasto de verdade e continua contando.
+    const duas = calcularFolego([conta], [mercado], [manual, { ...manual }], [aluguel], [], hoje)
+    expect(duas.previstasExtras30d).toBe(1200)
+    expect(duas.necessidadeSemReceita).toBe(2400)
+  })
+
+  it('manual com categoria ou data diferente da ocorrência conta normalmente', () => {
+    const outraCategoria = calcularFolego([conta], [mercado, lazer], [
+      lanc({ data: '2027-01-05', valor: 1200, categoriaId: 11, status: 'previsto' }),
+    ], [aluguel], [], hoje)
+    expect(outraCategoria.previstasExtras30d).toBe(1200)
+    expect(outraCategoria.necessidadeSemReceita).toBe(2400)
+
+    const outraData = calcularFolego([conta], [mercado], [
+      lanc({ data: '2027-01-06', valor: 1200, categoriaId: 10, status: 'previsto' }),
+    ], [aluguel], [], hoje)
+    expect(outraData.previstasExtras30d).toBe(1200)
+    expect(outraData.necessidadeSemReceita).toBe(2400)
+
+    const outroValor = calcularFolego([conta], [mercado], [
+      lanc({ data: '2027-01-05', valor: 1250, categoriaId: 10, status: 'previsto' }),
+    ], [aluguel], [], hoje)
+    expect(outroValor.previstasExtras30d).toBe(1250)
+    expect(outroValor.necessidadeSemReceita).toBe(2450)
   })
 })
