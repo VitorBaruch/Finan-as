@@ -322,7 +322,7 @@ export async function criptografarPayload(
   return concatenar(cabecalho, chaveServidor, cifrado)
 }
 
-/** Envia um push. Retorna o status HTTP do serviço de push. */
+/** Envia um push Web Push (VAPID). Retorna o status HTTP do serviço de push. */
 export async function enviarPush(
   aparelho: AparelhoAviso,
   mensagem: MensagemAviso,
@@ -343,6 +343,131 @@ export async function enviarPush(
     },
     body: corpo as BodyInit,
   })
+  return resposta.status
+}
+
+// ---------------------------------------------------------------------------
+// Firebase Cloud Messaging HTTP v1 (Android nativo, fcm://android/<token>)
+// ---------------------------------------------------------------------------
+
+export const PREFIXO_FCM = 'fcm://android/'
+
+export interface ContaServicoFcm {
+  project_id: string
+  client_email: string
+  private_key: string
+}
+
+export function ehEndpointFcm(endpoint: string): boolean {
+  return endpoint.startsWith(PREFIXO_FCM) && endpoint.length > PREFIXO_FCM.length
+}
+
+export function extrairTokenFcm(endpoint: string): string {
+  return endpoint.slice(PREFIXO_FCM.length)
+}
+
+function pemParaDer(pem: string): Uint8Array {
+  const limpo = pem
+    .replace(/-----BEGIN [A-Z ]+-----/g, '')
+    .replace(/-----END [A-Z ]+-----/g, '')
+    .replace(/\s+/g, '')
+  const binario = atob(limpo)
+  const bytes = new Uint8Array(binario.length)
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
+  return bytes
+}
+
+/**
+ * Monta um JWT RS256 para trocar por access_token OAuth2 do Google (FCM v1).
+ * A chave privada vem só do secret FCM_SERVICE_ACCOUNT_JSON no Supabase.
+ */
+export async function criarJwtOAuthFcm(
+  conta: ContaServicoFcm,
+  agoraSegundos: number = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const chave = await crypto.subtle.importKey(
+    'pkcs8',
+    pemParaDer(conta.private_key) as BufferSource,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const cabecalho = textoParaBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
+  const corpo = textoParaBase64Url(
+    JSON.stringify({
+      iss: conta.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: agoraSegundos,
+      exp: agoraSegundos + 3600,
+    }),
+  )
+  const assinatura = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    chave,
+    new TextEncoder().encode(`${cabecalho}.${corpo}`),
+  )
+  return `${cabecalho}.${corpo}.${bytesParaBase64Url(new Uint8Array(assinatura))}`
+}
+
+async function obterAccessTokenFcm(conta: ContaServicoFcm): Promise<string> {
+  const assertion = await criarJwtOAuthFcm(conta)
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  })
+  if (!resp.ok) throw new Error(`OAuth FCM falhou (${resp.status})`)
+  const json = (await resp.json()) as { access_token?: string }
+  if (!json.access_token) throw new Error('OAuth FCM sem access_token')
+  return json.access_token
+}
+
+/** Envia uma notificação FCM HTTP v1 para um aparelho Android. Retorna status HTTP. */
+export async function enviarPushFcm(
+  tokenFcm: string,
+  mensagem: MensagemAviso & { tipo?: 'vencimento' | 'reuniao' | 'ponto' },
+  projectId: string,
+  accessToken: string,
+): Promise<number> {
+  const canal = mensagem.tipo === 'reuniao' || mensagem.tipo === 'ponto' ? 'lembretes' : 'vencimentos'
+  const resposta = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: {
+          token: tokenFcm,
+          notification: {
+            title: mensagem.titulo,
+            body: mensagem.corpo,
+          },
+          android: {
+            ttl: '43200s',
+            collapse_key: mensagem.tag,
+            notification: {
+              channel_id: canal,
+              tag: mensagem.tag,
+              icon: 'ic_stat_financas',
+              color: '#2A065E',
+            },
+          },
+          data: {
+            url: mensagem.url,
+            tag: mensagem.tag,
+            tipo: mensagem.tipo ?? 'vencimento',
+          },
+        },
+      }),
+    },
+  )
   return resposta.status
 }
 
@@ -449,8 +574,28 @@ if (deno?.serve) {
       porUsuario.set(lancamento.user_id, lista)
     }
 
+    let contaFcm: ContaServicoFcm | null = null
+    const fcmJsonBruto = deno.env.get('FCM_SERVICE_ACCOUNT_JSON') ?? ''
+    if (fcmJsonBruto) {
+      try {
+        const parsed = JSON.parse(fcmJsonBruto) as Partial<ContaServicoFcm>
+        if (parsed.project_id && parsed.client_email && parsed.private_key) {
+          contaFcm = {
+            project_id: parsed.project_id,
+            client_email: parsed.client_email,
+            private_key: parsed.private_key,
+          }
+        }
+      } catch {
+        contaFcm = null
+      }
+    }
+
+    let accessTokenFcm: string | null = null
     let usuariosAvisados = 0
     let enviados = 0
+    let enviadosFcm = 0
+    let fcmNaoConfigurado = 0
     let expiradosRemovidos = 0
     let falhas = 0
 
@@ -458,13 +603,33 @@ if (deno?.serve) {
       const mensagem = montarMensagemAviso(porUsuario.get(aparelho.user_id) ?? [], hojeIso)
       if (!mensagem) continue
       if (dryRun) {
-        enviados += 1
+        if (ehEndpointFcm(aparelho.endpoint)) enviadosFcm += 1
+        else enviados += 1
         continue
       }
       try {
-        const status = await enviarPush(aparelho, mensagem, vapid)
+        let status: number
+        if (ehEndpointFcm(aparelho.endpoint)) {
+          if (!contaFcm) {
+            fcmNaoConfigurado += 1
+            continue
+          }
+          if (!accessTokenFcm) {
+            accessTokenFcm = await obterAccessTokenFcm(contaFcm)
+          }
+          status = await enviarPushFcm(
+            extrairTokenFcm(aparelho.endpoint),
+            { ...mensagem, tipo: 'vencimento' },
+            contaFcm.project_id,
+            accessTokenFcm,
+          )
+        } else {
+          status = await enviarPush(aparelho, mensagem, vapid)
+        }
+
         if (status >= 200 && status < 300) {
-          enviados += 1
+          if (ehEndpointFcm(aparelho.endpoint)) enviadosFcm += 1
+          else enviados += 1
         } else if (status === 404 || status === 410) {
           // Assinatura morta (app desinstalado, permissão revogada): apaga.
           const remocao = await fetch(
@@ -495,6 +660,8 @@ if (deno?.serve) {
       aparelhos: aparelhos.length,
       usuariosComAviso: usuariosAvisados,
       enviados,
+      enviadosFcm,
+      fcmNaoConfigurado,
       expiradosRemovidos,
       falhas,
     })

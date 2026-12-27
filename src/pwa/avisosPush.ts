@@ -1,4 +1,10 @@
+import { Capacitor } from '@capacitor/core'
 import { supabase } from '../cloud/supabaseClient'
+import {
+  ativarPushNativo,
+  desativarPushNativo,
+  verificarEstadoPushNativo,
+} from '../nativo/pushNativo'
 
 /**
  * Avisos de vencimento com o app fechado (Web Push).
@@ -152,6 +158,9 @@ async function assinaturaAtual(): Promise<PushSubscription | null> {
 
 /** Estado atual para a tela. Não pede permissão nem cria assinatura. */
 export async function verificarEstadoAvisos(logado: boolean): Promise<EstadoAvisos> {
+  if (Capacitor.isNativePlatform()) {
+    return verificarEstadoPushNativo(logado)
+  }
   const suporte = suporteAvisos(ambienteAtual())
   const configurado = Boolean(supabase) && chavePublicaValida(CHAVE_PUBLICA_AVISOS)
   if (suporte !== 'ok' || !configurado) {
@@ -210,6 +219,10 @@ export function linhaDoAparelho(
  * para a tela quando algo impede.
  */
 export async function ativarAvisosNesteAparelho(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await ativarPushNativo()
+    return
+  }
   const suporte = suporteAvisos(ambienteAtual())
   if (suporte === 'precisa-tela-inicial') {
     throw new Error(
@@ -261,6 +274,10 @@ export async function ativarAvisosNesteAparelho(): Promise<void> {
 
 /** Desativa neste aparelho: apaga da conta e cancela a assinatura local. */
 export async function desativarAvisosNesteAparelho(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await desativarPushNativo()
+    return
+  }
   const assinatura = await assinaturaAtual()
   if (!assinatura) return
   if (supabase) {

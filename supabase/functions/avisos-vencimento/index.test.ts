@@ -4,7 +4,10 @@ import {
   bytesParaBase64Url,
   criarJwtVapid,
   criptografarPayload,
+  ehEndpointFcm,
   enviarPush,
+  enviarPushFcm,
+  extrairTokenFcm,
   formatBRLSimples,
   hojeSaoPaulo,
   montarMensagemAviso,
@@ -279,5 +282,52 @@ describe('enviarPush', () => {
     // Cabeçalho aes128gcm (86 bytes) + texto cifrado; nada legível.
     expect(corpo.length).toBeGreaterThan(86)
     expect(new TextDecoder().decode(corpo)).not.toContain('Luz')
+  })
+})
+
+describe('FCM HTTP v1 (Android nativo)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('distingue endpoint FCM de Web Push sem alterar tabela', () => {
+    expect(ehEndpointFcm('fcm://android/token_xyz')).toBe(true)
+    expect(extrairTokenFcm('fcm://android/token_xyz')).toBe('token_xyz')
+    expect(ehEndpointFcm('https://fcm.googleapis.com/fcm/send/abc')).toBe(false)
+    expect(ehEndpointFcm('fcm://android/')).toBe(false)
+  })
+
+  it('posta payload FCM v1 com canal, tag e rota de destino', async () => {
+    let capturado: { url: string; init: RequestInit } | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        capturado = { url, init }
+        return new Response(JSON.stringify({ name: 'projects/p/messages/1' }), { status: 200 })
+      }),
+    )
+
+    const status = await enviarPushFcm(
+      'token_android_123',
+      {
+        titulo: 'Contas vencem hoje',
+        corpo: '1 conta · R$ 150,50 (Luz)',
+        tag: 'vencimentos-2026-12-27',
+        url: '/#/vencimentos',
+        tipo: 'vencimento',
+      },
+      'meu-projeto-fcm',
+      'ya29.access_token_teste',
+    )
+
+    expect(status).toBe(200)
+    expect(capturado!.url).toBe(
+      'https://fcm.googleapis.com/v1/projects/meu-projeto-fcm/messages:send',
+    )
+    const body = JSON.parse(capturado!.init.body as string) as {
+      message: { token: string; android: { notification: { channel_id: string } }; data: { tipo: string; url: string } }
+    }
+    expect(body.message.token).toBe('token_android_123')
+    expect(body.message.android.notification.channel_id).toBe('vencimentos')
+    expect(body.message.data.tipo).toBe('vencimento')
+    expect(body.message.data.url).toBe('/#/vencimentos')
   })
 })

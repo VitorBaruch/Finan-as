@@ -28,3 +28,10 @@ dist-ssr
 .env.*
 !.env.example
 !.env.production
+
+# Segredos Android / Firebase (nunca no repositório)
+android/app/google-services.json
+android/local.properties
+keystore.properties
+*.jks
+*.keystore
