@@ -9,6 +9,7 @@ import type {
   RegraCategorizacao,
   TitularCadastro,
 } from '../domain/types'
+import type { EstadoPlanoDividas } from '../domain/planejadorDividas'
 import type {
   AjustesTrabalho,
   EmpresaTrabalho,
@@ -46,6 +47,7 @@ export type TabelaNuvem =
   | 'titulares'
   | 'empresas_trabalho'
   | 'preferencias_usuario'
+  | 'plano_dividas'
 
 /** Ordem de envio/download respeitando as FKs remotas (categorias e contas primeiro). */
 export const ORDEM_TABELAS: TabelaNuvem[] = [
@@ -66,6 +68,8 @@ export const ORDEM_TABELAS: TabelaNuvem[] = [
   'ponto_registros',
   'freelances',
   'ponto_pagamentos',
+  // Planejador de Dívidas: linha única com o estado em jsonb, sem FK.
+  'plano_dividas',
 ]
 
 /** Nome da tabela correspondente no Dexie. */
@@ -85,6 +89,7 @@ export const TABELA_LOCAL: Record<TabelaNuvem, string> = {
   titulares: 'titulares',
   empresas_trabalho: 'empresasTrabalho',
   preferencias_usuario: 'preferenciasUsuario',
+  plano_dividas: 'planoDividas',
 }
 
 type Linha = Record<string, unknown>
@@ -205,6 +210,10 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
       const pref = local as unknown as { chave: string; valor: Record<string, unknown> }
       return { ...base, chave: pref.chave, valor: pref.valor }
     }
+    case 'plano_dividas': {
+      const plano = local as unknown as { dados: EstadoPlanoDividas }
+      return { ...base, dados: plano.dados }
+    }
     case 'ponto_pagamentos': {
       const pg = local as unknown as PagamentoConfirmado
       return {
@@ -310,6 +319,8 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
       }
     case 'preferencias_usuario':
       return { id, chave: remoto.chave, valor: (remoto.valor as Record<string, unknown>) ?? {} }
+    case 'plano_dividas':
+      return { id, dados: (remoto.dados as EstadoPlanoDividas) ?? {} }
     case 'ponto_pagamentos':
       return {
         id, empresaId: remoto.empresa_id == null ? undefined : num(remoto.empresa_id),

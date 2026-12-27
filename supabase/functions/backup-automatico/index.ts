@@ -128,6 +128,8 @@ export const TABELAS_BACKUP: TabelaBackup[] = [
   { nome: 'banco_contas', colunas: '*', ordem: 'id' },
   { nome: 'banco_transacoes', colunas: '*', ordem: 'id' },
   { nome: 'banco_sincronizacoes', colunas: '*', ordem: 'id' },
+  // Planejador de Dívidas (linha única, estado em jsonb)
+  { nome: 'plano_dividas', colunas: '*', ordem: 'id' },
   // O próprio backup: administradores e histórico de execuções
   // (a linha da execução atual entra só no backup seguinte).
   { nome: 'backup_administradores', colunas: '*', ordem: 'user_id' },

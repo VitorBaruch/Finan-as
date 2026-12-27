@@ -20,6 +20,7 @@ import type {
   SimulacaoFinanciamento,
   TitularCadastro,
 } from '../domain/types'
+import type { EstadoPlanoDividas } from '../domain/planejadorDividas'
 import type {
   AjustesTrabalho,
   EmpresaTrabalho,
@@ -51,6 +52,12 @@ export interface PreferenciaUsuario {
   id?: number
   chave: string
   valor: Record<string, unknown>
+}
+
+/** Estado do Planejador de Dívidas (linha única; ver src/cloud/planoDividas.ts). */
+export interface PlanoDividasLocal {
+  id?: number
+  dados: EstadoPlanoDividas
 }
 
 export const db = new Dexie('financas-familiares') as Dexie & {
@@ -87,6 +94,8 @@ export const db = new Dexie('financas-familiares') as Dexie & {
   empresasTrabalho: EntityTable<EmpresaTrabalho, 'id'>
   // Preferências do usuário sincronizadas (ex.: avisos de segurança).
   preferenciasUsuario: EntityTable<PreferenciaUsuario, 'id'>
+  // Planejador de Dívidas: estado do plano (linha única, jsonb na nuvem).
+  planoDividas: EntityTable<PlanoDividasLocal, 'id'>
 }
 
 db.version(1).stores({
@@ -357,4 +366,36 @@ db.version(15).stores({
   titulares: '++id, nome',
   empresasTrabalho: '++id, nome, atual',
   preferenciasUsuario: '++id, chave',
+})
+
+// Planejador de Dívidas: só acrescenta a linha única do estado do plano;
+// nenhuma tabela existente muda.
+db.version(16).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+  titulares: '++id, nome',
+  empresasTrabalho: '++id, nome, atual',
+  preferenciasUsuario: '++id, chave',
+  planoDividas: '++id',
 })

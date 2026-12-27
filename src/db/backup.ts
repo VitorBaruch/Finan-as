@@ -1,4 +1,4 @@
-import { db } from './db'
+import { db, type PlanoDividasLocal } from './db'
 import type {
   Categoria,
   ConfiguracaoImpostos,
@@ -47,6 +47,7 @@ export interface BackupDados {
   pontoPagamentos?: PagamentoConfirmado[]
   titulares?: TitularCadastro[]
   empresasTrabalho?: EmpresaTrabalho[]
+  planoDividas?: PlanoDividasLocal[]
   // Não inclui "auditoria" de propósito: a trilha de auditoria é um histórico local desse navegador, e restaurar
   // um backup já é, em si, um evento novo — não faz sentido herdar (nem duplicar) o histórico de outro momento/navegador.
 }
@@ -88,6 +89,7 @@ export async function montarBackup(): Promise<BackupDados> {
     pontoPagamentos,
     titulares,
     empresasTrabalho,
+    planoDividas,
   ] = await Promise.all([
     db.contas.toArray(),
     db.categorias.toArray(),
@@ -106,6 +108,7 @@ export async function montarBackup(): Promise<BackupDados> {
     db.pontoPagamentos.toArray(),
     db.titulares.toArray(),
     db.empresasTrabalho.toArray(),
+    db.planoDividas.toArray(),
   ])
 
   const anexos: AnexoBackup[] = await Promise.all(
@@ -140,6 +143,7 @@ export async function montarBackup(): Promise<BackupDados> {
     pontoPagamentos,
     titulares,
     empresasTrabalho,
+    planoDividas,
   }
 }
 
@@ -204,6 +208,7 @@ export async function restaurarBackup(json: unknown): Promise<void> {
     db.pontoPagamentos,
     db.titulares,
     db.empresasTrabalho,
+    db.planoDividas,
   ]
 
   await db.transaction('rw', tabelas, async () => {
@@ -233,6 +238,7 @@ export async function restaurarBackup(json: unknown): Promise<void> {
       restaurarTabelaOpcional(db.pontoPagamentos, json.pontoPagamentos),
       restaurarTabelaOpcional(db.titulares, json.titulares),
       restaurarTabelaOpcional(db.empresasTrabalho, json.empresasTrabalho),
+      restaurarTabelaOpcional(db.planoDividas, json.planoDividas),
     ])
     // Sempre limpa (mesmo sem anexos no backup): como os lançamentos são recriados com os IDs originais do
     // backup, manter anexos antigos aqui os deixaria "grudados" em lançamentos errados que calharem de reusar o mesmo ID.
@@ -273,6 +279,7 @@ export async function limparTodosOsDados(): Promise<void> {
     db.auditoria,
     db.titulares,
     db.empresasTrabalho,
+    db.planoDividas,
   ]
 
   await db.transaction('rw', tabelas, async () => {
@@ -295,6 +302,7 @@ export async function limparTodosOsDados(): Promise<void> {
       db.auditoria.clear(),
       db.titulares.clear(),
     db.empresasTrabalho.clear(),
+      db.planoDividas.clear(),
     ])
   })
 }
