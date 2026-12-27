@@ -37,8 +37,11 @@ const config: CapacitorConfig = {
       backgroundColor: '#2a065e',
     },
     LocalNotifications: {
-      smallIcon: 'ic_stat_icon_config_sample',
+      smallIcon: 'ic_stat_financas',
       iconColor: '#9333ea',
+    },
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
     },
   },
 }

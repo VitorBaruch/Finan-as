@@ -1,10 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { storageSessaoSegura } from '../nativo/sessaoSegura'
 
 /**
  * Cliente Supabase configurado só por variáveis de ambiente do Vite.
  * A chave anon/publishable é pública por desenho (a proteção real é o RLS
  * no banco); nunca coloque service_role ou segredo do Stripe aqui.
  * Sem as variáveis, o app roda 100% local, como antes.
+ *
+ * No app Android (Capacitor), `storageSessaoSegura` guarda a sessão cifrada
+ * no Android Keystore; no navegador/PWA, delega ao localStorage normalmente.
  */
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -13,6 +17,11 @@ export const nuvemConfigurada = Boolean(url && anonKey)
 
 export const supabase: SupabaseClient | null = nuvemConfigurada
   ? createClient(url!, anonKey!, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: storageSessaoSegura,
+      },
     })
   : null

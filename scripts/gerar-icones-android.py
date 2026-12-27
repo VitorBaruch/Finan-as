@@ -9,7 +9,7 @@ ou quando o logo mudar: python3 scripts/gerar-icones-android.py
 import os
 from PIL import Image, ImageDraw
 
-BASE = os.path.expanduser('~/workspace/financas-familia/codigo')
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(BASE, 'android/app/src/main/res')
 logo = Image.open(os.path.join(BASE, 'public/icons/icon-maskable-512.png')).convert('RGBA')
 FUNDO = (42, 6, 94, 255)  # #2a065e

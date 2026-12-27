@@ -1,5 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { rotaDeDeepLink } from './deepLink'
+import { iniciarListenersPushNativo } from './pushNativo'
+import { hidratarSessaoSegura } from './sessaoSegura'
 
 /**
  * Ponte com o app instalável (Capacitor). No navegador/PWA tudo aqui
@@ -125,11 +127,28 @@ export async function iniciarNativo(): Promise<void> {
     if (lancamento?.url) abrirUrl(lancamento.url)
     await App.addListener('appUrlOpen', (evento) => abrirUrl(evento.url))
 
+    // Hidrata a sessão cifrada do Android Keystore antes do React montar.
+    await hidratarSessaoSegura()
+
+    // Listeners de clique em notificações FCM e lembretes locais.
+    await iniciarListenersPushNativo()
+
     // Botão voltar do Android: volta na navegação interna; na raiz,
     // minimiza em vez de fechar e perder o estado.
     await App.addListener('backButton', ({ canGoBack }) => {
       if (canGoBack || window.location.hash.length > 2) window.history.back()
       else void App.minimizeApp()
+    })
+
+    // Retrava com biometria ao voltar do segundo plano após 60s fora.
+    let saiuEm = 0
+    await App.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) {
+        saiuEm = Date.now()
+      } else if (saiuEm > 0 && Date.now() - saiuEm > 60_000) {
+        saiuEm = 0
+        void travarComBiometria()
+      }
     })
 
     await travarComBiometria()
