@@ -11,6 +11,7 @@ import { CardDadosVelhos } from '../../components/CardDadosVelhos'
 import { DicaSegurancaCard } from '../../components/DicaSegurancaCard'
 import { PrimeirosPassosCard } from '../../components/PrimeirosPassosCard'
 import { BancoConectadoHojeCard } from '../../components/BancoConectadoCard'
+import { MovimentoDoDiaCard } from '../../components/MovimentoDoDiaCard'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
@@ -200,6 +201,8 @@ export default function Hoje() {
               livre. Cartão não é dinheiro grátis: a fatura já desconta daqui.
             </p>
           </Card></div>
+
+          <MovimentoDoDiaCard contas={contas} categorias={categorias} lancamentos={lancamentos} />
 
           <PrimeirosPassosCard />
 

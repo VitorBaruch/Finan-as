@@ -79,6 +79,11 @@ export default function Lancamentos() {
   const [prefillPendente, setPrefillPendente] = useState<PrefillLancamento | null>(
     (location.state as { prefill?: PrefillLancamento } | null)?.prefill ?? null,
   )
+  // Toque para editar vindo de outra tela (ex.: movimento do dia na Hoje):
+  // abre o formulário já preenchido com aquele lançamento.
+  const [editarIdPendente, setEditarIdPendente] = useState<number | null>(
+    (location.state as { editarId?: number } | null)?.editarId ?? null,
+  )
 
   useEffect(() => {
     if (!prefillPendente || !categorias) return
@@ -95,6 +100,18 @@ export default function Lancamentos() {
     setPrefillPendente(null)
     navigate(location.pathname, { replace: true })
   }, [prefillPendente, categorias, location.pathname, navigate])
+
+  useEffect(() => {
+    if (editarIdPendente == null || !lancamentos) return
+    const alvo = lancamentos.find((l) => l.id === editarIdPendente)
+    setEditarIdPendente(null)
+    navigate(location.pathname, { replace: true })
+    if (!alvo) return
+    setFiltroMes(alvo.data.slice(0, 7))
+    editar(alvo)
+    window.scrollTo({ top: 0 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editarIdPendente, lancamentos, location.pathname, navigate])
 
   // Repetir último: ao digitar uma descrição igual a um lançamento anterior, preenche categoria/conta/valor/titular
   // com o que foi usado da última vez — só quando esses campos ainda estão nos valores padrão (não sobrescreve o
