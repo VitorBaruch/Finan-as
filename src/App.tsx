@@ -52,6 +52,7 @@ const Balanco = lazy(() => import('./pages/nova/Balanco'))
 const Folego = lazy(() => import('./pages/nova/Folego'))
 const MeuTrabalho = lazy(() => import('./pages/nova/MeuTrabalho'))
 const Convite = lazy(() => import('./pages/Convite'))
+const OAuthConsent = lazy(() => import('./pages/OAuthConsent'))
 const Investimentos = lazy(() => import('./pages/avancado/Investimentos'))
 const AvAposentadoria = lazy(() => import('./pages/avancado/Aposentadoria'))
 const AvIrpf = lazy(() => import('./pages/avancado/Irpf'))
@@ -98,6 +99,7 @@ export default function App() {
           <RetomarConvitePendente />
           <Suspense fallback={<p className="px-4 py-10 text-sm text-ink-secondary">Carregando…</p>}>
           <Routes>
+            <Route path="oauth/consent" element={<OAuthConsent />} />
             <Route path="convite/:codigo" element={<Convite tipo="familia" />} />
             <Route path="convite-consultor/:codigo" element={<Convite tipo="consultor" />} />
             <Route element={<Layout />}>

@@ -1,7 +1,9 @@
 /**
  * MCP remoto do Finanças da Família (Streamable HTTP, stateless, JSON-RPC 2.0).
- * Autenticação: chave pessoal revogável (Bearer ffmcp_...), hash SHA-256 em
- * mcp_chaves. Cada chave enxerga só os dados do dono/família da pessoa.
+ * Autenticação: OAuth 2.1 do Supabase Auth (Gemini/Claude, descoberta
+ * RFC 9728 + DCR/PKCE no servidor de autorização) ou, como alternativa,
+ * chave pessoal revogável (Bearer ffmcp_...), hash SHA-256 em mcp_chaves.
+ * Cada pessoa enxerga só os dados do dono/família dela.
  * Escrita exige confirmar=true e acesso de escrita na família.
  * Nunca apaga, nunca move dinheiro, nunca recomenda investimento.
  * Cálculos vêm de src/domain (mesmo motor do app, sem duplicar).
@@ -18,20 +20,21 @@ import { saldoConta } from '../../../src/domain/reports.ts'
 import { paraLocal, paraRemoto } from '../../../src/cloud/mapping.ts'
 
 type Json = Record<string, unknown>
-const PROTOCOLO = '2025-03-26'
+const PROTOCOLOS_SUPORTADOS = ['2025-11-25', '2025-06-18', '2025-03-26']
+const PROTOCOLO = PROTOCOLOS_SUPORTADOS[0]
 
 export const FERRAMENTAS = [
-  { name: 'livre_por_dia', description: 'Quanto a família pode gastar por dia até o próximo dinheiro entrar, com a conta aberta. Estimativa de planejamento.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'vencimentos', description: 'Contas vencidas e a vencer nos próximos dias, com id para marcar_pago.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'Horizonte em dias (padrão 30, máx 90)' } } } },
-  { name: 'orcamento', description: 'Orçamento do mês por categoria: limite, gasto, previsto e folga projetada.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } },
-  { name: 'folego', description: 'Fôlego do mês: quanto guardar para passar 30 dias sem faltar, inclusive com contas +25%. Estimativa.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'dividas', description: 'Inventário de dívidas sem dupla contagem, com alertas de atraso. Não recomenda produto financeiro.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'casal_acerto', description: 'Acerto do mês entre os dois titulares (50/50) e gasto de cada um.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } },
-  { name: 'meu_trabalho_resumo', description: 'Ponto do mês: já ganhou, fechamento estimado, próximos pagamentos e freelance. Estimativa.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'investimentos_resumo', description: 'Posições consolidadas (manual + banco conectado), alocação e vencimentos. Só leitura, sem recomendação de investimento.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'lancar_texto', description: 'Lança gasto/receita por texto, ex. "Uber 25,90". Sem confirmar=true, devolve só a prévia do que entendeu.', inputSchema: { type: 'object', required: ['texto'], properties: { texto: { type: 'string' }, conta_nome: { type: 'string' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean', description: 'true só depois de a pessoa aprovar a prévia' } } } },
-  { name: 'marcar_pago', description: 'Marca uma conta prevista como paga/realizada. Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd do pagamento' }, confirmar: { type: 'boolean' } } } },
-  { name: 'bater_ponto', description: 'Registra batida de ponto de hoje (entrada, almoco, retorno, saida). Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['batida'], properties: { batida: { type: 'string', enum: ['entrada', 'almoco', 'retorno', 'saida'] }, hora: { type: 'string', description: 'HH:MM (padrão agora, São Paulo)' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean' } } } },
+  { name: 'livre_por_dia', description: 'Quanto a família pode gastar por dia até o próximo dinheiro entrar, com a conta aberta. Estimativa de planejamento.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'vencimentos', description: 'Contas vencidas e a vencer nos próximos dias, com id para marcar_pago.', inputSchema: { type: 'object', properties: { dias: { type: 'number', description: 'Horizonte em dias (padrão 30, máx 90)' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'orcamento', description: 'Orçamento do mês por categoria: limite, gasto, previsto e folga projetada.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'folego', description: 'Fôlego do mês: quanto guardar para passar 30 dias sem faltar, inclusive com contas +25%. Estimativa.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'dividas', description: 'Inventário de dívidas sem dupla contagem, com alertas de atraso. Não recomenda produto financeiro.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'casal_acerto', description: 'Acerto do mês entre os dois titulares (50/50) e gasto de cada um.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'meu_trabalho_resumo', description: 'Ponto do mês: já ganhou, fechamento estimado, próximos pagamentos e freelance. Estimativa.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'investimentos_resumo', description: 'Posições consolidadas (manual + banco conectado), alocação e vencimentos. Só leitura, sem recomendação de investimento.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'lancar_texto', description: 'Lança gasto/receita por texto, ex. "Uber 25,90". Sem confirmar=true, devolve só a prévia do que entendeu.', inputSchema: { type: 'object', required: ['texto'], properties: { texto: { type: 'string' }, conta_nome: { type: 'string' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean', description: 'true só depois de a pessoa aprovar a prévia' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: 'marcar_pago', description: 'Marca uma conta prevista como paga/realizada. Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd do pagamento' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: 'bater_ponto', description: 'Registra batida de ponto de hoje (entrada, almoco, retorno, saida). Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['batida'], properties: { batida: { type: 'string', enum: ['entrada', 'almoco', 'retorno', 'saida'] }, hora: { type: 'string', description: 'HH:MM (padrão agora, São Paulo)' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
 ] as const
 
 export async function sha256Hex(texto: string): Promise<string> {
@@ -58,29 +61,84 @@ async function rest(caminho: string, init: RequestInit = {}): Promise<any> {
   return texto ? JSON.parse(texto) : null
 }
 
-interface Contexto { userId: string; donoId: string; acesso: string; chaveId: string; escopos: string[] }
+interface Contexto { userId: string; donoId: string; acesso: string; chaveId: string | null; escopos: string[]; origem: 'oauth' | 'chave' }
 
-async function autenticar(req: Request): Promise<Contexto | null> {
-  const auth = req.headers.get('authorization') ?? ''
-  const chave = auth.replace(/^Bearer\s+/i, '').trim()
-  if (!chave.startsWith('ffmcp_') || chave.length < 30) return null
-  const hash = await sha256Hex(chave)
-  const linhas = await rest(`mcp_chaves?chave_hash=eq.${hash}&revogada_em=is.null&select=id,user_id,escopos`)
-  if (!linhas?.length) return null
-  const k = linhas[0]
-  let donoId = k.user_id as string
+export function recursoMcp(): string {
+  const base = (urlBase() ?? 'https://exemplo.supabase.co').replace(/\/$/, '')
+  return `${base}/functions/v1/mcp`
+}
+export function urlMetadadosRecurso(): string {
+  return `${recursoMcp()}/.well-known/oauth-protected-resource`
+}
+export function metadadosRecurso(): Json {
+  const base = (urlBase() ?? 'https://exemplo.supabase.co').replace(/\/$/, '')
+  return {
+    resource: recursoMcp(),
+    authorization_servers: [`${base}/auth/v1`],
+    scopes_supported: ['openid', 'email'],
+    bearer_methods_supported: ['header'],
+    resource_name: 'Finanças da Família',
+    resource_documentation: 'https://financas-da-familia-gules.vercel.app/#/configuracoes',
+  }
+}
+function desafioOAuth(): string {
+  return `Bearer resource_metadata="${urlMetadadosRecurso()}", scope="openid email"`
+}
+
+async function contextoDoUsuario(userId: string, chaveId: string | null, escopos: string[], origem: Contexto['origem']): Promise<Contexto> {
+  let donoId = userId
   let acesso = 'dono'
-  const membros = await rest(`familia_membros?user_id=eq.${k.user_id}&select=familia_id,acesso`)
+  const membros = await rest(`familia_membros?user_id=eq.${userId}&select=familia_id,acesso`)
   if (membros?.length) {
     const familias = await rest(`familias?id=eq.${membros[0].familia_id}&select=dono_user_id`)
     if (familias?.length) { donoId = familias[0].dono_user_id; acesso = membros[0].acesso }
   }
+  return { userId, donoId, acesso, chaveId, escopos, origem }
+}
+
+function decodificarJwt(token: string): Json | null {
+  const partes = token.split('.')
+  if (partes.length !== 3) return null
+  try {
+    const b64 = partes[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '=')))
+  } catch { return null }
+}
+
+/** Token OAuth do Supabase Auth: valida emissor/papel/expiração e confirma no Auth. */
+async function autenticarOAuth(token: string): Promise<Contexto | null> {
+  const claims = decodificarJwt(token)
+  const base = (urlBase() ?? '').replace(/\/$/, '')
+  if (!claims || claims.iss !== `${base}/auth/v1` || claims.role !== 'authenticated') return null
+  if (typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now()) return null
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
+  // Supabase ignora o resource (RFC 8707) e emite aud=authenticated.
+  if (!aud.includes('authenticated') && !aud.includes(recursoMcp())) return null
+  const r = await fetch(`${base}/auth/v1/user`, {
+    headers: { apikey: serviceKey(), Authorization: `Bearer ${token}` },
+  }).catch(() => null)
+  if (!r?.ok) return null
+  const usuario = await r.json().catch(() => null)
+  if (!usuario?.id || usuario.id !== claims.sub) return null
+  return contextoDoUsuario(usuario.id, null, ['leitura', 'escrita_confirmada'], 'oauth')
+}
+
+async function autenticar(req: Request): Promise<Contexto | null> {
+  const auth = req.headers.get('authorization') ?? ''
+  const chave = auth.replace(/^Bearer\s+/i, '').trim()
+  if (!chave) return null
+  if (!chave.startsWith('ffmcp_')) return autenticarOAuth(chave)
+  if (chave.length < 30) return null
+  const hash = await sha256Hex(chave)
+  const linhas = await rest(`mcp_chaves?chave_hash=eq.${hash}&revogada_em=is.null&select=id,user_id,escopos`)
+  if (!linhas?.length) return null
+  const k = linhas[0]
   void rest(`mcp_chaves?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ ultimo_uso_em: new Date().toISOString() }) }).catch(() => {})
-  return { userId: k.user_id, donoId, acesso, chaveId: k.id, escopos: k.escopos ?? ['leitura'] }
+  return contextoDoUsuario(k.user_id, k.id, k.escopos ?? ['leitura'], 'chave')
 }
 
 async function auditar(ctx: Contexto, ferramenta: string, sucesso: boolean, detalhe?: string) {
-  await rest('mcp_auditoria', { method: 'POST', body: JSON.stringify({ user_id: ctx.userId, chave_id: ctx.chaveId, ferramenta, sucesso, detalhe: detalhe?.slice(0, 200) ?? null }) }).catch(() => {})
+  await rest('mcp_auditoria', { method: 'POST', body: JSON.stringify({ user_id: ctx.userId, chave_id: ctx.chaveId, ferramenta, sucesso, detalhe: [ctx.origem, detalhe].filter(Boolean).join(':').slice(0, 200) }) }).catch(() => {})
 }
 
 async function carregar(ctx: Contexto) {
@@ -229,27 +287,75 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
   }
 }
 
-function respostaJson(corpo: unknown, status = 200): Response {
-  return new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
+function respostaJson(corpo: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(corpo), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id, MCP-Protocol-Version',
+      ...headers,
+    },
+  })
+}
+
+function naoAutorizado(id: unknown): Response {
+  return respostaJson(
+    { jsonrpc: '2.0', id, error: { code: -32001, message: 'Entre com sua conta do Finanças da Família para conectar esta IA.' } },
+    401,
+    { 'WWW-Authenticate': desafioOAuth() },
+  )
 }
 
 export async function tratarMcp(req: Request): Promise<Response> {
-  if (req.method === 'GET') return respostaJson({ erro: 'Use POST com JSON-RPC (Streamable HTTP).' }, 405)
+  const caminho = new URL(req.url).pathname.replace(/\/$/, '')
+  // Descoberta RFC 9728: o cliente chega aqui pelo WWW-Authenticate do 401
+  // (a raiz /.well-known do domínio Supabase não é nossa para servir).
+  if (caminho.endsWith('/.well-known/oauth-protected-resource') ||
+      caminho.endsWith('/.well-known/oauth-protected-resource/functions/v1/mcp')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return respostaJson({ erro: 'Use GET.' }, 405)
+    return respostaJson(metadadosRecurso())
+  }
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID',
+      'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id, MCP-Protocol-Version',
+      'Access-Control-Max-Age': '86400',
+    } })
+  }
+  if (req.method === 'GET' || req.method === 'DELETE') {
+    // Streamable HTTP stateless: sem stream SSE nem sessão para encerrar.
+    const ctx = await autenticar(req).catch(() => null)
+    if (!ctx) return naoAutorizado(null)
+    return respostaJson({ erro: 'Servidor stateless: use POST com JSON-RPC.' }, 405, { Allow: 'POST, OPTIONS' })
+  }
   if (req.method !== 'POST') return respostaJson({ erro: 'Método não suportado.' }, 405)
   let msg: Json
   try { msg = await req.json() } catch { return respostaJson({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } }, 400) }
   const id = msg.id ?? null
   const metodo = String(msg.method ?? '')
-  if (metodo.startsWith('notifications/')) return new Response(null, { status: 202 })
+
+  // Sem token, TODA chamada (inclusive initialize) responde 401 com o
+  // ponteiro de descoberta: é assim que Gemini/Claude iniciam o OAuth.
+  const ctx = await autenticar(req).catch(() => null)
+  if (!ctx) return naoAutorizado(id)
+  if (!ctx.escopos.includes('leitura')) {
+    return respostaJson({ jsonrpc: '2.0', id, error: { code: -32001, message: 'Chave sem escopo de leitura.' } }, 403,
+      { 'WWW-Authenticate': `Bearer error="insufficient_scope", scope="openid email", resource_metadata="${urlMetadadosRecurso()}"` })
+  }
+  if (metodo.startsWith('notifications/')) return new Response(null, { status: 202, headers: { 'Access-Control-Allow-Origin': '*' } })
   if (metodo === 'initialize') {
-    return respostaJson({ jsonrpc: '2.0', id, result: { protocolVersion: PROTOCOLO, capabilities: { tools: {} }, serverInfo: { name: 'financas-da-familia', version: '1.0.0' }, instructions: 'Finanças da família em português simples. Estimativas são planejamento, não promessa. Nunca recomende investimento. Escrita só depois de a pessoa aprovar a prévia (confirmar=true).' } })
+    const pedido = String((msg.params as Json | undefined)?.protocolVersion ?? '')
+    return respostaJson({ jsonrpc: '2.0', id, result: {
+      protocolVersion: PROTOCOLOS_SUPORTADOS.includes(pedido) ? pedido : PROTOCOLO,
+      capabilities: { tools: {} },
+      serverInfo: { name: 'financas-da-familia', version: '1.1.0' },
+      instructions: 'Finanças da família em português simples. Estimativas são planejamento, não promessa. Nunca recomende investimento. Escrita só depois de a pessoa aprovar a prévia (confirmar=true).',
+    } }, 200, { 'MCP-Protocol-Version': PROTOCOLOS_SUPORTADOS.includes(pedido) ? pedido : PROTOCOLO })
   }
   if (metodo === 'ping') return respostaJson({ jsonrpc: '2.0', id, result: {} })
-
-  const ctx = await autenticar(req)
-  if (!ctx) return respostaJson({ jsonrpc: '2.0', id, error: { code: -32001, message: 'Chave inválida ou revogada. Gere uma em Configurações → Conectar IA.' } }, 401)
-  if (!ctx.escopos.includes('leitura')) return respostaJson({ jsonrpc: '2.0', id, error: { code: -32001, message: 'Chave sem escopo de leitura.' } }, 403)
-
   if (metodo === 'tools/list') return respostaJson({ jsonrpc: '2.0', id, result: { tools: FERRAMENTAS } })
   if (metodo === 'tools/call') {
     const params = (msg.params ?? {}) as Json

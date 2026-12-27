@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { FERRAMENTAS, hojeSaoPaulo, sha256Hex, tratarMcp } from './index'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FERRAMENTAS, hojeSaoPaulo, metadadosRecurso, sha256Hex, tratarMcp } from './index'
 
 function req(corpo: unknown, auth?: string): Request {
   return new Request('https://exemplo.test/functions/v1/mcp', {
@@ -10,17 +10,59 @@ function req(corpo: unknown, auth?: string): Request {
 }
 
 describe('MCP Finanças da Família', () => {
-  it('initialize responde protocolo e instruções de segurança', async () => {
-    const r = await tratarMcp(req({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }))
-    const j = await r.json()
-    expect(j.result.protocolVersion).toBeTruthy()
-    expect(j.result.instructions).toContain('Nunca recomende investimento')
-    expect(j.result.instructions).toContain('confirmar=true')
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('handshake com chave pessoal: initialize negocia protocolo e tools/list responde', async () => {
+    ;(globalThis as any).Deno = { env: { get: (n: string) => n === 'SUPABASE_URL' ? 'https://exemplo.supabase.co' : 'service' } }
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(
+      String(url).includes('mcp_chaves?chave_hash')
+        ? [{ id: 'k1', user_id: 'u1', escopos: ['leitura', 'escrita_confirmada'] }]
+        : [],
+    ), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    const auth = 'Bearer ffmcp_chave-de-teste-com-mais-de-trinta-caracteres'
+    const init = await tratarMcp(req({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, auth))
+    expect(init.status).toBe(200)
+    expect((await init.json()).result.protocolVersion).toBe('2025-06-18')
+    const lista = await tratarMcp(req({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, auth))
+    expect(lista.status).toBe(200)
+    expect((await lista.json()).result.tools.map((t: any) => t.name)).toContain('livre_por_dia')
+    delete (globalThis as any).Deno
   })
 
-  it('sem chave, tools/list é recusado', async () => {
+  it('sem token, initialize responde 401 com descoberta OAuth (Gemini/Claude)', async () => {
+    const r = await tratarMcp(req({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }))
+    expect(r.status).toBe(401)
+    const desafio = r.headers.get('www-authenticate') ?? ''
+    expect(desafio).toContain('resource_metadata=')
+    expect(desafio).toContain('/.well-known/oauth-protected-resource')
+    expect(desafio).toContain('scope="openid email"')
+    const j = await r.json()
+    expect(JSON.stringify(j)).not.toContain('livre_por_dia')
+  })
+
+  it('descoberta RFC 9728 aponta o Supabase Auth, sem vazar dado', async () => {
+    const r = await tratarMcp(new Request('https://exemplo.test/functions/v1/mcp/.well-known/oauth-protected-resource'))
+    expect(r.status).toBe(200)
+    const j = await r.json()
+    expect(j.resource).toContain('/functions/v1/mcp')
+    expect(j.authorization_servers[0]).toContain('/auth/v1')
+    expect(j.scopes_supported).toEqual(['openid', 'email'])
+    expect(metadadosRecurso().bearer_methods_supported).toEqual(['header'])
+  })
+
+  it('sem chave, tools/list é recusado com o mesmo desafio', async () => {
     const r = await tratarMcp(req({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))
     expect(r.status).toBe(401)
+    expect(r.headers.get('www-authenticate')).toContain('resource_metadata=')
+  })
+
+  it('ferramentas têm anotações de leitura/escrita para o Gemini', () => {
+    for (const f of FERRAMENTAS) {
+      expect(f.annotations.destructiveHint).toBe(false)
+      expect(f.annotations.openWorldHint).toBe(false)
+    }
+    expect(FERRAMENTAS.find((f) => f.name === 'livre_por_dia')!.annotations.readOnlyHint).toBe(true)
+    expect(FERRAMENTAS.find((f) => f.name === 'lancar_texto')!.annotations.readOnlyHint).toBe(false)
   })
 
   it('ferramentas de leitura e escrita confirmada existem, sem apagar nem mover dinheiro', () => {

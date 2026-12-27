@@ -144,22 +144,31 @@ export default function ConectarIaCard() {
         )}
 
         <div className="rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
-          <p className="mb-2 font-semibold text-ink">Como conectar</p>
+          <p className="mb-2 font-semibold text-ink">Gemini ou Claude: só colar o endereço</p>
           <ol className="list-decimal space-y-1 pl-5">
-            <li>Gere a chave acima e copie.</li>
             <li>
-              Na sua IA, adicione um servidor MCP remoto com o endereço{' '}
-              <span className="break-all font-medium text-ink">{URL_MCP}</span> e o cabeçalho{' '}
-              <span className="font-medium text-ink">Authorization: Bearer SUA_CHAVE</span>.
+              Na IA, adicione um servidor MCP remoto / aplicativo conectado personalizado e cole só este endereço:{' '}
+              <span className="break-all font-medium text-ink">{URL_MCP}</span>
             </li>
-            <li>Pergunte: “quanto posso gastar hoje?”</li>
+            <li>Não cole chave nem cabeçalho nessa tela. A IA vai abrir o Finanças da Família para você entrar e aprovar o acesso.</li>
+            <li>Depois de aprovar, pergunte: “quanto posso gastar hoje?”</li>
           </ol>
+          <Button variant="secondary" className="mt-3" onClick={() => copiar(URL_MCP, 'Endereço')}>
+            Copiar endereço
+          </Button>
+          <p className="mt-4 mb-2 font-semibold text-ink">Outras IAs que pedem chave</p>
+          <p>
+            A chave gerada acima é alternativa para clientes que aceitam cabeçalho personalizado
+            (<span className="font-medium text-ink">Authorization: Bearer SUA_CHAVE</span>). Gemini e Claude
+            usam o login acima, sem chave.
+          </p>
           <Button variant="secondary" className="mt-3" onClick={() => copiar(configJson, 'Configuração')}>
-            Copiar configuração pronta
+            Copiar configuração com chave
           </Button>
           <p className="mt-3 text-xs text-ink-muted">
-            Privacidade: a chave fica guardada só como código embaralhado no banco, cada uso fica registrado abaixo e
-            revogar corta o acesso na hora. A IA recebe apenas o resumo que você pediu, nunca sua senha do banco.
+            Privacidade: no login, você aprova cada IA e pode cortar o acesso quando quiser. A chave fica guardada
+            só como código embaralhado no banco, cada uso fica registrado abaixo e revogar corta o acesso na hora.
+            A IA recebe apenas o resumo que você pediu, nunca sua senha do banco.
           </p>
         </div>
 
