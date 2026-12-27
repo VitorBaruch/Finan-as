@@ -14,9 +14,45 @@ import type { EstadoAvisos } from '../pwa/avisosPush'
  * - No PWA/navegador este módulo não é acionado; o Web Push segue intocado.
  */
 
+/**
+ * O push nativo só pode ser acionado num build que incluiu o
+ * `google-services.json` do Firebase. Sem ele, o FirebaseApp não
+ * inicializa e `PushNotifications.register()`/`unregister()` derrubam
+ * o aplicativo no Android com exceção nativa — que nenhum try/catch
+ * em JavaScript captura (foi o fechamento ao tocar em "Ativar avisos"
+ * no APK 1.1.0, compilado sem o arquivo).
+ *
+ * Por isso o caminho é travado por configuração de build: quem compila
+ * o Android com o `google-services.json` presente define
+ * `VITE_FCM_CONFIGURADO=true` no ambiente do build web. Sem isso, a
+ * tela explica a indisponibilidade em vez de fechar o app. Na dúvida,
+ * o padrão seguro é desligado.
+ */
+export function interpretarFlagFcm(valor: string | undefined): boolean {
+  const limpo = (valor ?? '').trim().toLowerCase()
+  return limpo === 'true' || limpo === '1'
+}
+
+export const PUSH_NATIVO_CONFIGURADO = interpretarFlagFcm(
+  import.meta.env.VITE_FCM_CONFIGURADO as string | undefined,
+)
+
+export const MENSAGEM_PUSH_NATIVO_INDISPONIVEL =
+  'Avisos com o app fechado ainda não estão ligados nesta versão do aplicativo Android: falta concluir a configuração do Firebase. O app continua avisando ao abrir, e nada foi perdido.'
+
 export const PREFIXO_ENDPOINT_FCM = 'fcm://android/'
 const CHAVE_TOKEN_FCM = 'financas-familiares:fcm-token'
 const CHAVE_LEMBRETES_LOCAIS = 'financas-familiares:lembretes-nativos'
+
+/** Traduz falha do plugin nativo para texto que a pessoa entende. Pura. */
+export function mensagemErroPushNativo(erro: unknown): string {
+  const texto = erro instanceof Error ? erro.message : String(erro ?? '')
+  if (/not implemented|unavailable|not available|firebase/i.test(texto)) {
+    return MENSAGEM_PUSH_NATIVO_INDISPONIVEL
+  }
+  if (texto.trim()) return texto
+  return 'Não consegui ativar os avisos neste aparelho agora. Tente de novo.'
+}
 
 export type TipoAvisoNativo = 'vencimento' | 'reuniao' | 'ponto'
 
@@ -101,6 +137,9 @@ function salvarTokenLocal(token: string | null): void {
 
 export async function verificarEstadoPushNativo(logado: boolean): Promise<EstadoAvisos> {
   if (!Capacitor.isNativePlatform()) return 'sem-suporte'
+  // Sem Firebase no build, nem consultar o plugin: estado honesto é
+  // indisponível, e o botão de ativar nem aparece.
+  if (!PUSH_NATIVO_CONFIGURADO) return 'indisponivel'
   if (!supabase) return 'indisponivel'
   try {
     const { PushNotifications } = await import('@capacitor/push-notifications')
@@ -118,6 +157,11 @@ export async function ativarPushNativo(): Promise<string> {
   if (!Capacitor.isNativePlatform()) {
     throw new Error('Push nativo disponível apenas no aplicativo instalado.')
   }
+  if (!PUSH_NATIVO_CONFIGURADO) {
+    // Nunca chamar register() sem FirebaseApp: é exceção nativa e
+    // fecha o app. Explicar é o comportamento correto aqui.
+    throw new Error(MENSAGEM_PUSH_NATIVO_INDISPONIVEL)
+  }
   if (!supabase) {
     throw new Error('Avisos ainda não configurados neste app.')
   }
@@ -127,10 +171,17 @@ export async function ativarPushNativo(): Promise<string> {
     throw new Error('Entre na sua conta primeiro: é nela que este aparelho fica guardado.')
   }
 
-  const { PushNotifications } = await import('@capacitor/push-notifications')
-  let perm = await PushNotifications.checkPermissions()
-  if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
-    perm = await PushNotifications.requestPermissions()
+  const { PushNotifications } = await import('@capacitor/push-notifications').catch((e) => {
+    throw new Error(mensagemErroPushNativo(e))
+  })
+  let perm
+  try {
+    perm = await PushNotifications.checkPermissions()
+    if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+      perm = await PushNotifications.requestPermissions()
+    }
+  } catch (e) {
+    throw new Error(mensagemErroPushNativo(e))
   }
   if (perm.receive !== 'granted') {
     throw new Error(
@@ -201,6 +252,9 @@ export async function desativarPushNativo(): Promise<void> {
     }
   }
   salvarTokenLocal(null)
+  // unregister() também chama o FirebaseMessaging: sem Firebase no
+  // build, chamá-lo fecharia o app do mesmo jeito que register().
+  if (!PUSH_NATIVO_CONFIGURADO) return
   try {
     const { PushNotifications } = await import('@capacitor/push-notifications')
     await PushNotifications.unregister().catch(() => {})
@@ -236,23 +290,27 @@ let listenersIniciados = false
 export async function iniciarListenersPushNativo(): Promise<void> {
   if (!Capacitor.isNativePlatform() || listenersIniciados) return
   listenersIniciados = true
+  // Separados de propósito: falha num plugin não pode derrubar o outro,
+  // e o listener de push só entra quando o Firebase está no build.
+  if (PUSH_NATIVO_CONFIGURADO) {
+    try {
+      const { PushNotifications } = await import('@capacitor/push-notifications')
+      await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const rota = rotaParaAvisoNativo(action.notification.data as Record<string, unknown>)
+        window.location.hash = rota.slice(1)
+      })
+    } catch {
+      // Ignora se o plugin não estiver disponível
+    }
+  }
   try {
-    const [{ PushNotifications }, { LocalNotifications }] = await Promise.all([
-      import('@capacitor/push-notifications'),
-      import('@capacitor/local-notifications'),
-    ])
-
-    await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-      const rota = rotaParaAvisoNativo(action.notification.data as Record<string, unknown>)
-      window.location.hash = rota.slice(1)
-    })
-
+    const { LocalNotifications } = await import('@capacitor/local-notifications')
     await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
       const rota = rotaParaAvisoNativo(action.notification.extra as Record<string, unknown>)
       window.location.hash = rota.slice(1)
     })
   } catch {
-    // Ignora se plugins não estiverem disponíveis
+    // Ignora se o plugin não estiver disponível
   }
 }
 

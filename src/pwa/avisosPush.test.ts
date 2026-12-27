@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assinaturaCompativel,
   base64UrlParaBytes,
   chavePublicaValida,
   linhaDoAparelho,
+  mensagemErroAvisosWeb,
   nomeAparelho,
   resolverEstadoAvisos,
   suporteAvisos,
@@ -110,5 +112,31 @@ describe('chave pública e aparelho', () => {
       atualizada_em: '2026-12-26T11:00:00.000Z',
     })
     expect(() => linhaDoAparelho('u', { endpoint: 'x' }, IPHONE)).toThrow()
+  })
+})
+
+describe('falha do Web Push vira texto legível, nunca erro cru do navegador', () => {
+  const dom = (name: string, message: string) => {
+    const e = new Error(message)
+    e.name = name
+    return e
+  }
+
+  it('traduz permissão, SW não ativo, serviço fora e chave inválida', () => {
+    expect(mensagemErroAvisosWeb(dom('NotAllowedError', 'Registration failed - permission denied'))).toMatch(/Permissão negada/)
+    expect(mensagemErroAvisosWeb(dom('InvalidStateError', 'no active Service Worker'))).toMatch(/preparando os avisos/)
+    expect(mensagemErroAvisosWeb(dom('AbortError', 'Registration failed - push service error'))).toMatch(/não respondeu/)
+    expect(mensagemErroAvisosWeb(dom('TypeError', 'The provided applicationServerKey is not valid'))).toMatch(/configuração de avisos/)
+    expect(mensagemErroAvisosWeb(new Error('qualquer coisa'))).toMatch(/Não consegui ativar/)
+    expect(mensagemErroAvisosWeb(null)).toMatch(/Não consegui ativar/)
+  })
+
+  it('assinatura de chave antiga é incompatível e precisa ser refeita', () => {
+    const atual = new Uint8Array([4, 1, 2, 3])
+    expect(assinaturaCompativel(new Uint8Array([4, 1, 2, 3]).buffer, atual)).toBe(true)
+    expect(assinaturaCompativel(new Uint8Array([4, 9, 9, 9]).buffer, atual)).toBe(false)
+    expect(assinaturaCompativel(new Uint8Array([4, 1]).buffer, atual)).toBe(false)
+    expect(assinaturaCompativel(null, atual)).toBe(false)
+    expect(assinaturaCompativel(undefined, atual)).toBe(false)
   })
 })

@@ -34,3 +34,22 @@ describe('pushNativo', () => {
     expect(rotaParaAvisoNativo(undefined)).toBe('#/vencimentos')
   })
 })
+
+describe('trava do push nativo sem Firebase no build', () => {
+  it('flag só liga com true/1 explícito; padrão seguro é desligado', async () => {
+    const { interpretarFlagFcm, mensagemErroPushNativo, MENSAGEM_PUSH_NATIVO_INDISPONIVEL } =
+      await import('./pushNativo')
+    expect(interpretarFlagFcm('true')).toBe(true)
+    expect(interpretarFlagFcm(' TRUE ')).toBe(true)
+    expect(interpretarFlagFcm('1')).toBe(true)
+    expect(interpretarFlagFcm('false')).toBe(false)
+    expect(interpretarFlagFcm('')).toBe(false)
+    expect(interpretarFlagFcm(undefined)).toBe(false)
+    expect(mensagemErroPushNativo(new Error('Default FirebaseApp is not initialized'))).toBe(
+      MENSAGEM_PUSH_NATIVO_INDISPONIVEL,
+    )
+    expect(mensagemErroPushNativo(new Error('plugin is not implemented'))).toBe(
+      MENSAGEM_PUSH_NATIVO_INDISPONIVEL,
+    )
+  })
+})

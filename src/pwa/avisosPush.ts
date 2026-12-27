@@ -134,22 +134,99 @@ function ambienteAtual(): AmbienteAvisos {
   }
 }
 
+/**
+ * Traduz falha do Web Push para texto que a pessoa entende. O erro cru
+ * do navegador vem em inglês técnico ("Registration failed -
+ * permission denied") e parece bug do app; nunca mostrar isso.
+ */
+export function mensagemErroAvisosWeb(erro: unknown): string {
+  const nome = erro instanceof Error ? erro.name : ''
+  const texto = erro instanceof Error ? erro.message : String(erro ?? '')
+  if (nome === 'NotAllowedError' || /permission denied|not allowed/i.test(texto)) {
+    return 'Permissão negada. Sem ela o aparelho não mostra avisos; dá para liberar nas configurações do navegador, nas permissões deste site.'
+  }
+  if (nome === 'InvalidStateError' || /no active service worker|different applicationServerKey/i.test(texto)) {
+    return 'O navegador ainda estava preparando os avisos neste aparelho. Feche e abra o app de novo e toque em ativar outra vez.'
+  }
+  if (nome === 'AbortError' || /registration failed|push service/i.test(texto)) {
+    return 'O serviço de avisos do navegador não respondeu agora. Confira a internet e tente de novo em instantes.'
+  }
+  if (/applicationServerKey|not valid/i.test(texto)) {
+    return 'A configuração de avisos desta versão está incompleta. Atualize o app e tente de novo.'
+  }
+  return 'Não consegui ativar os avisos neste aparelho agora. Confira a internet e tente de novo.'
+}
+
+/**
+ * A assinatura que já existe neste aparelho foi criada com a chave
+ * atual? Assinatura de chave antiga (VAPID trocada) faz o subscribe
+ * lançar InvalidStateError em toda tentativa — ela precisa ser
+ * cancelada e refeita, senão o botão nunca funciona neste aparelho.
+ */
+export function assinaturaCompativel(
+  chaveDaAssinatura: ArrayBuffer | null | undefined,
+  chaveAtual: Uint8Array,
+): boolean {
+  if (!chaveDaAssinatura) return false
+  const existente = new Uint8Array(chaveDaAssinatura)
+  if (existente.length !== chaveAtual.length) return false
+  return existente.every((byte, i) => byte === chaveAtual[i])
+}
+
+async function esperarServiceWorkerAtivo(
+  registro: ServiceWorkerRegistration,
+): Promise<ServiceWorkerRegistration> {
+  if (registro.active) return registro
+  // subscribe() com o SW ainda instalando/esperando lança
+  // InvalidStateError ("no active Service Worker"). Esperar ativar,
+  // com prazo para não travar a tela.
+  return new Promise<ServiceWorkerRegistration>((resolve, reject) => {
+    const limite = window.setTimeout(
+      () => reject(new Error('service worker não ativou a tempo')),
+      8000,
+    )
+    const vigiar = (worker: ServiceWorker | null) => {
+      if (!worker) return
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'activated') {
+          window.clearTimeout(limite)
+          resolve(registro)
+        }
+      })
+    }
+    vigiar(registro.installing)
+    vigiar(registro.waiting)
+    registro.addEventListener('updatefound', () => vigiar(registro.installing))
+    void navigator.serviceWorker.ready.then((pronto) => {
+      window.clearTimeout(limite)
+      resolve(pronto)
+    })
+  })
+}
+
 async function registroServiceWorker(): Promise<ServiceWorkerRegistration> {
-  const registro = await navigator.serviceWorker.getRegistration()
-  if (registro) return registro
-  // Produção registra no carregamento (registrarSw.ts); se ainda não
-  // registrou, espera o ready com prazo para não travar a tela.
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<never>((_, rejeitar) =>
-      window.setTimeout(() => rejeitar(new Error('service worker não pronto')), 5000),
-    ),
-  ])
+  let registro = await navigator.serviceWorker.getRegistration()
+  if (!registro) {
+    // Produção registra no carregamento (registrarSw.ts), mas se a
+    // pessoa tocou em ativar antes disso — ou o registro falhou —
+    // registrar aqui em vez de esperar um ready que nunca vem.
+    if (!import.meta.env.PROD) {
+      throw new Error('service worker só em produção')
+    }
+    registro = await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    })
+  }
+  return esperarServiceWorkerAtivo(registro)
 }
 
 async function assinaturaAtual(): Promise<PushSubscription | null> {
+  // Leitura leve para conferir estado/desativar: não registra SW nem
+  // espera ativação só para olhar. Quem registra e espera é o ativar.
   try {
-    const registro = await registroServiceWorker()
+    const registro = await navigator.serviceWorker.getRegistration()
+    if (!registro) return null
     return await registro.pushManager.getSubscription()
   } catch {
     return null
@@ -172,14 +249,19 @@ export async function verificarEstadoAvisos(logado: boolean): Promise<EstadoAvis
       configurado,
     })
   }
-  const assinatura = await assinaturaAtual()
-  return resolverEstadoAvisos({
-    suporte,
-    permissao: Notification.permission,
-    temAssinaturaNesteAparelho: assinatura !== null,
-    logado,
-    configurado,
-  })
+  try {
+    const assinatura = await assinaturaAtual()
+    return resolverEstadoAvisos({
+      suporte,
+      permissao: Notification.permission,
+      temAssinaturaNesteAparelho: assinatura !== null,
+      logado,
+      configurado,
+    })
+  } catch {
+    // Conferir estado nunca pode derrubar a tela.
+    return 'indisponivel'
+  }
 }
 
 export interface LinhaAparelho {
@@ -241,21 +323,58 @@ export async function ativarAvisosNesteAparelho(): Promise<void> {
     throw new Error('Entre na sua conta primeiro: é nela que este aparelho fica guardado.')
   }
 
-  const permissao = await Notification.requestPermission()
+  let permissao: NotificationPermission
+  try {
+    permissao = await Notification.requestPermission()
+  } catch (e) {
+    throw new Error(mensagemErroAvisosWeb(e))
+  }
   if (permissao !== 'granted') {
     throw new Error(
-      'Permissão negada. Sem ela o aparelho não mostra avisos; dá para liberar nas configurações do navegador.',
+      'Permissão negada. Sem ela o aparelho não mostra avisos; dá para liberar nas configurações do navegador, nas permissões deste site.',
     )
   }
 
-  const registro = await registroServiceWorker()
-  let assinatura = await registro.pushManager.getSubscription()
+  const chaveAtual = base64UrlParaBytes(CHAVE_PUBLICA_AVISOS)
+  let registro: ServiceWorkerRegistration
+  let assinatura: PushSubscription | null
+  try {
+    registro = await registroServiceWorker()
+    assinatura = await registro.pushManager.getSubscription()
+    if (
+      assinatura &&
+      !assinaturaCompativel(assinatura.options?.applicationServerKey, chaveAtual)
+    ) {
+      // Assinatura de chave antiga: cancela e refaz, senão o
+      // subscribe falha para sempre neste aparelho.
+      await assinatura.unsubscribe().catch(() => false)
+      assinatura = null
+    }
+  } catch (e) {
+    throw new Error(mensagemErroAvisosWeb(e))
+  }
   const jaExistia = assinatura !== null
   if (!assinatura) {
-    assinatura = await registro.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64UrlParaBytes(CHAVE_PUBLICA_AVISOS) as BufferSource,
-    })
+    try {
+      assinatura = await registro.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: chaveAtual as BufferSource,
+      })
+    } catch (e) {
+      // Última chance: assinatura presa de outra chave que a leitura
+      // não mostrou. Cancela o que houver e tenta uma vez só.
+      const presa = await registro.pushManager.getSubscription().catch(() => null)
+      if (!presa) throw new Error(mensagemErroAvisosWeb(e))
+      await presa.unsubscribe().catch(() => false)
+      try {
+        assinatura = await registro.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: chaveAtual as BufferSource,
+        })
+      } catch (e2) {
+        throw new Error(mensagemErroAvisosWeb(e2))
+      }
+    }
   }
 
   const linha = linhaDoAparelho(usuario.id, assinatura.toJSON(), navigator.userAgent)

@@ -29,6 +29,7 @@ Segurança de manifesto: `android:allowBackup="false"` e `android:usesCleartextT
 ### Segredos fora do repositório (como ativar FCM em produção)
 1. No Firebase Console, crie/selecione o projeto Android com pacote `com.vitorbaruch.financasfamilia`.
 2. Baixe `google-services.json` e salve localmente em `android/app/google-services.json` (**nunca commitar** — listado no `.gitignore`). O `android/app/build.gradle` aplica `com.google.gms.google-services` automaticamente quando o arquivo existe, e compila normalmente sem ele.
+   - **Obrigatório junto:** definir `VITE_FCM_CONFIGURADO=true` no ambiente do build web que vai para o Android (ex.: `.env.local`). Sem o `google-services.json`, chamar `PushNotifications.register()` fecha o app com exceção nativa (FirebaseApp não inicializado) — foi o bug do APK 1.1.0 ao tocar em "Ativar avisos". Por isso `src/nativo/pushNativo.ts` só aciona o plugin com a flag ligada; sem ela, o estado é `indisponivel` e a tela explica, sem fechar. Nunca ligar a flag num build sem o arquivo.
 3. No Firebase Console → Contas de serviço, gere uma chave JSON de conta de serviço e salve como secret no Supabase:
    ```bash
    supabase secrets set FCM_SERVICE_ACCOUNT_JSON='<conteudo-do-json-em-uma-linha>'

@@ -8,6 +8,8 @@ import {
   verificarEstadoAvisos,
   type EstadoAvisos,
 } from '../pwa/avisosPush'
+import { Capacitor } from '@capacitor/core'
+import { MENSAGEM_PUSH_NATIVO_INDISPONIVEL } from '../nativo/pushNativo'
 import { Button, Card } from './ui'
 
 const TEXTO_ESTADO: Record<EstadoAvisos, string> = {
@@ -22,7 +24,9 @@ const TEXTO_ESTADO: Record<EstadoAvisos, string> = {
   'precisa-login':
     'Entre na sua conta para ativar: é nela que este aparelho fica guardado para receber o aviso da manhã.',
   'sem-suporte': 'Este navegador não consegue receber avisos com o app fechado.',
-  indisponivel: 'Avisos ainda não configurados nesta versão do app.',
+  indisponivel: Capacitor.isNativePlatform()
+    ? MENSAGEM_PUSH_NATIVO_INDISPONIVEL
+    : 'Avisos ainda não configurados nesta versão do app. O app continua avisando ao abrir.',
 }
 
 /**
@@ -41,15 +45,23 @@ export function AlertasVencimento() {
   const [erro, setErro] = useState<string | null>(null)
 
   const conferir = useCallback(async () => {
-    setEstado(await verificarEstadoAvisos(Boolean(usuario)))
+    try {
+      setEstado(await verificarEstadoAvisos(Boolean(usuario)))
+    } catch {
+      setEstado('indisponivel')
+    }
   }, [usuario])
 
   useEffect(() => {
     if (carregandoLogin) return
     let ativo = true
-    verificarEstadoAvisos(Boolean(usuario)).then((novoEstado) => {
-      if (ativo) setEstado(novoEstado)
-    })
+    verificarEstadoAvisos(Boolean(usuario))
+      .then((novoEstado) => {
+        if (ativo) setEstado(novoEstado)
+      })
+      .catch(() => {
+        if (ativo) setEstado('indisponivel')
+      })
     return () => {
       ativo = false
     }
