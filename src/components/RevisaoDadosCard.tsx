@@ -204,14 +204,17 @@ export default function RevisaoDadosCard() {
         )
       })}
 
-      {revisao.pixEntrePessoas.map((pix) => {
+      {revisao.pixEntrePessoas.filter((pix) => pix.pendentes > 0).map((pix) => {
         const sugestao = sugerirNaturezaPix(pix, nomesTitulares)
         return (
           <div key={pix.pessoa} className="border-t border-hairline py-3">
             <p className="text-sm font-medium text-ink">Pix vai-e-vem com {pix.pessoa}</p>
             <p className="text-xs text-ink-muted">
               Recebido {formatBRL(pix.recebido)} · enviado {formatBRL(pix.enviado)} · líquido{' '}
-              {formatBRL(pix.liquido)}. {sugestao.motivo}
+              {formatBRL(pix.liquido)}.
+              {pix.jaMarcados > 0 &&
+                ` ${pix.jaMarcados} de ${pix.lancamentoIds.length} já classificados, faltam ${pix.pendentes}.`}{' '}
+              {sugestao.motivo}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               {botaoConfirmar(`pix-acerto-${pix.pessoa}`, 'É acerto (transporte/comida)', () =>

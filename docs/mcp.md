@@ -244,3 +244,16 @@ sem mexer em dado real:
   categoria. Relatórios por categoria (DRE, gastos por categoria,
   fechamento, orçamento) já ignoravam transferência por tipo — agora
   com teste cobrindo categoria herdada ("Outras Despesas").
+
+## Auditoria Gemini 27/12/2026 — pós-limpeza (revisar_dados)
+
+- **ja_marcados conta qualquer natureza**: acerto, empréstimo e
+  devolução são classificação feita. Contar só acerto fazia Celia e
+  Aline, já classificadas como empréstimo/devolução na limpeza,
+  voltarem com `ja_marcados: 0`.
+- **total_achados só pendente real**: `pix_entre_pessoas` expõe
+  `pendentes` e `resolvido`; pessoa totalmente classificada continua
+  na lista para conferência (`resolvido: true`, `pendentes: 0`), mas
+  não incrementa `total_achados` nem oferece botão na tela Revisão de
+  dados. No cenário pós-limpeza sobram 2 achados: os dois Pix de
+  R$ 50 no mesmo dia e o estorno pareado de R$ 19,99.

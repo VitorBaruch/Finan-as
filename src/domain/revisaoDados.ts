@@ -366,7 +366,12 @@ export interface PixEntrePessoas {
   /** recebido - enviado: positivo = a pessoa colocou mais do que tirou. */
   liquido: number
   lancamentoIds: number[]
+  /** Já classificados em qualquer natureza: acerto, empréstimo ou devolução. */
   jaMarcados: number
+  /** lancamentoIds.length - jaMarcados: o que ainda pede confirmação. */
+  pendentes: number
+  /** Totalmente classificada: continua visível para conferência, fora dos achados. */
+  resolvido: boolean
 }
 
 /**
@@ -384,16 +389,30 @@ export function detectarPixEntrePessoas(lancamentos: Lancamento[]): PixEntrePess
     const chave = normalizarNome(pessoa)
     const atual =
       porPessoa.get(chave) ??
-      { chave, pessoa, recebido: 0, enviado: 0, liquido: 0, lancamentoIds: [], jaMarcados: 0 }
+      {
+        chave, pessoa, recebido: 0, enviado: 0, liquido: 0,
+        lancamentoIds: [], jaMarcados: 0, pendentes: 0, resolvido: false,
+      }
     if (l.tipo === 'receita') atual.recebido = arredondarCentavos(atual.recebido + l.valor)
     else atual.enviado = arredondarCentavos(atual.enviado + l.valor)
     atual.lancamentoIds.push(l.id)
-    if (ehAcertoEntrePessoas(l)) atual.jaMarcados++
+    // Acerto, empréstimo e devolução são classificação feita: contar só
+    // acerto fazia Celia/Aline já classificadas parecerem pendentes
+    // (auditoria Gemini pós-limpeza, 27/12/2026).
+    if (ehMovimentoEntrePessoas(l)) atual.jaMarcados++
     porPessoa.set(chave, atual)
   }
   return [...porPessoa.values()]
     .filter((p) => p.recebido > 0 && p.enviado > 0)
-    .map(({ chave: _chave, ...p }) => ({ ...p, liquido: arredondarCentavos(p.recebido - p.enviado) }))
+    .map(({ chave: _chave, ...p }) => {
+      const pendentes = p.lancamentoIds.length - p.jaMarcados
+      return {
+        ...p,
+        liquido: arredondarCentavos(p.recebido - p.enviado),
+        pendentes,
+        resolvido: pendentes === 0,
+      }
+    })
     .sort((a, b) => b.recebido + b.enviado - (a.recebido + a.enviado))
 }
 
@@ -616,11 +635,13 @@ export function revisarDados(
     pixEntrePessoas,
     autoTransferencias,
     estornosPareados,
+    // Só pendente real conta como achado: pessoa totalmente classificada
+    // (acerto/empréstimo/devolução) é conferência resolvida, não problema.
     totalAchados:
       categoriasDuplicadas.length +
       contasDuplicadas.length +
       lancamentosProvaveisDuplicados.length +
-      pixEntrePessoas.length +
+      pixEntrePessoas.filter((p) => p.pendentes > 0).length +
       autoTransferencias.length +
       estornosPareados.length,
   }

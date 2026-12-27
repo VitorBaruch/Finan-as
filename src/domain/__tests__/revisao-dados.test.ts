@@ -325,3 +325,50 @@ describe('auditoria Gemini 4ª rodada', () => {
     expect(dividas.some((d) => d.chave === 'vencida-3')).toBe(false)
   })
 })
+
+describe('auditoria Gemini pós-limpeza — ja_marcados e total_achados', () => {
+  const classificar = (l: Lancamento, natureza: 'acerto' | 'emprestimo' | 'devolucao', pessoa: string) => ({
+    ...l,
+    tags: tagsClassificacaoEntrePessoas(l, natureza, pessoa),
+  })
+
+  it('acerto, empréstimo e devolução contam como marcados; resolvido não infla achados', () => {
+    const lancamentos = [
+      // Nicole: acerto, incluindo os dois Pix de R$ 50 no mesmo dia (duplicidade à parte)
+      classificar(lanc({ id: 1, data: '2026-12-03', valor: 1610, tipo: 'receita', descricao: 'Transferência Recebida|Nicole Alexia Bassi Lucas' }), 'acerto', 'Nicole Alexia Bassi Lucas'),
+      classificar(lanc({ id: 358, data: '2026-12-11', valor: 50, descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }), 'acerto', 'Nicole Alexia Bassi Lucas'),
+      classificar(lanc({ id: 360, data: '2026-12-11', valor: 50, descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }), 'acerto', 'Nicole Alexia Bassi Lucas'),
+      // Celia e Aline: empréstimo na entrada, devolução na saída
+      classificar(lanc({ id: 3, data: '2026-12-02', valor: 510, tipo: 'receita', descricao: 'Transferência Recebida|Celia Maria Sirino' }), 'emprestimo', 'Celia Maria Sirino'),
+      classificar(lanc({ id: 4, data: '2026-12-20', valor: 250, descricao: 'Transferência enviada pelo Pix|Celia Maria Sirino' }), 'devolucao', 'Celia Maria Sirino'),
+      classificar(lanc({ id: 5, data: '2026-12-02', valor: 50, tipo: 'receita', descricao: 'Transferência Recebida|Aline Marcela Sirino Rocha Pereira' }), 'emprestimo', 'Aline Marcela Sirino Rocha Pereira'),
+      classificar(lanc({ id: 6, data: '2026-12-20', valor: 30, descricao: 'Transferência enviada|Aline Marcela Sirino Rocha Pereira' }), 'devolucao', 'Aline Marcela Sirino Rocha Pereira'),
+      // Estorno pareado continua pendente real
+      lanc({ id: 317, data: '2026-11-28', valor: 19.99, tipo: 'receita', descricao: 'Crédito em conta' }),
+      lanc({ id: 318, data: '2026-11-28', valor: 19.99, descricao: 'Compra no débito|GOOGLE BRASIL PAGAMENTOS' }),
+    ]
+    const revisao = revisarDados([], [], lancamentos, ['Vitor Baruch', 'Nicole'])
+    expect(revisao.pixEntrePessoas).toHaveLength(3)
+    for (const pix of revisao.pixEntrePessoas) {
+      expect(pix.jaMarcados).toBe(pix.lancamentoIds.length)
+      expect(pix.pendentes).toBe(0)
+      expect(pix.resolvido).toBe(true)
+    }
+    expect(revisao.pixEntrePessoas.find((p) => p.pessoa.startsWith('Celia'))?.jaMarcados).toBe(2)
+    expect(revisao.pixEntrePessoas.find((p) => p.pessoa.startsWith('Aline'))?.jaMarcados).toBe(2)
+    // Só duplicidade dos R$ 50 + estorno: as 3 pessoas resolvidas fora da conta
+    expect(revisao.lancamentosProvaveisDuplicados).toHaveLength(1)
+    expect(revisao.estornosPareados).toHaveLength(1)
+    expect(revisao.totalAchados).toBe(2)
+  })
+
+  it('classificação parcial continua achado, com pendentes certos', () => {
+    const lancamentos = [
+      classificar(lanc({ id: 1, valor: 510, tipo: 'receita', descricao: 'Transferência Recebida|Celia Maria Sirino' }), 'emprestimo', 'Celia Maria Sirino'),
+      lanc({ id: 2, valor: 250, descricao: 'Transferência enviada pelo Pix|Celia Maria Sirino' }),
+    ]
+    const revisao = revisarDados([], [], lancamentos)
+    expect(revisao.pixEntrePessoas[0]).toMatchObject({ jaMarcados: 1, pendentes: 1, resolvido: false })
+    expect(revisao.totalAchados).toBe(1)
+  })
+})
