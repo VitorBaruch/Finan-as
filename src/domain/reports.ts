@@ -10,6 +10,7 @@ import type {
 import { chaveMes } from './format'
 import { converterParaBRL, moedaDaConta } from './moeda'
 import { arredondarCentavos } from './dinheiro'
+import { ehMovimentoEntrePessoas } from './revisaoDados'
 
 export const TITULAR_CASAL = 'Casal'
 
@@ -153,7 +154,7 @@ export function calcularDRE(
   // O sinal é o tipo do lançamento, não o da categoria: despesa lançada numa
   // categoria de receita continua despesa.
   const doMes = lancamentos.filter(
-    (l) => l.status === status && chaveMes(l.data) === mesChave && l.tipo !== 'transferencia',
+    (l) => l.status === status && chaveMes(l.data) === mesChave && l.tipo !== 'transferencia' && !ehMovimentoEntrePessoas(l),
   )
   const categoriaPorId = new Map<number, Categoria>()
   for (const cat of categorias) if (cat.id != null && !categoriaPorId.has(cat.id)) categoriaPorId.set(cat.id, cat)
@@ -271,7 +272,7 @@ export function gastosPorCategoria(
   status: StatusLancamento = 'realizado',
 ) {
   const doMes = lancamentos.filter(
-    (l) => l.status === status && l.tipo === 'despesa' && chaveMes(l.data) === mesChave,
+    (l) => l.status === status && l.tipo === 'despesa' && chaveMes(l.data) === mesChave && !ehMovimentoEntrePessoas(l),
   )
   const porCategoria = new Map<number, number>()
   for (const l of doMes) {

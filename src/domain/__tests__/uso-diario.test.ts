@@ -93,6 +93,7 @@ describe('orçamento realizado x previsto', () => {
     const resumo = resumirOrcamentos([noLimite, projetadoNoLimite])
     expect(resumo.categoriasEstouradas).toBe(0)
     expect(resumo.categoriasEmRisco).toBe(0)
+    expect(resumo.categoriasEmAtencao).toBe(2) // 100% é atenção, não risco de estouro
     expect(resumo.folgaProjetada).toBe(0)
 
     const estourado = calcularProgressoOrcamento(orcamento, [categoria], [

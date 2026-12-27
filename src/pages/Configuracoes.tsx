@@ -19,6 +19,7 @@ import SegurancaCard from '../components/SegurancaCard'
 import BiometriaCard from '../components/BiometriaCard'
 import NotificacoesBancoCard from '../components/NotificacoesBancoCard'
 import ConectarIaCard from '../components/ConectarIaCard'
+import RevisaoDadosCard from '../components/RevisaoDadosCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import MeusDadosCard from '../components/MeusDadosCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
@@ -275,6 +276,8 @@ export default function Configuracoes() {
         <NotificacoesBancoCard />
 
         <ConectarIaCard />
+
+        <RevisaoDadosCard />
 
         <ConsultorCard />
         <MeuConsultorProCard />

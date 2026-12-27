@@ -71,7 +71,7 @@ describe('MCP Finanças da Família', () => {
       'livre_por_dia', 'vencimentos', 'orcamento', 'folego', 'dividas',
       'casal_acerto', 'meu_trabalho_resumo', 'investimentos_resumo',
       'lancar_texto', 'marcar_pago',
-      'listar_lancamentos', 'saldos_contas', 'editar_lancamento', 'bater_ponto',
+      'listar_lancamentos', 'saldos_contas', 'revisar_dados', 'editar_lancamento', 'bater_ponto',
     ])
     for (const escrita of ['lancar_texto', 'marcar_pago', 'bater_ponto', 'editar_lancamento']) {
       const f = FERRAMENTAS.find((x) => x.name === escrita)!
@@ -96,6 +96,10 @@ describe('auditoria Gemini 27/12/2026', () => {
   it('normaliza snake_case, trim e centavos', () => {
     expect(normalizarResposta({ necessidadeSemReceita: 4533.070000000001, descricao: ' Aluguel ', limiteTotal: 10 }))
       .toEqual({ necessidade_sem_receita: 4533.07, descricao: 'Aluguel', limite_total: 10 })
+  })
+  it('chave que é nome de titular não vira minúsculo', () => {
+    expect(normalizarResposta({ pago_por_titular: { 'Vitor Baruch': 0, Nicole: 10 }, categoriasEmAtencao: 1 }))
+      .toEqual({ pago_por_titular: { 'Vitor Baruch': 0, Nicole: 10 }, categorias_em_atencao: 1 })
   })
   it('salário do ponto vira receita virtual para livre/fôlego do MCP', () => {
     const d: any = {

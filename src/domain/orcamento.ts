@@ -1,5 +1,6 @@
 import type { Categoria, Lancamento, OrcamentoCategoria, StatusLancamento } from './types'
 import { chaveMes } from './format'
+import { ehMovimentoEntrePessoas } from './revisaoDados'
 
 export type StatusOrcamento = 'ok' | 'atencao' | 'estourado'
 
@@ -41,13 +42,13 @@ export function calcularProgressoOrcamento(
   const categoria = categorias.find((c) => c.id === orcamento.categoriaId)
   const gasto = lancamentos
     .filter(
-      (l) => l.status === status && l.tipo === 'despesa' && l.categoriaId === orcamento.categoriaId && chaveMes(l.data) === mesChave,
+      (l) => l.status === status && l.tipo === 'despesa' && l.categoriaId === orcamento.categoriaId && chaveMes(l.data) === mesChave && !ehMovimentoEntrePessoas(l),
     )
     .reduce((a, l) => a + l.valor, 0)
 
   const previsto = lancamentos
     .filter(
-      (l) => l.status === 'previsto' && l.tipo === 'despesa' && l.categoriaId === orcamento.categoriaId && chaveMes(l.data) === mesChave,
+      (l) => l.status === 'previsto' && l.tipo === 'despesa' && l.categoriaId === orcamento.categoriaId && chaveMes(l.data) === mesChave && !ehMovimentoEntrePessoas(l),
     )
     .reduce((a, l) => a + l.valor, 0)
   const projetado = gasto + previsto
@@ -91,6 +92,8 @@ export interface ResumoOrcamentos {
   categoriasEstouradas: number
   /** Ainda não estouradas, mas o projetado (gasto + previsto) passa de 100%. */
   categoriasEmRisco: number
+  /** No limite ou perto dele (status 'atencao', 80–100%): não é risco de estouro, é atenção. */
+  categoriasEmAtencao: number
 }
 
 /** Totais do orçamento do mês: realizado, comprometido (previsto) e onde fecha. */
@@ -107,5 +110,6 @@ export function resumirOrcamentos(progressos: ProgressoOrcamento[]): ResumoOrcam
     folgaProjetada: limiteTotal - projetadoTotal,
     categoriasEstouradas: progressos.filter((p) => p.status === 'estourado').length,
     categoriasEmRisco: progressos.filter((p) => p.status !== 'estourado' && p.statusProjetado === 'estourado').length,
+    categoriasEmAtencao: progressos.filter((p) => p.status === 'atencao' || p.statusProjetado === 'atencao').length,
   }
 }

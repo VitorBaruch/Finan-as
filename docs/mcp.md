@@ -108,3 +108,38 @@ site + republicar a Edge Function para valer):
   fórmula — a conciliação acima ataca a causa. Base de março maior é o
   salário novo cadastrado a partir de 21/03, agora explicado em
   `nota_salario`.
+
+## Auditoria do Gemini, 2ª rodada (27/12/2026) — veredito
+
+Correções confirmadas no código (publicar site + republicar Edge
+Function para valer; nenhum dado real foi alterado):
+
+- **Alimentação duplicada**: real. `sem_limite` agrupava por
+  categoria_id; agora agrupa por nome normalizado, devolve
+  `categoria_ids` e marca `duplicada`. Revisão assistida em
+  Configurações mescla as cópias com confirmação.
+- **categorias_em_risco x atenção**: semântica, não fórmula. "Em risco"
+  é projetado acima de 100% ainda não estourado; 100% exato é atenção.
+  Resumo ganhou `categorias_em_atencao` e a tela mostra os dois selos.
+- **Contas de seed duplicadas**: plausível e detectável (Carteira,
+  Conta Corrente ativas em dobro). `saldos_contas` devolve
+  `duplicadas_provaveis`; mescla é assistida e confirmada, nunca
+  automática. Seed novo já funde com a nuvem; duplicada antiga fica
+  para a pessoa aprovar a mescla.
+- **Capitalização do casal**: real. O normalizador rebaixava chave que
+  é nome de pessoa; agora mapa por titular/pessoa preserva o nome.
+- **Livre por dia negativo**: UX real. Domínio devolve
+  `livre_por_dia_seguro` (travado em 0) e `deficit_ate_receita`; a tela
+  Hoje mostra 0 e o valor que falta. O livre real negativo continua
+  disponível para cálculo/simulação.
+- **Aluguel triplicado e Pix vai-e-vem**: leitura plausível dos dados,
+  não provada sem aprovação dele. Nova ferramenta `revisar_dados`
+  (só leitura) detecta grupo provável e Pix entre pessoas; limpeza é
+  assistida em Configurações → Revisão de dados, com confirmação.
+- **Pix da família modelado**: com titular (Nicole, transporte/comida)
+  é acerto — mover dinheiro para gasto compartilhado não é receita
+  nem despesa nova. Mãe/família que empresta é empréstimo: entrada é
+  dívida a devolver (passivo no balanço), devolução abate. Classificado
+  sai do DRE, do orçamento e do acerto do casal; saldo por pessoa
+  mostra quem deve para quem. Classificação em tags sincronizáveis,
+  reversível, só com confirmação.

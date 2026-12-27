@@ -46,7 +46,12 @@ export interface ResumoLivre {
   compromissosCartao: CompromissoCartao[]
   livre: number
   dias: number
+  /** Real, pode ser negativo: é a velocidade do aperto. Para exibir, prefira livrePorDiaSeguro + deficitAteReceita. */
   livrePorDia: number
+  /** Livre por dia travado em 0: ninguém gasta "menos R$ 181 por dia". */
+  livrePorDiaSeguro: number
+  /** Quanto falta para fechar até a próxima receita (0 quando sobra). */
+  deficitAteReceita: number
   horizonte: string // yyyy-MM-dd
   proximaReceita: { data: string; descricao: string; valor: number } | null
 }
@@ -231,6 +236,8 @@ function calcular(
     livre,
     dias,
     livrePorDia: arredondarCentavos(livre / dias),
+    livrePorDiaSeguro: Math.max(0, arredondarCentavos(livre / dias)),
+    deficitAteReceita: Math.max(0, arredondarCentavos(-livre)),
     horizonte,
     proximaReceita,
   }

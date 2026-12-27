@@ -17,6 +17,7 @@ import { calcularMes, ganhoAcumuladoMes, proximosPagamentos, freelanceAReceber, 
 import { adicionarDias } from '../../../src/domain/format.ts'
 import { dividirProporcional } from '../../../src/domain/dinheiro.ts'
 import { resumirInvestimentos } from '../../../src/domain/avancadoInvestimentos.ts'
+import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntrePessoas, revisarDados, saldosComPessoas, sugerirNaturezaPix } from '../../../src/domain/revisaoDados.ts'
 import { interpretarTextoLancamento } from '../../../src/domain/parseTexto.ts'
 import { saldoConta } from '../../../src/domain/reports.ts'
 import { paraLocal, paraRemoto } from '../../../src/cloud/mapping.ts'
@@ -38,6 +39,7 @@ export const FERRAMENTAS = [
   { name: 'marcar_pago', description: 'Marca uma conta prevista como paga/realizada. Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd do pagamento' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: 'listar_lancamentos', description: 'Lista lançamentos do mês com filtros, para auditar duplicidade e composição de totais.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' }, categoria: { type: 'string' }, titular: { type: 'string' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, tipo: { type: 'string', enum: ['despesa', 'receita', 'transferencia'] }, limite: { type: 'number', description: 'Máx 200, padrão 100' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'saldos_contas', description: 'Saldo realizado de cada conta até hoje e total em reais das contas comuns.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'revisar_dados', description: 'Detecta provável duplicidade (categoria, conta de seed, lançamento) e Pix vai-e-vem entre pessoas para a pessoa confirmar no app. Só leitura: não apaga nem altera nada.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'editar_lancamento', description: 'Edita descrição, valor, data, categoria, titular ou status de um lançamento. Sem confirmar=true, devolve só prévia antes/depois. Não apaga lançamento.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, descricao: { type: 'string' }, valor: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd' }, categoria_nome: { type: 'string' }, titular: { type: 'string' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: 'bater_ponto', description: 'Registra batida de ponto de hoje (entrada, almoco, retorno, saida). Sem confirmar=true, devolve só a prévia.', inputSchema: { type: 'object', required: ['batida'], properties: { batida: { type: 'string', enum: ['entrada', 'almoco', 'retorno', 'saida'] }, hora: { type: 'string', description: 'HH:MM (padrão agora, São Paulo)' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
 ] as const
@@ -165,14 +167,20 @@ function exigirEscrita(ctx: Contexto, args: Json, previa: unknown): unknown | nu
 
 
 /** Contrato MCP limpo: snake_case, strings aparadas, números a 2 casas. */
-export function normalizarResposta(valor: unknown): unknown {
+export function normalizarResposta(valor: unknown, chavePai = ''): unknown {
   if (typeof valor === 'number') return Number.isFinite(valor) ? Math.round(valor * 100) / 100 : null
   if (typeof valor === 'string') return valor.trim()
   if (Array.isArray(valor)) return valor.map(normalizarResposta)
   if (valor && typeof valor === 'object') {
     return Object.fromEntries(Object.entries(valor as Json).map(([k, v]) => [
-      k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase(),
-      normalizarResposta(v),
+      // Só identificador camelCase vira snake_case. Chave que é DADO
+      // (nome de titular "Vitor Baruch") fica como está — rebaixar para
+      // minúsculo quebrava o lookup por nome.
+      // Dentro de mapa por pessoa, a chave É o nome ("Nicole"), não campo.
+      /titular|pessoa/i.test(chavePai) || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(k)
+        ? k.trim()
+        : k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase(),
+      normalizarResposta(v, k),
     ]))
   }
   return valor
@@ -268,13 +276,7 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
     case 'orcamento': {
       const mes = String(args.mes ?? mesAtual)
       const progressos = calcularProgressoOrcamentos(d.orcamentos, categorias, lancamentos, mes)
-      const comLimite = new Set(d.orcamentos.map((o: any) => o.categoriaId))
-      const semLimite = categorias.filter((c: any) => c.tipo === 'despesa' && !comLimite.has(c.id)).map((c: any) => {
-        const doMes = lancamentos.filter((l: any) => l.tipo === 'despesa' && l.categoriaId === c.id && l.data.startsWith(mes))
-        const gasto = doMes.filter((l: any) => l.status === 'realizado').reduce((a: number, l: any) => a + l.valor, 0)
-        const previsto = doMes.filter((l: any) => l.status === 'previsto').reduce((a: number, l: any) => a + l.valor, 0)
-        return { categoria: c.nome, gasto, previsto, projetado: gasto + previsto }
-      }).filter((x: any) => x.projetado > 0).sort((a: any, b: any) => b.projetado - a.projetado)
+      const semLimite = agruparCategoriasSemLimite(categorias, d.orcamentos, lancamentos, mes)
       return { mes, resumo: resumirOrcamentos(progressos), categorias: progressos.map((p) => ({ categoria: p.categoria?.nome ?? p.orcamento.categoriaId, limite: p.orcamento.valorLimite, gasto: p.gasto, previsto: p.previsto, projetado: p.projetado, percentual_projetado: Math.round(p.percentualProjetado * 10) / 10, status: p.statusProjetado })), sem_limite: semLimite, gasto_fora_do_orcamento: semLimite.reduce((a: number, x: any) => a + x.projetado, 0) }
     }
     case 'dividas': {
@@ -290,7 +292,7 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
         const pago = new Map<string, number>(titulares.map((t: string) => [t, 0]))
         let total = 0, gastoCasal = 0
         for (const l of lancamentos) {
-          if (l.status !== 'realizado' || l.tipo !== 'despesa' || !l.data.startsWith(mes)) continue
+          if (l.status !== 'realizado' || l.tipo !== 'despesa' || !l.data.startsWith(mes) || ehMovimentoEntrePessoas(l)) continue
           const titular = (l.titular?.trim() || contaPorId.get(l.contaId)?.titular?.trim()) as string | undefined
           const compartilhada = titular === 'Casal' || !!l.divisaoPersonalizada?.length
           if (esc === 'compartilhado' && !compartilhada) continue
@@ -354,7 +356,22 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
     }
     case 'saldos_contas': {
       const lista = contas.map((c: any) => ({ id: c.id, nome: String(c.nome).trim(), tipo: c.tipo, moeda: c.moeda ?? 'BRL', titular: c.titular?.trim() ?? null, arquivada: !!c.arquivada, saldo_realizado: saldoConta(c, lancamentos, { status: 'realizado', ateData: hoje }) }))
-      return { hoje, contas: lista, total_contas_comuns_brl: lista.filter((c: any) => !c.arquivada && c.tipo !== 'cartao' && c.moeda === 'BRL').reduce((a: number, c: any) => a + c.saldo_realizado, 0), nota: 'Cartão negativo é fatura a pagar; moeda estrangeira fora do total em reais.' }
+      return { hoje, contas: lista, duplicadas_provaveis: detectarContasDuplicadas(contas).map((g) => ({ nome: g.nome, conta_ids: g.itens.map((c: any) => c.id), sugestao: 'Mesclar em Contas ou em Configurações → Revisão de dados; nada é apagado sem confirmação.' })), total_contas_comuns_brl: lista.filter((c: any) => !c.arquivada && c.tipo !== 'cartao' && c.moeda === 'BRL').reduce((a: number, c: any) => a + c.saldo_realizado, 0), nota: 'Cartão negativo é fatura a pagar; moeda estrangeira fora do total em reais.' }
+    }
+    case 'revisar_dados': {
+      const r = revisarDados(contas, categorias, lancamentos)
+      return {
+        total_achados: r.totalAchados,
+        categorias_duplicadas: r.categoriasDuplicadas.map((g) => ({ nome: g.nome, categoria_ids: g.itens.map((c: any) => c.id) })),
+        contas_duplicadas: r.contasDuplicadas.map((g) => ({ nome: g.nome, conta_ids: g.itens.map((c: any) => c.id) })),
+        lancamentos_provaveis_duplicados: r.lancamentosProvaveisDuplicados.map((g) => ({
+          valor: g.valor, motivos: g.motivos, previsto_e_realizado: g.temPrevistoERealizado,
+          lancamentos: g.lancamentos.map((l: any) => ({ id: l.id, data: l.data, descricao: String(l.descricao ?? '').trim(), status: l.status, recorrente_id: l.recorrenteId ?? null })),
+        })),
+        pix_entre_pessoas: r.pixEntrePessoas.map((x: any) => ({ ...x, sugestao: sugerirNaturezaPix(x, d.titulares.map((t: any) => String(t.nome).trim())) })),
+        saldos_com_pessoas: saldosComPessoas(lancamentos),
+        instrucao: 'Mostre os achados e peça para a pessoa confirmar a limpeza em Configurações → Revisão de dados. Não apague nem edite por conta própria.',
+      }
     }
     case 'editar_lancamento': {
       const id = Number(args.lancamento_id)

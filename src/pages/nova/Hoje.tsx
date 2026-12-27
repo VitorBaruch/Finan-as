@@ -159,7 +159,7 @@ export default function Hoje() {
               <div>
                 <p className="text-sm font-medium text-ink-secondary">Livre por dia, pelos próximos {resumo.dias} dia(s)</p>
                 <p className={clsx('numero-grande mt-1 text-6xl font-extrabold sm:text-7xl', corLivre)}>
-                  {formatBRL(resumo.livrePorDia)}
+                  {formatBRL(resumo.livrePorDiaSeguro)}
                 </p>
                 <p className="mt-2 text-sm text-ink-secondary">
                   {resumo.livre >= 0 ? (
@@ -169,7 +169,7 @@ export default function Hoje() {
                     </>
                   ) : (
                     <>
-                      Faltam <strong className="text-[var(--c-bad)]">{formatBRL(Math.abs(resumo.livre))}</strong> para
+                      Faltam <strong className="text-[var(--c-bad)]">{formatBRL(resumo.deficitAteReceita)}</strong> para
                       fechar até {formatDataCurta(resumo.horizonte)} sem apertar. Segura os gastos variáveis.
                     </>
                   )}

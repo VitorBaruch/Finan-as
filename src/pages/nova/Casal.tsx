@@ -16,6 +16,7 @@ import {
   type ModoGestao,
 } from '../../domain/casalFamilia'
 import { calcularAcerto } from '../../domain/divisaoCasal'
+import { ehMovimentoEntrePessoas } from '../../domain/revisaoDados'
 import { linkWhatsApp, textoAcertoCasal } from '../../domain/acertoCompartilhavel'
 import { dividirProporcional } from '../../domain/dinheiro'
 import { TITULAR_CASAL, titularEfetivo, titularesDisponiveis } from '../../domain/reports'
@@ -77,7 +78,7 @@ export default function Casal() {
   const { gastoPorTitular, totalGeral, gastoCasal } = useMemo(() => {
     const mapa = new Map<string, number>()
     for (const l of apenasContasBRL(contas, lancamentos)) {
-      if (l.status !== 'realizado' || l.tipo !== 'despesa' || chaveMes(l.data) !== mes) continue
+      if (l.status !== 'realizado' || l.tipo !== 'despesa' || chaveMes(l.data) !== mes || ehMovimentoEntrePessoas(l)) continue
       const t = titularEfetivo(l, contas)
       // Escopo "só compartilhado": entram despesas do casal e as com divisão personalizada.
       if (escopo === 'compartilhado' && t !== TITULAR_CASAL && !(l.divisaoPersonalizada?.length)) continue

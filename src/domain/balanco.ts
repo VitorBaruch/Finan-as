@@ -4,6 +4,7 @@ import { saldoConta, ultimosMeses } from './reports'
 import { converterParaBRL, moedaDaConta } from './moeda'
 import { arredondarCentavos } from './dinheiro'
 import { hojeISO } from './format'
+import { saldosComPessoas } from './revisaoDados'
 
 /**
  * Balanço patrimonial da família: "o que a gente tem e o que a gente deve?"
@@ -104,11 +105,20 @@ export function calcularBalanco(
   // Identidade ao centavo: cada total nasce da soma das partes já arredondadas
   // e o PL é o resíduo (ativo − passivo), então ativo = passivo + PL sempre,
   // sem o centavo de diferença que arredondar cada total por fora criava.
-  const ativoCirculante = arredondarCentavos(base.ativoCirculante)
+  // Empréstimo familiar classificado: dinheiro recebido já está no saldo
+  // (ativo), o que falta devolver é passivo; empréstimo feito é a receber.
+  const saldosPessoas = saldosComPessoas(lancamentos)
+  const deveParaPessoas = arredondarCentavos(
+    saldosPessoas.reduce((a, x) => a + Math.max(0, x.deveParaPessoa), 0),
+  )
+  const pessoasDevem = arredondarCentavos(
+    saldosPessoas.reduce((a, x) => a + Math.max(0, x.pessoaDeve), 0),
+  )
+  const ativoCirculante = arredondarCentavos(base.ativoCirculante + pessoasDevem)
   const ativoNaoCirculante = arredondarCentavos(base.ativoNaoCirculante)
   const ativoTotal = arredondarCentavos(ativoCirculante + ativoNaoCirculante)
   const passivoNaoCirculante = arredondarCentavos(base.passivoNaoCirculante)
-  const passivoCirculante = arredondarCentavos(base.passivoCirculante + previstasVencidas + previstasAVencer)
+  const passivoCirculante = arredondarCentavos(base.passivoCirculante + previstasVencidas + previstasAVencer + deveParaPessoas)
   const passivoTotal = arredondarCentavos(passivoCirculante + passivoNaoCirculante)
   const patrimonioLiquido = arredondarCentavos(ativoTotal - passivoTotal)
   const itensPassivos = itensPassivosCirculantes(itens)
@@ -121,8 +131,13 @@ export function calcularBalanco(
     },
     {
       rotulo: 'Outros ativos de curto prazo',
-      valor: arredondarCentavos(ativoCirculante - arredondarCentavos(base.disponibilidades)),
+      valor: arredondarCentavos(ativoCirculante - arredondarCentavos(base.disponibilidades) - pessoasDevem),
       detalhe: 'Poupança, investimentos líquidos e itens de curto prazo',
+    },
+    {
+      rotulo: 'Empréstimo familiar a receber',
+      valor: pessoasDevem,
+      detalhe: 'Valor emprestado para pessoa da família, ainda não devolvido',
     },
     {
       rotulo: 'Bens e investimentos de longo prazo',
@@ -139,13 +154,18 @@ export function calcularBalanco(
     },
     {
       rotulo: 'Faturas e saldos negativos',
-      valor: arredondarCentavos(passivoCirculante - previstasVencidas - previstasAVencer - itensPassivos),
+      valor: arredondarCentavos(passivoCirculante - previstasVencidas - previstasAVencer - itensPassivos - deveParaPessoas),
       detalhe: 'Cartão em aberto e conta no vermelho',
     },
     {
       rotulo: 'Contas previstas a vencer',
       valor: previstasAVencer,
       detalhe: 'O que já está lançado para pagar nos próximos meses',
+    },
+    {
+      rotulo: 'Empréstimo familiar a devolver',
+      valor: deveParaPessoas,
+      detalhe: 'Pix de mãe/família classificado como empréstimo, ainda não devolvido',
     },
     {
       rotulo: 'Dívidas cadastradas de curto prazo',

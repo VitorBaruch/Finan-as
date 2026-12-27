@@ -7,6 +7,7 @@ import { formatBRL } from '../domain/format'
 import { apenasContasBRL, contaTemMoedaEstrangeira } from '../domain/moeda'
 import { dividirProporcional } from '../domain/dinheiro'
 import { calcularAcerto } from '../domain/divisaoCasal'
+import { ehMovimentoEntrePessoas } from '../domain/revisaoDados'
 import { exportarDivisaoPdf } from '../domain/exportarPdf'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import clsx from 'clsx'
@@ -35,7 +36,7 @@ export default function DivisaoDespesas() {
     const mapa = new Map<string, number>()
     const lancamentosBRL = contas ? apenasContasBRL(contas, lancamentos ?? []) : (lancamentos ?? [])
     for (const l of lancamentosBRL) {
-      if (l.status !== 'realizado' || l.tipo !== 'despesa' || chaveMes(l.data) !== mes) continue
+      if (l.status !== 'realizado' || l.tipo !== 'despesa' || chaveMes(l.data) !== mes || ehMovimentoEntrePessoas(l)) continue
       if (l.divisaoPersonalizada && l.divisaoPersonalizada.length > 0) {
         const partes = dividirProporcional(
           l.valor,

@@ -76,7 +76,8 @@ export default function OrcamentoVivo() {
               <div className="flex gap-2">
                 {resumo.categoriasEstouradas > 0 && <Selo tom="bad">{resumo.categoriasEstouradas} estourada(s)</Selo>}
                 {resumo.categoriasEmRisco > 0 && <Selo tom="warn">{resumo.categoriasEmRisco} em risco</Selo>}
-                {resumo.categoriasEstouradas === 0 && resumo.categoriasEmRisco === 0 && <Selo tom="good">Tudo no ritmo</Selo>}
+                {resumo.categoriasEmAtencao > 0 && <Selo tom="warn">{resumo.categoriasEmAtencao} em atenção</Selo>}
+                {resumo.categoriasEstouradas === 0 && resumo.categoriasEmRisco === 0 && resumo.categoriasEmAtencao === 0 && <Selo tom="good">Tudo no ritmo</Selo>}
               </div>
             </div>
           </Card>
