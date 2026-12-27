@@ -81,6 +81,17 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
     ],
   },
   {
+    titulo: 'Avançado',
+    links: [
+      { to: '/avancado/investimentos', label: 'Investimentos' },
+      { to: '/avancado/aposentadoria', label: 'Aposentadoria' },
+      { to: '/avancado/irpf', label: 'Imposto de Renda' },
+      { to: '/avancado/protecao', label: 'Proteção e sucessão' },
+      { to: '/avancado/cenarios', label: 'Cenários de vida' },
+      { to: '/avancado/alertas', label: 'Alertas e envelopes' },
+    ],
+  },
+  {
     titulo: 'Academia CFO',
     links: [
       { to: '/diagnostico', label: 'Diagnóstico Financeiro' },

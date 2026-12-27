@@ -4,11 +4,14 @@ import {
   excluirRegistroConsultor,
   salvarHonorario,
   type Honorario,
+  type PerfilConsultor,
   type VinculoConsultor,
 } from '../../cloud/consultor'
 import { Button, Card, Input, Label, Select } from '../../components/ui'
 import { EstadoVazio, Selo } from '../nova/comum'
 import type { ContextoConsultor } from './tipos'
+import { SecaoPropostas } from './Propostas'
+import { gerarReciboHonorarioPdf } from './reciboPdf'
 import {
   BotaoTexto,
   CampoData,
@@ -118,9 +121,13 @@ export function FolhaHonorario({
 export function ListaHonorarios({
   honorarios,
   aoMudar,
+  perfil,
+  nomeFamilia,
 }: {
   honorarios: Honorario[]
   aoMudar: () => Promise<void>
+  perfil?: PerfilConsultor
+  nomeFamilia?: string
 }) {
   const [excluindo, setExcluindo] = useState<Honorario | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -176,6 +183,17 @@ export function ListaHonorarios({
               <BotaoTexto onClick={() => alternarPago(h)}>
                 {h.pagoEm ? 'Desfazer pago' : 'Marcar pago'}
               </BotaoTexto>
+              {perfil && nomeFamilia && (
+                <BotaoTexto
+                  onClick={() => {
+                    void gerarReciboHonorarioPdf({ perfil, nomeFamilia, honorario: h }).catch(
+                      (e) => setErro(mensagemErro(e)),
+                    )
+                  }}
+                >
+                  Recibo PDF
+                </BotaoTexto>
+              )}
               <BotaoTexto perigo onClick={() => setExcluindo(h)}>
                 Excluir
               </BotaoTexto>
@@ -201,7 +219,8 @@ export function ListaHonorarios({
 
 /* ---------- aba Comercial ---------- */
 
-export function AbaComercial({ dados, recarregar }: ContextoConsultor) {
+export function AbaComercial(contexto: ContextoConsultor) {
+  const { dados, recarregar } = contexto
   const [lancando, setLancando] = useState(false)
   const ativas = dados.vinculos.filter((v) => v.status === 'ativo')
   const mes = competenciaAtual()
@@ -258,6 +277,8 @@ export function AbaComercial({ dados, recarregar }: ContextoConsultor) {
         </Card>
       )}
 
+      <SecaoPropostas {...contexto} />
+
       <div className="flex justify-end">
         <Button onClick={() => setLancando(true)} disabled={ativas.length === 0}>
           Lançar honorário
@@ -281,6 +302,8 @@ export function AbaComercial({ dados, recarregar }: ContextoConsultor) {
             <ListaHonorarios
               honorarios={dados.honorarios.filter((h) => h.vinculoId === vinculo.id)}
               aoMudar={recarregar}
+              perfil={dados.perfil}
+              nomeFamilia={vinculo.nomeFamilia}
             />
           </Card>
         ))

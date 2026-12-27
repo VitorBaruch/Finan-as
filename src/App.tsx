@@ -52,6 +52,12 @@ const Balanco = lazy(() => import('./pages/nova/Balanco'))
 const Folego = lazy(() => import('./pages/nova/Folego'))
 const MeuTrabalho = lazy(() => import('./pages/nova/MeuTrabalho'))
 const Convite = lazy(() => import('./pages/Convite'))
+const AvInvestimentos = lazy(() => import('./pages/avancado/Investimentos'))
+const AvAposentadoria = lazy(() => import('./pages/avancado/Aposentadoria'))
+const AvIrpf = lazy(() => import('./pages/avancado/Irpf'))
+const AvProtecao = lazy(() => import('./pages/avancado/Protecao'))
+const AvCenarios = lazy(() => import('./pages/avancado/Cenarios'))
+const AvAlertas = lazy(() => import('./pages/avancado/AlertasEnvelope'))
 
 /**
  * Convite guardado no aparelho (ex.: a pessoa saiu para confirmar o
@@ -124,6 +130,12 @@ export default function App() {
               <Route path="divisao-despesas" element={<DivisaoDespesas />} />
               <Route path="simulador" element={<Simulador />} />
               <Route path="planejador-dividas" element={<PlanejadorDividas />} />
+              <Route path="avancado/investimentos" element={<AvInvestimentos />} />
+              <Route path="avancado/aposentadoria" element={<AvAposentadoria />} />
+              <Route path="avancado/irpf" element={<AvIrpf />} />
+              <Route path="avancado/protecao" element={<AvProtecao />} />
+              <Route path="avancado/cenarios" element={<AvCenarios />} />
+              <Route path="avancado/alertas" element={<AvAlertas />} />
               <Route path="diagnostico" element={<Diagnostico />} />
               <Route path="academia" element={<Academia />} />
               <Route path="consultor" element={<Consultor />} />

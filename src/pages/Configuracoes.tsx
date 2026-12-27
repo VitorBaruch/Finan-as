@@ -14,6 +14,7 @@ import BancoConectadoCard from '../components/BancoConectadoCard'
 import FamiliaCard from '../components/FamiliaCard'
 import TitularesCard from '../components/TitularesCard'
 import ConsultorCard from '../components/ConsultorCard'
+import { MeuConsultorProCard } from './consultor/MeuConsultorPro'
 import SegurancaCard from '../components/SegurancaCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import MeusDadosCard from '../components/MeusDadosCard'
@@ -269,6 +270,7 @@ export default function Configuracoes() {
         <BancoConectadoCard />
 
         <ConsultorCard />
+        <MeuConsultorProCard />
 
         <SegurancaCard />
 

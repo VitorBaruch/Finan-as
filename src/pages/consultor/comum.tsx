@@ -340,6 +340,33 @@ export function TituloSecao({ children, acao }: { children: React.ReactNode; aca
   )
 }
 
+/**
+ * Ajuda da seção sem poluir: um "?" discreto ao lado do título, no
+ * mesmo espírito do BotaoAjudaTela. O texto só aparece ao tocar.
+ */
+export function AjudaSecao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  const [aberta, setAberta] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberta((v) => !v)}
+        aria-expanded={aberta}
+        aria-label={`Ajuda: ${titulo}`}
+        title="O que é isto?"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-hairline-strong text-xs font-bold text-ink-muted transition hover:border-accent hover:text-accent"
+      >
+        ?
+      </button>
+      {aberta && (
+        <p className="mt-2 w-full rounded-2xl bg-surface-2/70 px-3.5 py-2.5 text-sm text-ink-secondary">
+          {children}
+        </p>
+      )}
+    </>
+  )
+}
+
 export function BotaoTexto({
   children,
   onClick,

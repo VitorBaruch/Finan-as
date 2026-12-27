@@ -5,7 +5,6 @@ import {
   revogarVinculoConsultor,
   salvarNotaConsultor,
   salvarPlanoAcao,
-  salvarReuniaoConsultor,
   type DadosFamiliaRemota,
   type NotaConsultor,
   type PainelConsultorDados,
@@ -30,6 +29,9 @@ import { formatMesAno } from '../../domain/format'
 import { Button, Card, Label, Select } from '../../components/ui'
 import { Barra, EstadoVazio, Selo } from '../nova/comum'
 import { FolhaHonorario, ListaHonorarios } from './Comercial'
+import { FolhaReuniaoPro, SeloConfirmacao } from './Agenda'
+import { SecaoEvolucaoPreparacao } from './EvolucaoPreparacao'
+import { buscarPainelPro, type PainelProDados } from '../../cloud/consultorPro'
 import { gerarRelatorioFamiliaPdf } from './relatorioPdf'
 import { montarResumoWhatsApp, type EstadoAnalise } from './tipos'
 import {
@@ -157,96 +159,6 @@ function FolhaPlano({
         <ErroFormulario erro={erro} />
         <Button onClick={salvar} disabled={salvando} className="w-full py-3">
           {salvando ? 'Salvando…' : 'Salvar combinado'}
-        </Button>
-      </div>
-    </Folha>
-  )
-}
-
-function FolhaReuniao({
-  vinculoId,
-  editando,
-  fechar,
-  aoSalvar,
-}: {
-  vinculoId: string
-  editando?: ReuniaoConsultor
-  fechar: () => void
-  aoSalvar: () => Promise<void>
-}) {
-  const [quando, setQuando] = useState(editando?.quando.slice(0, 16) ?? '')
-  const [pauta, setPauta] = useState(editando?.pauta ?? '')
-  const [decisoes, setDecisoes] = useState(editando?.decisoes ?? '')
-  const [proximaData, setProximaData] = useState(editando?.proximaData?.slice(0, 10) ?? '')
-  const [status, setStatus] = useState<ReuniaoConsultor['status']>(editando?.status ?? 'agendada')
-  const [erro, setErro] = useState<string | null>(null)
-  const [salvando, setSalvando] = useState(false)
-
-  async function salvar() {
-    setErro(null)
-    if (!quando) return setErro('Informe o dia e a hora da reunião.')
-    setSalvando(true)
-    try {
-      await salvarReuniaoConsultor({
-        id: editando?.id,
-        vinculoId,
-        quando,
-        pauta: pauta.trim(),
-        decisoes: decisoes.trim(),
-        proximaData: proximaData || null,
-        status,
-      })
-      await aoSalvar()
-      fechar()
-    } catch (e) {
-      setErro(mensagemErro(e))
-      setSalvando(false)
-    }
-  }
-
-  return (
-    <Folha titulo={editando ? 'Editar reunião' : 'Agendar reunião'} fechar={fechar}>
-      <div className="grid gap-3">
-        <div>
-          <Label>Dia e hora</Label>
-          <input
-            type="datetime-local"
-            value={quando}
-            onChange={(e) => setQuando(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink backdrop-blur-sm transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5"
-          />
-        </div>
-        <CampoArea
-          rotulo="Pauta"
-          valor={pauta}
-          aoMudar={setPauta}
-          placeholder="O que vocês vão conversar"
-        />
-        <CampoArea
-          rotulo="Decisões (preencha depois da reunião)"
-          valor={decisoes}
-          aoMudar={setDecisoes}
-          placeholder="O que ficou combinado"
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <CampoData rotulo="Próxima reunião (opcional)" valor={proximaData} aoMudar={setProximaData} />
-          <div>
-            <Label>Situação</Label>
-            <Select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as ReuniaoConsultor['status'])}
-            >
-              {(Object.keys(ROTULO_STATUS_REUNIAO) as ReuniaoConsultor['status'][]).map((s) => (
-                <option key={s} value={s}>
-                  {ROTULO_STATUS_REUNIAO[s]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <ErroFormulario erro={erro} />
-        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
-          {salvando ? 'Salvando…' : 'Salvar reunião'}
         </Button>
       </div>
     </Folha>
@@ -698,6 +610,18 @@ export function FichaFamilia({
   const [progressoAcademia, setProgressoAcademia] = useState<RegistroProgressoAcademia[] | null>(
     null,
   )
+  const [pro, setPro] = useState<PainelProDados | null>(null)
+  const recarregarPro = async () => {
+    try {
+      setPro(await buscarPainelPro())
+    } catch {
+      /* parte pro indisponível: a ficha segue sem ela */
+    }
+  }
+  useEffect(() => {
+    void recarregarPro()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Progresso da Academia da família, direto da nuvem (o RLS só libera
   // com vínculo ativo). Nada é gravado no aparelho do consultor.
@@ -1042,6 +966,15 @@ export function FichaFamilia({
         </>
       )}
 
+      <SecaoEvolucaoPreparacao
+        vinculo={vinculo}
+        dadosRemotos={dadosRemotos}
+        analise={analise}
+        dados={dados}
+        pro={pro}
+        recarregarPro={recarregarPro}
+      />
+
       {dadosRemotos && (
         <Card>
           <TituloSecao
@@ -1354,7 +1287,26 @@ export function FichaFamilia({
                     >
                       {ROTULO_STATUS_REUNIAO[reuniao.status]}
                     </Selo>
+                    {reuniao.status === 'agendada' && (
+                      <SeloConfirmacao
+                        confirmacao={
+                          pro?.reunioes.find((r) => r.id === reuniao.id)?.confirmacao ?? 'pendente'
+                        }
+                      />
+                    )}
                   </div>
+                  {pro?.reunioes.find((r) => r.id === reuniao.id)?.linkVideo && (
+                    <p className="mt-1 text-sm">
+                      <a
+                        href={pro.reunioes.find((r) => r.id === reuniao.id)!.linkVideo}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-accent hover:underline"
+                      >
+                        Entrar na chamada de vídeo
+                      </a>
+                    </p>
+                  )}
                   {reuniao.pauta && (
                     <p className="mt-1 text-sm text-ink-secondary">
                       <strong className="text-ink">Pauta:</strong> {reuniao.pauta}
@@ -1464,7 +1416,12 @@ export function FichaFamilia({
         >
           Honorários desta família
         </TituloSecao>
-        <ListaHonorarios honorarios={honorarios} aoMudar={recarregar} />
+        <ListaHonorarios
+          honorarios={honorarios}
+          aoMudar={recarregar}
+          perfil={dados.perfil}
+          nomeFamilia={vinculo.nomeFamilia}
+        />
       </Card>
 
       <Card>
@@ -1496,11 +1453,20 @@ export function FichaFamilia({
         />
       )}
       {folha?.tipo === 'reuniao' && (
-        <FolhaReuniao
-          vinculoId={vinculo.id}
+        <FolhaReuniaoPro
+          vinculos={[vinculo]}
+          vinculoFixo={vinculo.id}
           editando={folha.editando}
+          linkAtual={
+            folha.editando
+              ? (pro?.reunioes.find((r) => r.id === folha.editando!.id)?.linkVideo ?? '')
+              : ''
+          }
           fechar={() => setFolha(null)}
-          aoSalvar={recarregar}
+          aoSalvar={async () => {
+            await recarregar()
+            await recarregarPro()
+          }}
         />
       )}
       {folha?.tipo === 'nota' && (

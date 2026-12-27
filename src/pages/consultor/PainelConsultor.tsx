@@ -13,6 +13,8 @@ import { Button, Card, Input, Select } from '../../components/ui'
 import { BotoesConvite } from '../../components/BotoesConvite'
 import { linkConvite, textoConviteConsultor } from '../../cloud/conviteLink'
 import { EstadoVazio, Selo, TituloPergunta } from '../nova/comum'
+import { AbaAgenda } from './Agenda'
+import { AbaCaptacao } from './Captacao'
 import { AbaComercial } from './Comercial'
 import { FichaFamilia } from './FichaFamilia'
 import { AbaFila } from './Fila'
@@ -35,10 +37,12 @@ import {
   mensagemErro,
 } from './comum'
 
-type Aba = 'carteira' | 'fila' | 'comercial' | 'marca'
+type Aba = 'carteira' | 'fila' | 'captacao' | 'agenda' | 'comercial' | 'marca'
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'carteira', rotulo: 'Carteira' },
   { id: 'fila', rotulo: 'Fila de trabalho' },
+  { id: 'captacao', rotulo: 'Interessados' },
+  { id: 'agenda', rotulo: 'Agenda' },
   { id: 'comercial', rotulo: 'Comercial' },
   { id: 'marca', rotulo: 'Marca' },
 ]
@@ -238,6 +242,8 @@ export function PainelConsultor() {
             />
           )}
           {aba === 'fila' && <AbaFila {...contexto} />}
+          {aba === 'captacao' && <AbaCaptacao {...contexto} />}
+          {aba === 'agenda' && <AbaAgenda {...contexto} />}
           {aba === 'comercial' && <AbaComercial {...contexto} />}
           {aba === 'marca' && <AbaMarca {...contexto} />}
         </>

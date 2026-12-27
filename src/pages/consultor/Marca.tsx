@@ -3,6 +3,7 @@ import { salvarPerfilConsultor, type PerfilConsultor } from '../../cloud/consult
 import { Button, Card, Input, Label } from '../../components/ui'
 import type { ContextoConsultor } from './tipos'
 import { CampoTexto, ErroFormulario, mensagemErro } from './comum'
+import { SecaoPerfilEscopo } from './PerfilEscopo'
 
 export function AbaMarca({ dados, recarregar }: ContextoConsultor) {
   const [perfil, setPerfil] = useState<PerfilConsultor>({
@@ -47,6 +48,7 @@ export function AbaMarca({ dados, recarregar }: ContextoConsultor) {
   }
 
   return (
+    <div className="grid gap-4">
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
         <h3 className="mb-1 font-display text-base font-semibold text-ink">Sua marca</h3>
@@ -156,6 +158,8 @@ export function AbaMarca({ dados, recarregar }: ContextoConsultor) {
           </div>
         </div>
       </div>
+    </div>
+    <SecaoPerfilEscopo />
     </div>
   )
 }
