@@ -249,6 +249,39 @@ describe('faturas e empréstimos do banco', () => {
     expect(resumo.saldoDevedor).toBe(7000)
     expect(resumo.parcelasMensais).toBe(1000)
     expect(resumo.proximoVencimento).toBe('2027-01-02')
+    expect(resumo.semSaldo).toBe(0)
+  })
+
+  it('empréstimo sem saldo não vira zero: saldo null e contagem semSaldo', () => {
+    const emprestimo = (parcial: Partial<EmprestimoBanco>): EmprestimoBanco => ({
+      id: 'e1',
+      conexaoId: 'c1',
+      nome: 'Contrato',
+      tipoPluggy: 'PERSONAL_LOAN',
+      saldoDevedor: null,
+      valorContratado: null,
+      cetAnual: null,
+      taxaJuros: null,
+      parcelasTotal: null,
+      parcelasPagas: null,
+      parcelasRestantes: null,
+      valorParcela: null,
+      proximoVencimento: null,
+      statusPluggy: 'ACTIVE',
+      moeda: 'BRL',
+      presente: true,
+      ehMinha: true,
+      ...parcial,
+    })
+    const resumo = resumirEmprestimosBanco([
+      emprestimo({}),
+      emprestimo({ id: 'e2' }),
+      emprestimo({ id: 'e3', saldoDevedor: 1000 }),
+    ])
+    expect(resumo.quantidade).toBe(3)
+    expect(resumo.saldoDevedor).toBe(1000)
+    expect(resumo.semSaldo).toBe(2)
+    expect(resumirEmprestimosBanco([emprestimo({})]).saldoDevedor).toBeNull()
   })
 
   it('rótulo de movimento em português simples', () => {

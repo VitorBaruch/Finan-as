@@ -879,8 +879,24 @@ export default function Investimentos() {
             ) : (
               <>
                 <p className="mt-2 text-sm text-ink-secondary">
-                  Saldo devedor de{' '}
-                  <strong className="font-semibold text-ink">{formatBRL(emprestimos.saldoDevedor)}</strong>
+                  {emprestimos.saldoDevedor != null ? (
+                    <>
+                      Saldo devedor de{' '}
+                      <strong className="font-semibold text-ink">
+                        {formatBRL(emprestimos.saldoDevedor)}
+                      </strong>
+                      {emprestimos.semSaldo > 0
+                        ? ` (sem contar ${emprestimos.semSaldo} contrato(s) que o banco não detalhou)`
+                        : ''}
+                    </>
+                  ) : (
+                    <>
+                      O banco listou {emprestimos.quantidade} contrato(s), mas não compartilhou
+                      saldo devedor, parcela nem vencimento nesta leitura. Não é dívida zerada: é
+                      dado que não veio. Confira no app do banco e cadastre no Planejador se
+                      precisar do valor.
+                    </>
+                  )}
                   {emprestimos.parcelasMensais != null
                     ? ` · parcelas somam ${formatBRL(emprestimos.parcelasMensais)}/mês`
                     : ''}

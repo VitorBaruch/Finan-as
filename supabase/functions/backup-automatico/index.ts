@@ -128,6 +128,10 @@ export const TABELAS_BACKUP: TabelaBackup[] = [
   { nome: 'banco_contas', colunas: '*', ordem: 'id' },
   { nome: 'banco_transacoes', colunas: '*', ordem: 'id' },
   { nome: 'banco_sincronizacoes', colunas: '*', ordem: 'id' },
+  { nome: 'banco_investimentos', colunas: '*', ordem: 'id' },
+  { nome: 'banco_investimento_movimentos', colunas: '*', ordem: 'id' },
+  { nome: 'banco_faturas', colunas: '*', ordem: 'id' },
+  { nome: 'banco_emprestimos', colunas: '*', ordem: 'id' },
   // Planejador de Dívidas (linha única, estado em jsonb)
   { nome: 'plano_dividas', colunas: '*', ordem: 'id' },
   { nome: 'casal_prosperar', colunas: '*', ordem: 'id' },

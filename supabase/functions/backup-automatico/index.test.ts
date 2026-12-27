@@ -121,6 +121,10 @@ describe('TABELAS_BACKUP', () => {
       'banco_contas',
       'banco_transacoes',
       'banco_sincronizacoes',
+      'banco_investimentos',
+      'banco_investimento_movimentos',
+      'banco_faturas',
+      'banco_emprestimos',
     ]) {
       expect(nomes).toContain(esperada)
     }

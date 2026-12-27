@@ -374,7 +374,10 @@ export function faturasProximas(
 
 export interface ResumoEmprestimosBanco {
   quantidade: number
-  saldoDevedor: number
+  /** Soma só dos que informam saldo; null quando o banco não mandou nenhum. */
+  saldoDevedor: number | null
+  /** Quantos vieram sem saldo devedor (não é zero: é dado não compartilhado). */
+  semSaldo: number
   /** Parcela somada dos que informam valor (null se nenhum informa). */
   parcelasMensais: number | null
   proximoVencimento: string | null
@@ -388,6 +391,7 @@ export function resumirEmprestimosBanco(
     .filter((e) => e.presente)
     .sort((a, b) => (b.saldoDevedor ?? 0) - (a.saldoDevedor ?? 0))
   const emBRL = lista.filter((e) => ehBRL(e.moeda))
+  const comSaldo = emBRL.filter((e) => e.saldoDevedor != null)
   const comParcela = emBRL.filter((e) => e.valorParcela != null)
   const vencimentos = lista
     .map((e) => e.proximoVencimento?.slice(0, 10))
@@ -395,7 +399,10 @@ export function resumirEmprestimosBanco(
     .sort()
   return {
     quantidade: lista.length,
-    saldoDevedor: reais(emBRL.reduce((s, e) => s + cent(e.saldoDevedor ?? 0), 0)),
+    saldoDevedor: comSaldo.length
+      ? reais(comSaldo.reduce((s, e) => s + cent(e.saldoDevedor as number), 0))
+      : null,
+    semSaldo: lista.filter((e) => e.saldoDevedor == null).length,
     parcelasMensais: comParcela.length
       ? reais(comParcela.reduce((s, e) => s + cent(e.valorParcela as number), 0))
       : null,
