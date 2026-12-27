@@ -46,5 +46,46 @@
   "scope": "/",
   "short_name": "Finanças",
   "start_url": "/",
-  "theme_color": "#3a0a86"
+  "theme_color": "#3a0a86",
+  "shortcuts": [
+    {
+      "name": "Bater ponto",
+      "short_name": "Ponto",
+      "description": "Abrir direto no cartão de bater ponto",
+      "url": "/#/meu-trabalho?aba=hoje",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Livre por dia",
+      "short_name": "Hoje",
+      "description": "Quanto pode gastar hoje",
+      "url": "/#/",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Vencimentos",
+      "short_name": "Contas",
+      "description": "Contas vencidas e a vencer",
+      "url": "/#/vencimentos",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

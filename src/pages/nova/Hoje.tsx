@@ -209,7 +209,7 @@ export default function Hoje() {
 
           <BancoConectadoHojeCard />
 
-          <Link to="/meu-trabalho" className="animar-subir animar-subir-2 mt-4 block">
+          <Link to="/meu-trabalho?aba=hoje" className="animar-subir animar-subir-2 mt-4 block">
             <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">
               <div>
                 <p className="text-sm font-medium text-ink-secondary">Meu trabalho</p>
@@ -224,7 +224,7 @@ export default function Hoje() {
                 </p>
               </div>
               <span className="text-sm font-semibold text-accent">
-                {trabalho.ajustes ? 'Abrir meu ponto →' : 'Começar →'}
+                {trabalho.ajustes ? 'Bater ponto →' : 'Começar →'}
               </span>
             </Card>
           </Link>

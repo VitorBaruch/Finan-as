@@ -529,7 +529,8 @@ function extrasNoPeriodo(
   return resultado
 }
 
-function impostos(ajustes: AjustesTrabalho, bruto: number): { inss: number; irrf: number } {
+/** INSS/IRRF de um bruto qualquer, mesma conta do fechamento (cenários). */
+export function impostosDoBruto(ajustes: AjustesTrabalho, bruto: number): { inss: number; irrf: number } {
   const resultado = calcularSalarioLiquido(
     Math.max(0, bruto),
     ajustes.dependentesIrrf || 0,
@@ -550,7 +551,7 @@ export function calcularMes(
   const periodo = extrasNoPeriodo(ajustes, registros, `${competencia}-01`, fimDoMes(competencia))
   const dsr = periodo.valorExtra * razaoDsr(ajustes, competencia)
   const bruto = base + periodo.valorExtra + dsr - periodo.descontoFaltas
-  const { inss, irrf } = impostos(ajustes, bruto)
+  const { inss, irrf } = impostosDoBruto(ajustes, bruto)
   const vt = (base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100 // teto legal de 6%
   return {
     competencia,
@@ -714,7 +715,7 @@ export function pagamentosDoMes(
   const extrasSalario = extrasNoPeriodo(ajustes, registros, periodoSalarioInicio, periodoSalarioFim)
   const dsrSalario = extrasSalario.valorExtra * razaoDsr(ajustes, competencia)
   const brutoFechado = mes.base + extrasSalario.valorExtra + dsrSalario - mes.descontoFaltas
-  const { inss, irrf } = impostos(ajustes, brutoFechado)
+  const { inss, irrf } = impostosDoBruto(ajustes, brutoFechado)
   const vt = (mes.base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100
   pagamentos.push({
     data: dataSalario,
@@ -812,7 +813,7 @@ export function metaDoMes(
   const extraTipica =
     mes.diasUteisPeriodo * 2 * valorHora * (1 + ajustes.extraDiaUtilPct / 100)
   const brutoSugerido = mes.base + extraTipica + extraTipica * razaoDsr(ajustes, competencia)
-  const { inss, irrf } = impostos(ajustes, brutoSugerido)
+  const { inss, irrf } = impostosDoBruto(ajustes, brutoSugerido)
   const liquidoProjetado =
     brutoSugerido - inss - irrf - (mes.base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100
   const sugestao = Math.max(0, Math.floor(liquidoProjetado / 50) * 50)

@@ -46,6 +46,8 @@ export interface PagamentoConfirmadoUI extends PagamentoConfirmado {
   dataRecebimento?: string
   lancamentoId?: number
   contaId?: number
+  /** Espelho do holerite linha a linha (só neste aparelho, como dataRecebimento). */
+  espelho?: { rotulo: string; previsto: number; real: number; diferenca: number }[]
 }
 
 export interface PagamentoTrabalho extends PagamentoPrevisto {

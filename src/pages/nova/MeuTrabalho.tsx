@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { db } from '../../db/db'
 import { Button, Card, Input, Label, Select } from '../../components/ui'
 import { formatBRL, formatDataCurta, formatMesAno, hojeISO, chaveMes } from '../../domain/format'
 import {
   importarBackupPontoAntigo,
+  impostosDoBruto,
   registrosDaEmpresa,
   type AjustesTrabalho,
   type Freelance,
@@ -36,6 +38,20 @@ import {
   tetoRealistaMeta,
 } from '../../domain/pontoParidade'
 import { exportarFechamentoTrabalhoPdf } from '../../domain/exportarPdf'
+import {
+  CONFIG_AVISO_PONTO_PADRAO,
+  avisoEsquecimento,
+  cenarioBancoHoras,
+  espelhoHolerite,
+  perguntasParaRH,
+  textoPerguntasRH,
+  type ConfigAvisoPonto,
+} from '../../domain/pontoMelhorias'
+import {
+  estadoPermissaoNotificacao,
+  mostrarAvisos,
+  pedirPermissaoNotificacao,
+} from '../../pwa/notificacoes'
 
 /* ---------- ajudantes de formato ---------- */
 
@@ -93,20 +109,6 @@ function somarHorasNaHora(hora: string, horas: number): string {
   const [h, m] = hora.split(':').map(Number)
   const total = Math.min(23 * 60 + 59, Math.max(0, h * 60 + m + Math.round(horas * 60)))
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
-}
-
-/** Aceita AAAA-MM-DD ou DD/MM/AAAA, uma data por linha (ou separadas por espaço/vírgula). */
-function parseListaDatas(texto: string): string[] {
-  const datas: string[] = []
-  for (const parte of texto.split(/[\s,;]+/)) {
-    const p = parte.trim()
-    if (/^\d{4}-\d{2}-\d{2}$/.test(p)) datas.push(p)
-    else {
-      const m = p.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
-      if (m) datas.push(`${m[3]}-${m[2]}-${m[1]}`)
-    }
-  }
-  return [...new Set(datas)].sort()
 }
 
 const TIPOS_DIA: { valor: TipoDiaPonto; rotulo: string }[] = [
@@ -257,7 +259,7 @@ export default function MeuTrabalho() {
   const [diaEditando, setDiaEditando] = useState<string | null>(null)
   const [freelanceEditando, setFreelanceEditando] = useState<Freelance | 'novo' | null>(null)
   const [confirmando, setConfirmando] = useState<PagamentoTrabalho | null>(null)
-  const [mostrarAjustes, setMostrarAjustes] = useState(false)
+  const [mostrarAjustes, setMostrarAjustes] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
   const [simExtras, setSimExtras] = useState('2')
   const [simSabado, setSimSabado] = useState(false)
@@ -265,6 +267,24 @@ export default function MeuTrabalho() {
   const [agora, setAgora] = useState(() => new Date())
   const [erro, setErro] = useState<string | null>(null)
   const [filtroEmpresa, setFiltroEmpresa] = useState<FiltroEmpresa | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const abaParam = searchParams.get('aba')
+  const aba: 'hoje' | 'mes' | 'ajustes' =
+    abaParam === 'mes' || abaParam === 'ajustes' ? abaParam : 'hoje'
+  const trocarAba = (nova: 'hoje' | 'mes' | 'ajustes') =>
+    setSearchParams(nova === 'hoje' ? {} : { aba: nova }, { replace: true })
+  const [configAviso, setConfigAviso] = useState<ConfigAvisoPonto>(() => {
+    try {
+      const bruto = localStorage.getItem('financas-familia:aviso-ponto')
+      return bruto ? { ...CONFIG_AVISO_PONTO_PADRAO, ...JSON.parse(bruto) } : CONFIG_AVISO_PONTO_PADRAO
+    } catch {
+      return CONFIG_AVISO_PONTO_PADRAO
+    }
+  })
+  const salvarConfigAviso = (nova: ConfigAvisoPonto) => {
+    setConfigAviso(nova)
+    try { localStorage.setItem('financas-familia:aviso-ponto', JSON.stringify(nova)) } catch { /* aparelho sem storage */ }
+  }
   const criandoAjustes = useRef(false)
 
   const { ajustes, registros, freelances, confirmacoes, empresas, empresaAtual } = trabalho
@@ -297,6 +317,20 @@ export default function MeuTrabalho() {
     for (const r of registrosVisao) mapa.set(r.data, r)
     return mapa
   }, [registrosVisao])
+
+  // Aviso de esquecimento de batida: confere a cada minuto com o app
+  // aberto; mostrarAvisos deduplica por dia. Sem permissão, não mostra
+  // nada e nunca pede sozinho.
+  useEffect(() => {
+    if (!ajustes || !configAviso.ativo) return
+    const verificar = () => {
+      const aviso = avisoEsquecimento(ajustes, registroPorData.get(hojeISO()), new Date(), configAviso)
+      if (aviso) void mostrarAvisos([{ titulo: aviso.titulo, corpo: aviso.corpo, tag: aviso.tag }])
+    }
+    verificar()
+    const timer = setInterval(verificar, 60_000)
+    return () => clearInterval(timer)
+  }, [ajustes, registroPorData, configAviso])
 
   const fechamento = useMemo(
     () => (ajustesVisao ? fechamentoDoMes(ajustesVisao, registrosVisao, competencia) : null),
@@ -411,6 +445,109 @@ export default function MeuTrabalho() {
         </p>
       )}
 
+      <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Meu trabalho">
+        {([['hoje', 'Hoje'], ['mes', 'Mês e pagamento'], ['ajustes', 'Ajustes']] as const).map(([valor, rotulo]) => (
+          <button
+            key={valor}
+            type="button"
+            role="tab"
+            aria-selected={aba === valor}
+            onClick={() => trocarAba(valor)}
+            className={clsx(
+              'rounded-xl px-2 py-2.5 text-sm font-semibold transition',
+              aba === valor ? 'bg-surface text-ink shadow' : 'text-ink-secondary hover:text-ink',
+            )}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+      {aba === 'hoje' && (
+        <>
+      {/* Batida de hoje */}
+      <Card className="animar-subir animar-subir-2">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-ink">Bater ponto hoje</h3>
+            <p className="numero-grande text-5xl font-extrabold leading-none tabular-nums text-ink" aria-label={`Agora ${pad2(agora.getHours())}:${pad2(agora.getMinutes())}`}>
+              {pad2(agora.getHours())}:{pad2(agora.getMinutes())}
+            </p>
+          </div>
+          <span className="text-sm text-ink-secondary">
+            {formatDataCurta(hoje)}
+            {calculoHoje && calculoHoje.trabalhadoMin > 0
+              ? ` · trabalhado ${formatarHoras(calculoHoje.trabalhadoMin)}${calculoHoje.extraMin > 0 ? ` · extra ${formatarHoras(calculoHoje.extraMin)} (${formatBRL(calculoHoje.valorExtra)})` : ''}`
+              : ''}
+          </span>
+        </div>
+        {registroHoje && registroHoje.tipo !== 'trabalho' ? (
+          <p className="mt-3 text-sm text-ink-secondary">
+            Hoje está marcado como <strong className="text-ink">{TIPOS_DIA.find((t) => t.valor === registroHoje.tipo)?.rotulo}</strong>.
+            Se trabalhou mesmo assim, edite o dia.
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {BATIDAS.map((batida) => {
+              const horario = registroHoje?.[batida.campo]
+              const ehProxima = proximaBatida?.campo === batida.campo
+              return (
+                <button
+                  key={batida.campo}
+                  type="button"
+                  onClick={() => bater(batida.campo)}
+                  aria-label={horario ? `${batida.rotulo} às ${horario}, tocar para corrigir para agora` : `Bater ${batida.rotulo.toLowerCase()} agora`}
+                  className={clsx(
+                    'rounded-2xl px-3 py-4 text-left transition active:scale-[0.98]',
+                    ehProxima
+                      ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/25'
+                      : horario
+                        ? 'bg-[var(--c-good-soft)] text-[var(--c-good)]'
+                        : 'bg-surface-2 text-ink-secondary hover:text-ink',
+                  )}
+                >
+                  <span className="block text-xs font-semibold uppercase tracking-wide opacity-80">{batida.rotulo}</span>
+                  <span className="numero-grande block text-2xl font-extrabold tabular-nums">
+                    {horario ?? (ehProxima ? 'Bater agora' : '—')}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <p className="mt-3 text-sm text-ink-secondary" aria-live="polite">
+          {textoStatusHoje(ajustesVisao ?? ajustes, registroHoje, calculoHoje)}
+          {calculoHoje && calculoHoje.atrasoMin > 0
+            ? ` Atraso de ${formatarHoras(calculoHoje.atrasoMin)} hoje.`
+            : ''}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {ultimaBatida && registroHoje?.tipo === 'trabalho' && (
+            <Button variant="secondary" onClick={desfazerBatida}>
+              Desfazer última batida
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setDiaEditando(hoje)}>
+            Editar hoje
+          </Button>
+        </div>
+      </Card>
+          <Card className="animar-subir animar-subir-3 mt-4">
+            <p className="text-sm text-ink-secondary">
+              {proximo ? (
+                <>Próximo pagamento: <strong className="text-ink">{dataBR(proximo.data)} · {formatBRL(proximo.valor)}</strong> ({proximo.rotulo.toLowerCase()}, estimativa).</>
+              ) : (
+                <>Nenhum pagamento previsto com os ajustes atuais.</>
+              )}{' '}
+              <button type="button" onClick={() => trocarAba('mes')} className="font-semibold text-accent hover:underline">
+                Ver o mês e o fechamento →
+              </button>
+            </p>
+          </Card>
+        </>
+      )}
+
+      {aba === 'mes' && (
+        <>
       <HeroRelatorio
         tom="good"
         rotulo="Você já ganhou este mês"
@@ -441,92 +578,6 @@ export default function MeuTrabalho() {
           { rotulo: 'Meta do mês', valor: meta ? formatBRL(meta.meta) : '—' },
         ]}
       />
-
-      <EmpresasTrabalho
-        empresas={empresas}
-        filtro={filtroEfetivo}
-        aoFiltrar={setFiltroEmpresa}
-        ajustesBase={ajustes}
-        aoAvisar={(mensagem) => {
-          setAviso(mensagem)
-          setErro(null)
-        }}
-        aoErrar={setErro}
-      />
-      {empresaSelecionada && !empresaSelecionada.atual && (
-        <p className="mt-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
-          Você está vendo o histórico da <strong className="text-ink">{empresaSelecionada.nome}</strong>:
-          ponto, fechamento, extras e holerites só dela. A receita prevista continua sendo a da
-          empresa atual{empresaAtual ? ` (${empresaAtual.nome})` : ''}.
-        </p>
-      )}
-
-      {/* Batida de hoje */}
-      <Card className="animar-subir animar-subir-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-display text-lg font-semibold text-ink">Bater ponto hoje</h3>
-          <span className="text-sm text-ink-secondary">
-            <span className="numero-grande font-extrabold tabular-nums text-ink">
-              {pad2(agora.getHours())}:{pad2(agora.getMinutes())}
-            </span>{' '}
-            · {formatDataCurta(hoje)}
-            {calculoHoje && calculoHoje.trabalhadoMin > 0
-              ? ` · trabalhado ${formatarHoras(calculoHoje.trabalhadoMin)}${calculoHoje.extraMin > 0 ? ` · extra ${formatarHoras(calculoHoje.extraMin)} (${formatBRL(calculoHoje.valorExtra)})` : ''}`
-              : ''}
-          </span>
-        </div>
-        {registroHoje && registroHoje.tipo !== 'trabalho' ? (
-          <p className="mt-3 text-sm text-ink-secondary">
-            Hoje está marcado como <strong className="text-ink">{TIPOS_DIA.find((t) => t.valor === registroHoje.tipo)?.rotulo}</strong>.
-            Se trabalhou mesmo assim, edite o dia.
-          </p>
-        ) : (
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {BATIDAS.map((batida) => {
-              const horario = registroHoje?.[batida.campo]
-              const ehProxima = proximaBatida?.campo === batida.campo
-              return (
-                <button
-                  key={batida.campo}
-                  type="button"
-                  onClick={() => bater(batida.campo)}
-                  aria-label={horario ? `${batida.rotulo} às ${horario}, tocar para corrigir para agora` : `Bater ${batida.rotulo.toLowerCase()} agora`}
-                  className={clsx(
-                    'rounded-2xl px-3 py-3 text-left transition active:scale-[0.98]',
-                    ehProxima
-                      ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow-md shadow-blue-500/25'
-                      : horario
-                        ? 'bg-[var(--c-good-soft)] text-[var(--c-good)]'
-                        : 'bg-surface-2 text-ink-secondary hover:text-ink',
-                  )}
-                >
-                  <span className="block text-xs font-semibold uppercase tracking-wide opacity-80">{batida.rotulo}</span>
-                  <span className="numero-grande block text-xl font-extrabold tabular-nums">
-                    {horario ?? (ehProxima ? 'Bater agora' : '—')}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <p className="mt-3 text-sm text-ink-secondary" aria-live="polite">
-          {textoStatusHoje(ajustesVisao ?? ajustes, registroHoje, calculoHoje)}
-          {calculoHoje && calculoHoje.atrasoMin > 0
-            ? ` Atraso de ${formatarHoras(calculoHoje.atrasoMin)} hoje.`
-            : ''}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {ultimaBatida && registroHoje?.tipo === 'trabalho' && (
-            <Button variant="secondary" onClick={desfazerBatida}>
-              Desfazer última batida
-            </Button>
-          )}
-          <Button variant="secondary" onClick={() => setDiaEditando(hoje)}>
-            Editar hoje
-          </Button>
-        </div>
-      </Card>
-
       {/* Calendário + fechamento */}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card className="animar-subir animar-subir-2">
@@ -869,6 +920,97 @@ export default function MeuTrabalho() {
       </Card>
 
 
+
+      {fechamento && (
+        <Card className="animar-subir animar-subir-3 mt-4">
+          <h3 className="font-display text-lg font-semibold text-ink">Banco de horas × extra paga</h3>
+          {(() => {
+            const cenario = cenarioBancoHoras(fechamento, (bruto) => impostosDoBruto(ajustesVisao ?? ajustes, bruto))
+            return (
+              <>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl bg-[var(--c-good-soft)] px-4 py-3">
+                    <p className="text-sm font-semibold text-[var(--c-good)]">Extra paga no holerite</p>
+                    <p className="numero-grande mt-1 text-2xl font-extrabold tabular-nums text-ink">{formatBRL(cenario.liquidoExtraPaga)}</p>
+                    <p className="mt-1 text-xs text-ink-secondary">líquido do mês com {formatBRL(cenario.valorSePaga)} de extras + DSR</p>
+                  </div>
+                  <div className="rounded-2xl bg-surface-2 px-4 py-3">
+                    <p className="text-sm font-semibold text-ink">Extras no banco de horas</p>
+                    <p className="numero-grande mt-1 text-2xl font-extrabold tabular-nums text-ink">{formatBRL(cenario.liquidoBancoHoras)}</p>
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      líquido do mês sem as extras · crédito de {formatarHoras(cenario.extraMin)} para folgar depois
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm text-ink-secondary">
+                  {cenario.extraMin > 0 ? (
+                    <>No banco, você recebe <strong className="text-ink">{formatBRL(cenario.diferencaNoMes)} a menos</strong> neste mês e guarda {formatarHoras(cenario.extraMin)} de crédito. Confira no regulamento o prazo para compensar: hora vencida no banco é dinheiro perdido.</>
+                  ) : (
+                    <>Sem extras registradas neste mês, os dois cenários são iguais.</>
+                  )}
+                </p>
+              </>
+            )
+          })()}
+        </Card>
+      )}
+
+      <Card className="animar-subir animar-subir-3 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">O que perguntar ao RH</h3>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Gerado dos seus números de {formatMesAno(competencia).toLowerCase()}. Copie, leve e guarde as respostas:
+          é a sua prova do combinado.
+        </p>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-ink-secondary">
+          {fechamento && perguntasParaRH(ajustesVisao ?? ajustes, {
+            empresaNome: empresaSelecionada?.nome ?? empresaAtual?.nome,
+            competencia,
+            fechamento,
+            proximoPagamento: proximo ? { data: proximo.data, valor: proximo.valor, rotulo: proximo.rotulo } : null,
+          }).map((pergunta) => <li key={pergunta}>{pergunta}</li>)}
+        </ol>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              if (!fechamento) return
+              const texto = textoPerguntasRH(ajustesVisao ?? ajustes, {
+                empresaNome: empresaSelecionada?.nome ?? empresaAtual?.nome,
+                competencia,
+                fechamento,
+                proximoPagamento: proximo ? { data: proximo.data, valor: proximo.valor, rotulo: proximo.rotulo } : null,
+              })
+              try {
+                await navigator.clipboard.writeText(texto)
+                setAviso('Perguntas para o RH copiadas.')
+              } catch {
+                baixarArquivo(texto, `perguntas-rh-${competencia}.txt`, 'text/plain;charset=utf-8')
+                setAviso('Não consegui copiar neste aparelho; baixei em texto.')
+              }
+            }}
+          >
+            Copiar perguntas
+          </Button>
+          {typeof navigator !== 'undefined' && 'share' in navigator && (
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (!fechamento) return
+                const texto = textoPerguntasRH(ajustesVisao ?? ajustes, {
+                  empresaNome: empresaSelecionada?.nome ?? empresaAtual?.nome,
+                  competencia,
+                  fechamento,
+                  proximoPagamento: proximo ? { data: proximo.data, valor: proximo.valor, rotulo: proximo.rotulo } : null,
+                })
+                try { await navigator.share({ title: 'Perguntas para o RH', text: texto }) } catch { /* pessoa cancelou */ }
+              }}
+            >
+              Compartilhar
+            </Button>
+          )}
+        </div>
+      </Card>
+
       {/* Meta */}
       {meta && (
         <Card className="animar-subir animar-subir-3 mt-4">
@@ -1070,7 +1212,29 @@ export default function MeuTrabalho() {
         </div>
       </Card>
 
+        </>
+      )}
 
+      {aba === 'ajustes' && (
+        <>
+      <EmpresasTrabalho
+        empresas={empresas}
+        filtro={filtroEfetivo}
+        aoFiltrar={setFiltroEmpresa}
+        ajustesBase={ajustes}
+        aoAvisar={(mensagem) => {
+          setAviso(mensagem)
+          setErro(null)
+        }}
+        aoErrar={setErro}
+      />
+      {empresaSelecionada && !empresaSelecionada.atual && (
+        <p className="mt-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
+          Você está vendo o histórico da <strong className="text-ink">{empresaSelecionada.nome}</strong>:
+          ponto, fechamento, extras e holerites só dela. A receita prevista continua sendo a da
+          empresa atual{empresaAtual ? ` (${empresaAtual.nome})` : ''}.
+        </p>
+      )}
       {/* Ajustes + trazer dados */}
       <Card className="animar-subir animar-subir-3 mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1109,6 +1273,49 @@ export default function MeuTrabalho() {
           aoErrar={setErro}
         />
       </Card>
+      <Card className="animar-subir animar-subir-3 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">Aviso de esquecimento</h3>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Se passar do horário e a batida não estiver no ponto, o app avisa neste aparelho
+          (com o app aberto ou ao abrir). Um aviso por batida por dia, sem repetir.
+        </p>
+        <label className="mt-3 flex cursor-pointer items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={configAviso.ativo}
+            onChange={(e) => salvarConfigAviso({ ...configAviso, ativo: e.target.checked })}
+            className="h-5 w-5 accent-[var(--c-accent)]"
+          />
+          Avisar se eu esquecer de bater
+        </label>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="w-44">
+            <CampoNumero
+              rotulo="Avisar depois de"
+              sufixo="min"
+              valor={String(configAviso.toleranciaMin)}
+              aoMudar={(v) => salvarConfigAviso({ ...configAviso, toleranciaMin: Math.min(240, Math.max(0, Math.round(parseNumero(v)))) })}
+            />
+          </div>
+          {estadoPermissaoNotificacao() !== 'granted' && estadoPermissaoNotificacao() !== 'unsupported' && (
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                const estado = await pedirPermissaoNotificacao()
+                setAviso(estado === 'granted' ? 'Avisos ativados neste aparelho.' : 'Permissão não concedida; o aviso aparece só dentro do app.')
+              }}
+            >
+              Permitir avisos neste aparelho
+            </Button>
+          )}
+        </div>
+        {estadoPermissaoNotificacao() === 'unsupported' && (
+          <p className="mt-2 text-xs text-ink-muted">Neste navegador não há notificação; no iPhone, adicione o app à tela inicial.</p>
+        )}
+      </Card>
+
+        </>
+      )}
 
       {diaEditando && (
         <Folha titulo={`Dia ${dataCompletaBR(diaEditando)}`} fechar={() => setDiaEditando(null)}>
@@ -1611,6 +1818,28 @@ function FormularioConfirmacao({
   const [dataRecebimento, setDataRecebimento] = useState(hojeISO())
   const [contaId, setContaId] = useState<number | undefined>(contaPadraoId ?? contasComuns[0]?.id)
   const [salvando, setSalvando] = useState(false)
+  const [mostrarEspelho, setMostrarEspelho] = useState(false)
+  const linhasPrevistas = [
+    { rotulo: 'Salário-base', valor: pagamento.detalhe.base },
+    { rotulo: 'Horas extras', valor: pagamento.detalhe.valorExtra },
+    { rotulo: 'DSR', valor: pagamento.detalhe.dsr },
+    ...(pagamento.detalhe.descontoFaltas > 0
+      ? [{ rotulo: 'Desconto de faltas', valor: -pagamento.detalhe.descontoFaltas }]
+      : []),
+    ...(pagamento.detalhe.adiantamentoDescontado > 0
+      ? [{ rotulo: 'Adiantamento já pago', valor: -pagamento.detalhe.adiantamentoDescontado }]
+      : []),
+    { rotulo: 'INSS', valor: -pagamento.detalhe.inss },
+    { rotulo: 'IRRF', valor: -pagamento.detalhe.irrf },
+    ...(pagamento.detalhe.vt > 0 ? [{ rotulo: 'Vale-transporte', valor: -pagamento.detalhe.vt }] : []),
+  ]
+  const [espelhoReal, setEspelhoReal] = useState<Record<string, string>>({})
+  const espelho = espelhoHolerite(
+    linhasPrevistas,
+    Object.fromEntries(
+      Object.entries(espelhoReal).map(([rotulo, texto]) => [rotulo, parseNumero(texto)]),
+    ),
+  )
 
   const real = parseNumero(valorReal)
   const diferenca = real - pagamento.valor
@@ -1656,6 +1885,56 @@ function FormularioConfirmacao({
           </Select>
         )}
       </div>
+      <div className="mt-4 rounded-2xl bg-surface-2/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-ink">Espelho do holerite, linha a linha</p>
+          <Button variant="secondary" onClick={() => setMostrarEspelho((v) => !v)} aria-expanded={mostrarEspelho}>
+            {mostrarEspelho ? 'Esconder espelho' : 'Conferir linha a linha'}
+          </Button>
+        </div>
+        {mostrarEspelho && (
+          <>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Digite o que veio em cada linha do holerite (desconto com sinal de menos).
+              A diferença aparece por item: é onde o erro se esconde.
+            </p>
+            <ul className="mt-3 divide-y divide-hairline">
+              {espelho.linhas.map((linha) => (
+                <li key={linha.rotulo} className="grid grid-cols-[1fr_7.5rem] items-center gap-3 py-2">
+                  <div>
+                    <p className="text-sm font-medium text-ink">{linha.rotulo}</p>
+                    <p className="text-xs text-ink-muted">
+                      previsto {formatBRL(linha.previsto)}
+                      {Math.abs(linha.diferenca) >= 0.005 && (
+                        <span className={linha.diferenca > 0 ? 'font-semibold text-[var(--c-good)]' : 'font-semibold text-[var(--c-bad)]'}>
+                          {' '}· {linha.diferenca > 0 ? '+' : ''}{formatBRL(linha.diferenca)}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <Input
+                    inputMode="decimal"
+                    value={espelhoReal[linha.rotulo] ?? textoNumero(linha.previsto)}
+                    onChange={(e) => setEspelhoReal({ ...espelhoReal, [linha.rotulo]: e.target.value })}
+                    aria-label={`Valor real de ${linha.rotulo} no holerite`}
+                  />
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-ink-secondary" aria-live="polite">
+                Total do espelho: <strong className="text-ink">{formatBRL(espelho.totalReal)}</strong>
+                {Math.abs(espelho.diferencaTotal) >= 0.005 && (
+                  <> ({espelho.diferencaTotal > 0 ? '+' : ''}{formatBRL(espelho.diferencaTotal)} vs. previsto)</>
+                )}
+              </p>
+              <Button variant="secondary" onClick={() => setValorReal(textoNumero(espelho.totalReal))}>
+                Usar total do espelho
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
       <p className="mt-3 text-sm text-ink-secondary" aria-live="polite">
         {Math.abs(diferenca) < 0.005 ? (
           <>Caiu exatamente o previsto. Ponto conferido.</>
@@ -1699,7 +1978,8 @@ function FormularioConfirmacao({
                   dataRecebimento,
                   lancamentoId,
                   contaId,
-                }
+                  ...(mostrarEspelho ? { espelho: espelho.linhas } : {}),
+                } as PagamentoConfirmadoUI
                 await db.pontoPagamentos.add(confirmacao)
               })
               await aoConfirmar(
@@ -1753,12 +2033,9 @@ function FormularioAjustes({
   const [excepcionalCompetencia, setExcepcionalCompetencia] = useState(
     ajustes.primeiroPagamentoExcepcional?.competencia ?? '',
   )
-  const [feriados, setFeriados] = useState(ajustes.feriados.join('\n'))
-  const [folgas, setFolgas] = useState(ajustes.folgas.join('\n'))
+  const [feriados, setFeriados] = useState<string[]>(ajustes.feriados)
+  const [folgas, setFolgas] = useState<string[]>(ajustes.folgas)
   const [salvando, setSalvando] = useState(false)
-
-  const classeTextarea =
-    'w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink placeholder:text-ink-muted backdrop-blur-sm transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5'
 
   return (
     <div className="mt-4 border-t border-hairline pt-4">
@@ -1812,28 +2089,14 @@ function FormularioAjustes({
         Pagamento excepcional é o primeiro pagamento fora do calendário normal (ex.: dezembro inteiro em 08/01) —
         deixe vazio se não houver.
       </p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div>
-          <Label>Feriados (uma data por linha, AAAA-MM-DD)</Label>
-          <textarea
-            value={feriados}
-            onChange={(e) => setFeriados(e.target.value)}
-            rows={5}
-            className={classeTextarea}
-            aria-label="Lista de feriados"
-          />
-        </div>
-        <div>
-          <Label>Folgas da empresa (uma data por linha)</Label>
-          <textarea
-            value={folgas}
-            onChange={(e) => setFolgas(e.target.value)}
-            rows={5}
-            className={classeTextarea}
-            aria-label="Lista de folgas da empresa"
-          />
-        </div>
-      </div>
+      <SeletorFolgasFeriados
+        folgas={folgas}
+        feriados={feriados}
+        aoMudar={(novasFolgas, novosFeriados) => {
+          setFolgas(novasFolgas)
+          setFeriados(novosFeriados)
+        }}
+      />
       <div className="mt-4">
         <Button
           disabled={salvando || parseNumero(salarioBase) <= 0 || !dataInicio}
@@ -1860,8 +2123,8 @@ function FormularioAjustes({
                 vtPct: parseNumero(vtPct),
                 dependentesIrrf: Math.max(0, Math.round(parseNumero(dependentesIrrf))),
                 metaMes: parseNumero(metaMes) || undefined,
-                feriados: parseListaDatas(feriados),
-                folgas: parseListaDatas(folgas),
+                feriados: [...feriados].sort(),
+                folgas: [...folgas].sort(),
                 primeiroPagamentoExcepcional:
                   excepcionalData && excepcionalCompetencia
                     ? { data: excepcionalData, competencia: excepcionalCompetencia }
@@ -1875,6 +2138,117 @@ function FormularioAjustes({
           {salvando ? 'Salvando…' : 'Salvar ajustes'}
         </Button>
       </div>
+    </div>
+  )
+}
+
+
+/* ---------- folgas e feriados tocáveis ---------- */
+
+function SeletorFolgasFeriados({
+  folgas,
+  feriados,
+  aoMudar,
+}: {
+  folgas: string[]
+  feriados: string[]
+  aoMudar: (folgas: string[], feriados: string[]) => void
+}) {
+  const [competencia, setCompetencia] = useState(chaveMes(hojeISO()))
+  const [modo, setModo] = useState<'folga' | 'feriado'>('folga')
+  const dias = diasDaCompetencia(competencia)
+  const [ano, mes] = competencia.split('-').map(Number)
+  const espacos = (new Date(ano, mes - 1, 1).getDay() + 6) % 7
+
+  const alternar = (data: string) => {
+    if (modo === 'folga') {
+      aoMudar(
+        folgas.includes(data) ? folgas.filter((d) => d !== data) : [...folgas, data].sort(),
+        feriados.filter((d) => d !== data),
+      )
+    } else {
+      aoMudar(
+        folgas.filter((d) => d !== data),
+        feriados.includes(data) ? feriados.filter((d) => d !== data) : [...feriados, data].sort(),
+      )
+    }
+  }
+
+  const lista = (datas: string[], rotulo: string) =>
+    datas.length > 0 && (
+      <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+        <strong className="text-ink">{rotulo}:</strong>{' '}
+        {datas.map((d) => dataCompletaBR(d)).join(' · ')}
+      </p>
+    )
+
+  return (
+    <div className="mt-4 rounded-2xl bg-surface-2/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-ink">Folgas e feriados</p>
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => setCompetencia(somarMeses(competencia, -1))} aria-label="Mês anterior" className="rounded-xl bg-surface px-3 py-1.5 text-sm font-semibold text-ink-secondary hover:text-ink">←</button>
+          <span className="min-w-28 text-center text-sm font-semibold text-ink">{formatMesAno(competencia)}</span>
+          <button type="button" onClick={() => setCompetencia(somarMeses(competencia, 1))} aria-label="Próximo mês" className="rounded-xl bg-surface px-3 py-1.5 text-sm font-semibold text-ink-secondary hover:text-ink">→</button>
+        </div>
+      </div>
+      <p className="mt-1 text-sm text-ink-secondary">
+        Escolha o tipo e toque nos dias. Tocar de novo desmarca. Sem digitar data.
+      </p>
+      <div className="mt-3 flex gap-2" role="group" aria-label="Tipo de dia para marcar">
+        {([['folga', 'Folga da empresa'], ['feriado', 'Feriado']] as const).map(([valor, rotulo]) => (
+          <button
+            key={valor}
+            type="button"
+            aria-pressed={modo === valor}
+            onClick={() => setModo(valor)}
+            className={clsx(
+              'rounded-full px-3.5 py-1.5 text-sm font-semibold transition',
+              modo === valor ? 'bg-gradient-to-b from-accent to-accent-hover text-white shadow' : 'bg-surface text-ink-secondary hover:text-ink',
+            )}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-ink-muted" aria-hidden="true">
+        {['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => (
+          <span key={d} className="py-1">{d}</span>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {Array.from({ length: espacos }, (_, i) => (
+          <span key={`vazio-${i}`} />
+        ))}
+        {dias.map((data) => {
+          const ehFolga = folgas.includes(data)
+          const ehFeriado = feriados.includes(data)
+          return (
+            <button
+              key={data}
+              type="button"
+              onClick={() => alternar(data)}
+              aria-pressed={ehFolga || ehFeriado}
+              aria-label={`${dataCompletaBR(data)}${ehFolga ? ', folga' : ehFeriado ? ', feriado' : ''}`}
+              className={clsx(
+                'flex min-h-11 flex-col items-center justify-center rounded-2xl px-0.5 py-1 transition active:scale-95',
+                ehFolga
+                  ? 'bg-[var(--c-accent-soft)] text-[var(--c-accent)]'
+                  : ehFeriado
+                    ? 'bg-[var(--c-warn-soft)] text-[var(--c-warn)]'
+                    : 'bg-surface text-ink-secondary hover:text-ink',
+              )}
+            >
+              <span className="font-display text-base font-bold leading-none">{Number(data.slice(8, 10))}</span>
+              {(ehFolga || ehFeriado) && (
+                <span className="mt-0.5 text-[10px] font-semibold leading-none">{ehFolga ? 'folga' : 'feriado'}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {lista(folgas, 'Folgas marcadas')}
+      {lista(feriados, 'Feriados marcados')}
     </div>
   )
 }
