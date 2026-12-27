@@ -5,10 +5,12 @@
  * sincronizado por usuário: ver/pular num aparelho vale nos outros.
  * Modo local guarda no aparelho (Dexie) e sobe no login.
  *
- * Regra de ouro: quem já usa o app (tem dados reais) NUNCA é
- * interrompido. A apresentação automática só aparece para conta
- * nova/sem dados, depois que a sincronização inicial terminou —
- * antes disso não dá para saber se a conta é nova mesmo.
+ * Regra: a apresentação automática aparece para todo usuário que
+ * nunca viu/concluiu — inclusive quem entra por convite numa família
+ * que já tem dados (os dados são da família, a pessoa é nova no app).
+ * Só não interrompe quem já concluiu ou pulou antes; esse estado é
+ * por usuário e sincroniza, então vale em aparelho novo também.
+ * A avaliação espera a sincronização inicial para ler esse estado.
  * Quem quiser rever encontra em Configurações → "Ver apresentação".
  */
 
@@ -207,26 +209,24 @@ export interface FatosApresentacao {
   /** true quando já dá para confiar no que há no aparelho:
    *  sync inicial concluído (logado) ou modo local. */
   prontoParaAvaliar: boolean
-  /** Tem movimento de verdade (lançamentos, meta, ponto…), não só o seed. */
-  temDadosReais: boolean
 }
 
 /**
- * Mostra a apresentação sozinha? Só para quem está chegando:
- * estado 'nova', sem dados reais e com a leitura inicial pronta.
- * Quem já usa, quem já viu e quem pulou não é interrompido.
+ * Mostra a apresentação sozinha? Para quem nunca viu/concluiu
+ * (estado 'nova'), com a leitura inicial pronta — mesmo que a conta
+ * já enxergue dados, como a de quem acabou de aceitar um convite e
+ * entrou numa família com movimento. Quem já viu ou pulou não é
+ * interrompido de novo.
  */
 export function deveMostrarApresentacao(fatos: FatosApresentacao): boolean {
   if (!fatos.prontoParaAvaliar) return false
   if (!fatos.estado) return false
-  if (fatos.temDadosReais) return false
   return fatos.estado.situacao === 'nova'
 }
 
 /**
  * Checklist na tela Hoje: aparece para quem passou pela apresentação
- * (viu ou pulou) e ainda tem passo pendente. Quem já usava o app e
- * nunca abriu a apresentação não vê checklist nenhum.
+ * (viu ou pulou) e ainda tem passo pendente.
  */
 export function deveMostrarChecklist(
   estado: EstadoApresentacao | undefined,

@@ -36,19 +36,19 @@ describe('apresentação automática', () => {
       deveMostrarApresentacao({
         estado: ESTADO_APRESENTACAO_PADRAO,
         prontoParaAvaliar: true,
-        temDadosReais: false,
       }),
     ).toBe(true)
   })
 
-  it('não interrompe quem já usa (dados reais), mesmo sem ter visto', () => {
+  it('aparece para membro novo que entrou por convite numa família com dados', () => {
+    // Regressão: os dados são da família, a pessoa é nova no app.
+    // O estado dela é 'nova' mesmo enxergando lançamentos/metas/ponto.
     expect(
       deveMostrarApresentacao({
         estado: ESTADO_APRESENTACAO_PADRAO,
         prontoParaAvaliar: true,
-        temDadosReais: true,
       }),
-    ).toBe(false)
+    ).toBe(true)
   })
 
   it('espera a sincronização inicial antes de decidir', () => {
@@ -56,19 +56,17 @@ describe('apresentação automática', () => {
       deveMostrarApresentacao({
         estado: ESTADO_APRESENTACAO_PADRAO,
         prontoParaAvaliar: false,
-        temDadosReais: false,
       }),
     ).toBe(false)
   })
 
-  it('não repete para quem viu ou pulou (estado sincronizado)', () => {
+  it('não repete para usuário antigo que já viu ou pulou (estado sincronizado, aparelho novo)', () => {
     for (const situacao of ['vista', 'pulada'] as const) {
       expect(
         deveMostrarApresentacao({
           estado: { ...ESTADO_APRESENTACAO_PADRAO, situacao },
           prontoParaAvaliar: true,
-          temDadosReais: false,
-        }),
+          }),
       ).toBe(false)
     }
   })
@@ -78,7 +76,6 @@ describe('apresentação automática', () => {
       deveMostrarApresentacao({
         estado: undefined,
         prontoParaAvaliar: true,
-        temDadosReais: false,
       }),
     ).toBe(false)
   })

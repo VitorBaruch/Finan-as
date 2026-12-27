@@ -2,7 +2,11 @@
 
 Visual aprovado mantido (Colorido, logo casa-coração, barrinhas,
 pular sempre visível, botões embaixo). O que mudou: quem entra
-aprende a mexer, sem maratona e sem interromper quem já usa.
+aprende a mexer, sem maratona. A apresentação automática aparece
+para todo usuário que nunca viu/concluiu — inclusive quem entra por
+convite numa família que já tem dados (os dados são da família, a
+pessoa é nova). Só não interrompe quem já concluiu ou pulou; esse
+estado é por usuário e sincroniza, valendo em aparelho novo.
 
 ## Roteiro por perfil (8–10 telas)
 

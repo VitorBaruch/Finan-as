@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
 import { REGRA_SENHA } from '../cloud/errosAuth'
 import { Button, Input, Label } from './ui'
+import { CampoSenha } from './CampoSenha'
 import { Logo } from './Logo'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
@@ -155,8 +156,7 @@ export function TelaLogin({
           {modo !== 'recuperar' && (
             <div>
               <Label>Senha</Label>
-              <Input
-                type="password"
+              <CampoSenha
                 required
                 autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'}
                 placeholder="Sua senha"

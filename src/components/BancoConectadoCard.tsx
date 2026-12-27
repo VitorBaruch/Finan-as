@@ -18,6 +18,7 @@ import {
 import { formatBRL } from '../domain/format'
 import { listarTitulares, titularPrincipal } from '../domain/titulares'
 import { Button, Card, Input, Label, Select } from './ui'
+import { CampoSenha } from './CampoSenha'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -384,8 +385,8 @@ export default function BancoConectadoCard() {
               </div>
               <div>
                 <Label>Client Secret</Label>
-                <Input
-                  type="password"
+                <CampoSenha
+                  rotuloOlho="Client Secret"
                   value={clientSecret}
                   onChange={(e) => setClientSecret(e.target.value)}
                   autoComplete="off"

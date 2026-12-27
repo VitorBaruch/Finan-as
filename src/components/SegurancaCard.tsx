@@ -3,7 +3,8 @@ import { supabase } from '../cloud/supabaseClient'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { traduzirErroAuth } from '../cloud/errosAuth'
 import { avaliarSenha, DESCRICAO_REQUISITOS } from '../domain/senhaForte'
-import { Button, Card, Input, Label } from './ui'
+import { Button, Card, Label } from './ui'
+import { CampoSenha } from './CampoSenha'
 import { hojeISO } from '../domain/format'
 import { checklistProtecao } from '../domain/segurancaDicas'
 import {
@@ -36,7 +37,6 @@ export default function SegurancaCard() {
   const [senhaAtual, setSenhaAtual] = useState('')
   const [novaSenha, setNovaSenha] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
-  const [mostrar, setMostrar] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [saindoDeTudo, setSaindoDeTudo] = useState(false)
   const [erro, setErro] = useState('')
@@ -116,7 +116,6 @@ export default function SegurancaCard() {
       setSenhaAtual('')
       setNovaSenha('')
       setConfirmacao('')
-      setMostrar(false)
       setAviso(
         'Senha trocada. Nos outros aparelhos a sessão antiga pode continuar aberta até expirar — se quiser cortar tudo agora, use "Sair de todos os aparelhos" abaixo e entre de novo com a senha nova.',
       )
@@ -146,8 +145,6 @@ export default function SegurancaCard() {
     }
   }
 
-  const tipoCampo = mostrar ? 'text' : 'password'
-
   return (
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
@@ -164,8 +161,8 @@ export default function SegurancaCard() {
       <form onSubmit={trocarSenha} className="space-y-3">
         <div>
           <Label>Senha atual</Label>
-          <Input
-            type={tipoCampo}
+          <CampoSenha
+            rotuloOlho="senha atual"
             autoComplete="current-password"
             value={senhaAtual}
             onChange={(e) => setSenhaAtual(e.target.value)}
@@ -174,8 +171,8 @@ export default function SegurancaCard() {
         </div>
         <div>
           <Label>Nova senha</Label>
-          <Input
-            type={tipoCampo}
+          <CampoSenha
+            rotuloOlho="nova senha"
             autoComplete="new-password"
             value={novaSenha}
             onChange={(e) => setNovaSenha(e.target.value)}
@@ -211,8 +208,8 @@ export default function SegurancaCard() {
         </div>
         <div>
           <Label>Repita a nova senha</Label>
-          <Input
-            type={tipoCampo}
+          <CampoSenha
+            rotuloOlho="confirmação da nova senha"
             autoComplete="new-password"
             value={confirmacao}
             onChange={(e) => setConfirmacao(e.target.value)}
@@ -222,11 +219,6 @@ export default function SegurancaCard() {
             <p className="mt-1 text-xs font-medium text-[#d03b3b]">As duas senhas novas não são iguais.</p>
           )}
         </div>
-
-        <label className="flex items-center gap-2 text-xs text-ink-secondary">
-          <input type="checkbox" checked={mostrar} onChange={(e) => setMostrar(e.target.checked)} />
-          Mostrar as senhas enquanto digito
-        </label>
 
         <Button type="submit" disabled={!podeSalvar}>
           {salvando ? 'Trocando…' : 'Trocar senha'}

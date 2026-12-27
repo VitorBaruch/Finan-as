@@ -3,6 +3,7 @@ import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
 import { REGRA_SENHA } from '../cloud/errosAuth'
 import { assinarEstadoSync, lerAjustesSync, lerEstadoSync } from '../cloud/sync'
 import { Button, Input } from './ui'
+import { CampoSenha } from './CampoSenha'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
 
 /**
@@ -118,7 +119,7 @@ export function LoginNuvem() {
         {modo === 'entrar' ? 'Entrar na sua conta' : 'Criar conta'}
       </p>
       <Input type="email" required autoComplete="email" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <Input type="password" required autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} placeholder="Sua senha" value={senha} onChange={(e) => setSenha(e.target.value)} />
+      <CampoSenha required autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} placeholder="Sua senha" value={senha} onChange={(e) => setSenha(e.target.value)} />
       {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
       {erro && <p className="text-xs text-red-600 dark:text-red-300">{erro}</p>}
       {aviso && <p className="text-xs text-ink-secondary">{aviso}</p>}

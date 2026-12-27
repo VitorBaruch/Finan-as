@@ -38,8 +38,9 @@ import {
 /**
  * Apresentação de boas-vindas + primeiros passos.
  *
- * Aparece sozinha só para conta nova/sem dados (depois do sync
- * inicial, para não interromper quem já usa). Fica acessível em
+ * Aparece sozinha para quem nunca viu/concluiu — inclusive quem
+ * entrou por convite numa família com dados — depois do sync
+ * inicial ler o estado da pessoa. Fica acessível em
  * Configurações → "Ver apresentação" e pelo checklist da tela Hoje.
  * Estado sincronizado por usuário (preferencias_usuario).
  */
@@ -52,7 +53,7 @@ export function abrirApresentacao() {
 }
 
 /** O que já existe de verdade, para o checklist se marcar sozinho. */
-export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; carregando: boolean } {
+export function useFatosPassos(): { fatos: FatosPassos; carregando: boolean } {
   const { usuario } = useAuthNuvem()
   const contagens = useLiveQuery(async () => {
     const [lancamentos, metas, titulares, ponto, freelances, contaPagar, academia, planoDividas, casal] = await Promise.all([
@@ -102,7 +103,6 @@ export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; 
         temContaAPagar: false,
         temMeta: false,
       },
-      temDadosReais: false,
       carregando: true,
     }
   }
@@ -118,13 +118,6 @@ export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; 
       temCombinadoCasal: contagens.casal > 0,
       academiaComecou: contagens.academia > 0,
     },
-    // Seed (contas/categorias padrão) não conta: movimento de verdade é
-    // lançamento, meta, ponto ou freelance.
-    temDadosReais:
-      contagens.lancamentos > 0 ||
-      contagens.metas > 0 ||
-      contagens.ponto > 0 ||
-      contagens.freelances > 0,
     carregando: false,
   }
 }
@@ -137,7 +130,7 @@ export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; 
 export function ApresentacaoAutomatica({ modoLocal }: { modoLocal: boolean }) {
   const { configurada, usuario, carregando } = useAuthNuvem()
   const estado = useEstadoApresentacao()
-  const { temDadosReais, carregando: carregandoFatos } = useFatosPassos()
+  const { carregando: carregandoFatos } = useFatosPassos()
   const [syncOk, setSyncOk] = useState(false)
   const [abertaManual, setAbertaManual] = useState(false)
   const [fechadaNestaSessao, setFechadaNestaSessao] = useState(false)
@@ -165,7 +158,7 @@ export function ApresentacaoAutomatica({ modoLocal }: { modoLocal: boolean }) {
 
   const automatica =
     !fechadaNestaSessao &&
-    deveMostrarApresentacao({ estado, prontoParaAvaliar, temDadosReais })
+    deveMostrarApresentacao({ estado, prontoParaAvaliar })
 
   if (!abertaManual && !automatica) return null
   if (!estado) return null

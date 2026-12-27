@@ -4,6 +4,7 @@ import { supabase, nuvemConfigurada } from './supabaseClient'
 import { pararSync, sincronizarInicial } from './sync'
 import { gerarLancamentosPendentes } from '../domain/recorrencia'
 import { ErroAuth, problemaComSenha, traduzirErroAuth } from './errosAuth'
+import { CampoSenha } from '../components/CampoSenha'
 
 export { ErroAuth } from './errosAuth'
 
@@ -164,16 +165,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
           >
             <h2 className="mb-1 text-lg font-semibold">Defina sua nova senha</h2>
             <p className="mb-4 text-sm opacity-70">Você entrou pelo link de recuperação. Crie uma senha para usar nos próximos acessos.</p>
-            <input
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              placeholder="Nova senha (8+ caracteres, com maiúscula, número e símbolo)"
-              value={novaSenha}
-              onChange={(e) => setNovaSenha(e.target.value)}
-              className="mb-3 w-full rounded-xl bg-white/60 px-4 py-3 outline-none ring-1 ring-black/10 focus:ring-2 focus:ring-blue-500 dark:bg-white/10"
-            />
+            <div className="mb-3">
+              <CampoSenha
+                required
+                minLength={8}
+                autoComplete="new-password"
+                rotuloOlho="nova senha"
+                placeholder="Nova senha (8+ caracteres, com maiúscula, número e símbolo)"
+                value={novaSenha}
+                onChange={(e) => setNovaSenha(e.target.value)}
+                className="px-4 py-3"
+              />
+            </div>
             {erroSenha && <p className="mb-3 text-sm text-red-600">{erroSenha}</p>}
             <button type="submit" disabled={salvandoSenha} className="w-full rounded-xl bg-gradient-to-r from-blue-500 to-blue-700 px-4 py-3 font-medium text-white disabled:opacity-60">
               {salvandoSenha ? 'Salvando…' : 'Salvar nova senha e entrar'}
