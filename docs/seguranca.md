@@ -124,3 +124,34 @@ ativo; o que é app entra no próximo deploy aprovado.
   comprometido, golpe de link, senha reutilizada (HIBP só Pro), SMTP
   pendente, captcha pendente de chaves, perda de todos os authenticators,
   fornecedores (Supabase/Vercel/Pluggy) e aparelho desbloqueado.
+
+## Auditoria para responder à Nicole (2026-12-27)
+
+- Front: só `VITE_SUPABASE_URL`, chave publishable/anon, VAPID pública e
+  flag FCM. Pluggy Client Secret e service_role só em Edge Function/Vault.
+- Supabase ao vivo: 63/63 tabelas públicas com RLS, 0 grant para `anon`,
+  nenhuma policy `USING(true)`. Policies legadas com role `public` exigem
+  `auth.uid()`/vínculo, então anon não lê.
+- Cadastro aberto continua ligado de propósito (convite/família e produto
+  futuro), com confirmação de e-mail, senha 12+, rate limit e RLS: conta
+  nova nasce isolada, sem ver família nenhuma. Fechar cadastro quebraria
+  convite da Nicole; decisão do dono se virar só casal.
+- Pluggy: não é widget/connectToken. Cada pessoa cria o próprio Passport
+  (CPF dela), conecta no fluxo da Pluggy/banco e cola Client ID/Secret/
+  itemId; segredo vai para Vault via Edge Function autenticada e só há
+  GET de leitura (auth POST). Nenhum código de Pix/pagamento.
+- Categorização: regras locais + memória + dicionário + dica da Pluggy.
+  Nenhum LLM externo categoriza extrato. IA externa só recebe dado quando
+  a pessoa usa o MCP (Gemini/Claude/Muse) e pergunta.
+- Logs: Edge Functions sem console.log de payload/token; auditoria MCP
+  guarda ferramenta/sucesso, sem conteúdo financeiro.
+- Saída limpa nova: desconectar pode excluir item na Pluggy
+  (`DELETE /items/{id}`) e apagar importados não conciliados + tabelas
+  banco_*; manual conciliado fica. Outro aparelho com cópia local antiga
+  pode reenviar ao sincronizar — apagar também nele se sair de vez.
+- Privacidade nova: conta privada na tela + migração
+  `20261227_privacidade_conta_lancamento.sql` (aplicar antes de publicar);
+  MCP nunca devolve privado de outra pessoa, tem modo só totais e esconder
+  titular em Configurações → Conectar IA (vale para IA de qualquer membro).
+- Chave MCP colada em chat: não revogada nesta auditoria por ordem do
+  dono; recomendação continua revogar e gerar outra, ou usar OAuth.

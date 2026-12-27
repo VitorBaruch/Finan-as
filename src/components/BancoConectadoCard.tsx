@@ -189,21 +189,27 @@ export default function BancoConectadoCard() {
 
   async function desconectar() {
     const confirmar = window.confirm(
-      'Desconectar apaga a credencial do cofre do servidor e para a sincronização. ' +
-        'Os lançamentos que já entraram continuam aqui. Para revogar de verdade, ' +
-        'encerre também a autorização no Passport e no app do seu banco. Continuar?',
+      'Desconectar apaga a credencial do cofre do servidor e para a sincronização. Continuar?',
     )
     if (!confirmar) return
+    const excluirItemPluggy = window.confirm(
+      'Saída limpa: excluir também a conexão na Pluggy? Isso revoga o acesso lá. ' +
+        'Você ainda pode revogar no app do seu banco (Open Finance → compartilhamentos).',
+    )
+    const apagarImportados = window.confirm(
+      'Apagar também os lançamentos e posições que vieram do banco conectado? ' +
+        'Lançamento manual que só conciliou com o extrato fica. Isso não tem desfazer.',
+    )
     setAcaoEmCurso('desconectar')
     setMensagem(null)
     try {
-      await desconectarBanco()
+      const resultado = await desconectarBanco({ excluirItemPluggy, apagarImportados })
       setMensagem({
         tipo: 'ok',
         texto:
-          'Desconectado aqui e credencial apagada do cofre. Para completar a revogação, encerre a ' +
-          'autorização no Pluggy Passport (aba Passaporte/Carteira) e, se quiser, no app do seu banco ' +
-          '(Open Finance → compartilhamentos).',
+          `Desconectado e credencial apagada do cofre.${resultado.itensExcluidos ? ` ${resultado.itensExcluidos} conexão(ões) excluída(s) na Pluggy.` : ''}` +
+          `${resultado.lancamentosApagados.length ? ` ${resultado.lancamentosApagados.length} lançamento(s) importado(s) apagado(s).` : ''} ` +
+          (resultado.avisos.join(' ') || 'Para completar, você pode revogar também no app do seu banco (Open Finance → compartilhamentos).'),
       })
       await recarregar()
     } catch (e) {

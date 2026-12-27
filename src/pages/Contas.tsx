@@ -6,6 +6,7 @@ import { contaRestrita, saldoConta, titularesDisponiveis } from '../domain/repor
 import { formatMoeda, moedaDaConta, NOME_MOEDA, temCotacao } from '../domain/moeda'
 import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
 import { mesclarContas } from '../cloud/contasMescla'
+import { useAuthNuvem } from '../cloud/AuthContext'
 
 const TIPOS: { value: TipoConta; label: string }[] = [
   { value: 'corrente', label: 'Conta Corrente' },
@@ -29,6 +30,7 @@ const vazio: Omit<ContaFinanceira, 'id'> = {
 }
 
 export default function Contas() {
+  const { usuario } = useAuthNuvem()
   const todasContas = useLiveQuery(() => db.contas.toArray(), [])
   const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
   const categoriasDespesa = useLiveQuery(() => db.categorias.where('tipo').equals('despesa').toArray(), [])
@@ -90,6 +92,7 @@ export default function Contas() {
       diaFechamentoFatura: conta.diaFechamentoFatura ?? 1,
       diaVencimentoFatura: conta.diaVencimentoFatura ?? 10,
       moeda: conta.moeda ?? 'BRL',
+      privadoDe: conta.privadoDe,
     })
     setRestringir(contaRestrita(conta))
   }
@@ -296,6 +299,10 @@ export default function Contas() {
                 ))}
               </datalist>
             </div>
+            <label className="flex items-start gap-2 text-sm text-ink-secondary">
+              <input type="checkbox" className="mt-1" disabled={!usuario} checked={!!form.privadoDe} onChange={(e) => setForm({ ...form, privadoDe: e.target.checked ? usuario?.id : undefined })} />
+              <span>Conta privada: só eu vejo na nuvem. Família e consultor não veem esta conta nem lançamentos marcados privados. Sem login, fica só neste aparelho.</span>
+            </label>
             <div>
               <Label>Cor</Label>
               <input

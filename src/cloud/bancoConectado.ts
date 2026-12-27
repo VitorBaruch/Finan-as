@@ -377,9 +377,16 @@ export async function sincronizarBancoAgora(): Promise<ResultadoSyncBanco> {
   return converterResultado(await chamarFuncao({ acao: 'sincronizar' }))
 }
 
-/** Apaga a credencial do cofre e para a sincronização (lançamentos ficam). */
-export async function desconectarBanco(): Promise<void> {
-  await chamarFuncao({ acao: 'desconectar' })
+export interface ResultadoDesconectar { itensExcluidos: number; lancamentosApagados: number[]; avisos: string[] }
+/** Saída limpa: credencial apagada; opcional excluir item na Pluggy e apagar importados. */
+export async function desconectarBanco(opcoes: { excluirItemPluggy?: boolean; apagarImportados?: boolean } = {}): Promise<ResultadoDesconectar> {
+  const r = await chamarFuncao({ acao: 'desconectar', ...opcoes })
+  const ids = Array.isArray(r.lancamentosApagados) ? r.lancamentosApagados.map(Number).filter(Number.isFinite) : []
+  if (ids.length) {
+    const { db } = await import('../db/db')
+    await db.lancamentos.bulkDelete(ids)
+  }
+  return { itensExcluidos: Number(r.itensExcluidos ?? 0), lancamentosApagados: ids, avisos: Array.isArray(r.avisos) ? r.avisos.map(String) : [] }
 }
 
 export async function vincularContaBanco(bancoContaId: string, contaLocalId: number): Promise<number> {

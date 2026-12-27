@@ -113,7 +113,7 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
       const c = local as unknown as ContaFinanceira
       return {
         ...base, nome: c.nome, tipo: c.tipo, saldo_inicial: c.saldoInicial, cor: c.cor,
-        arquivada: !!c.arquivada, titular: textoOuNull(c.titular),
+        arquivada: !!c.arquivada, titular: textoOuNull(c.titular), privado_de: textoOuNull(c.privadoDe),
         categorias_permitidas_ids: c.categoriasPermitidasIds?.length ? c.categoriasPermitidasIds : null,
         classificacao_patrimonial: c.classificacaoPatrimonial ?? 'circulante',
         dia_fechamento_fatura: numOuNull(c.diaFechamentoFatura),
@@ -135,7 +135,7 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
         ...base, data: l.data, descricao: l.descricao, valor: l.valor, tipo: l.tipo,
         categoria_id: numOuNull(l.categoriaId), conta_id: l.contaId,
         conta_destino_id: numOuNull(l.contaDestinoId), status: l.status,
-        observacao: textoOuNull(l.observacao), titular: textoOuNull(l.titular),
+        observacao: textoOuNull(l.observacao), titular: textoOuNull(l.titular), privado_de: textoOuNull(l.privadoDe),
         recorrente_id: numOuNull(l.recorrenteId), numero_parcela: numOuNull(l.numeroParcela),
         tags: l.tags?.length ? l.tags : null,
         divisao_personalizada: l.divisaoPersonalizada?.length ? l.divisaoPersonalizada : null,
@@ -240,7 +240,7 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
     case 'contas':
       return {
         id, nome: remoto.nome, tipo: remoto.tipo, saldoInicial: num(remoto.saldo_inicial), cor: remoto.cor,
-        arquivada: !!remoto.arquivada, titular: remoto.titular ?? undefined,
+        arquivada: !!remoto.arquivada, titular: remoto.titular ?? undefined, privadoDe: remoto.privado_de ?? undefined,
         categoriasPermitidasIds: (remoto.categorias_permitidas_ids as number[] | null)?.map(num) ?? undefined,
         classificacaoPatrimonial: remoto.classificacao_patrimonial ?? 'circulante',
         diaFechamentoFatura: remoto.dia_fechamento_fatura == null ? undefined : num(remoto.dia_fechamento_fatura),
@@ -260,7 +260,7 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
         categoriaId: remoto.categoria_id == null ? undefined : num(remoto.categoria_id),
         contaId: num(remoto.conta_id),
         contaDestinoId: remoto.conta_destino_id == null ? undefined : num(remoto.conta_destino_id),
-        status: remoto.status, observacao: remoto.observacao ?? undefined, titular: remoto.titular ?? undefined,
+        status: remoto.status, observacao: remoto.observacao ?? undefined, titular: remoto.titular ?? undefined, privadoDe: remoto.privado_de ?? undefined,
         recorrenteId: remoto.recorrente_id == null ? undefined : num(remoto.recorrente_id),
         numeroParcela: remoto.numero_parcela == null ? undefined : num(remoto.numero_parcela),
         tags: (remoto.tags as string[] | null) ?? undefined,

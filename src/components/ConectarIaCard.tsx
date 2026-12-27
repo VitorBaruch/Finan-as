@@ -7,6 +7,8 @@ import {
   listarChavesMcp,
   listarUsoMcp,
   revogarChaveMcp,
+  buscarPrivacidadeMcp,
+  salvarPrivacidadeMcp,
   type ChaveMcp,
   type UsoMcp,
 } from '../cloud/mcpChaves'
@@ -27,10 +29,13 @@ export default function ConectarIaCard() {
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [modoPriv, setModoPriv] = useState<'completo' | 'agregados'>('completo')
+  const [excluirTitulares, setExcluirTitulares] = useState('')
 
   const recarregar = useCallback(async () => {
     try {
-      const [c, u] = await Promise.all([listarChavesMcp(), listarUsoMcp()])
+      const [c, u, priv] = await Promise.all([listarChavesMcp(), listarUsoMcp(), buscarPrivacidadeMcp()])
+      setModoPriv(priv.modo); setExcluirTitulares(priv.excluirTitulares.join(', '))
       setChaves(c)
       setUso(u)
     } catch {
@@ -118,6 +123,19 @@ export default function ConectarIaCard() {
             Permitir lançar com a minha confirmação. Desmarcado, a IA só lê e responde.
           </span>
         </label>
+        <div className="rounded-xl border border-hairline p-3">
+          <p className="mb-2 text-sm font-semibold text-ink">O que a IA pode ver</p>
+          <label className="flex items-start gap-2 text-sm text-ink-secondary">
+            <input type="checkbox" className="mt-1" checked={modoPriv === 'agregados'} onChange={(e) => setModoPriv(e.target.checked ? 'agregados' : 'completo')} />
+            <span>Só totais: a IA vê valores e categorias, sem descrição, nome de pessoa nem nome da conta.</span>
+          </label>
+          <div className="mt-3">
+            <Label>Esconder estes titulares da IA (separados por vírgula)</Label>
+            <Input value={excluirTitulares} onChange={(e) => setExcluirTitulares(e.target.value)} placeholder="Ex.: Nicole" />
+            <p className="mt-1 text-xs text-ink-muted">Vale para qualquer IA conectada à família, inclusive a de outra pessoa da casa. Conta e lançamento privados de outra pessoa nunca vão para a IA.</p>
+          </div>
+          <Button variant="secondary" className="mt-3" disabled={ocupado} onClick={async () => { setOcupado(true); try { await salvarPrivacidadeMcp(usuario!.id, { modo: modoPriv, excluirTitulares: excluirTitulares.split(',').map((t) => t.trim()).filter(Boolean) }); setAviso('Privacidade da IA salva.') } catch (e) { setErro(e instanceof Error ? e.message : 'Não consegui salvar.') } finally { setOcupado(false) } }}>Salvar privacidade</Button>
+        </div>
         <Button onClick={gerar} disabled={ocupado}>
           {ocupado ? 'Gerando…' : 'Gerar chave de conexão'}
         </Button>

@@ -2142,13 +2142,59 @@ if (deno?.serve) {
       }
 
       if (acao === 'desconectar') {
+        // Saída limpa opcional: excluir o item na Pluggy (revoga a conexão
+        // lá) e/ou apagar o que foi importado. Sem as flags, comportamento
+        // antigo: só apaga a credencial aqui e para de sincronizar.
+        const excluirItemPluggy = corpo.excluirItemPluggy === true
+        const apagarImportados = corpo.apagarImportados === true
+        let itensExcluidos = 0
+        const avisosSaida: string[] = []
+        if (excluirItemPluggy) {
+          try {
+            const segredo = await rpc<string | null>('banco_ler_credencial', { p_user_id: usuario.id })
+            if (segredo) {
+              const credencial = JSON.parse(segredo) as { clientId: string; clientSecret: string; itemIds: string[] }
+              const apiKey = await autenticarPluggy(fetch, credencial.clientId, credencial.clientSecret)
+              for (const itemId of credencial.itemIds ?? []) {
+                const resp = await fetch(`${PLUGGY_API}/items/${encodeURIComponent(itemId)}`, {
+                  method: 'DELETE', headers: { 'X-API-KEY': apiKey },
+                })
+                if (resp.ok || resp.status === 404) itensExcluidos++
+                else avisosSaida.push('A Pluggy não confirmou a exclusão de uma conexão; revogue no Passport e no banco.')
+              }
+            }
+          } catch { avisosSaida.push('Não consegui excluir na Pluggy agora; revogue no Passport e no banco.') }
+        }
+        let lancamentosApagados: number[] = []
+        if (apagarImportados) {
+          const transacoes = await rest<{ lancamento_id: number | null; conciliado: boolean; dono_dados_user_id: string }[]>(
+            `banco_transacoes?user_id=eq.${usuario.id}&lancamento_id=not.is.null&select=lancamento_id,conciliado,dono_dados_user_id`,
+          )
+          // Conciliado era lançamento manual que casou com o extrato: fica.
+          const porDono = new Map<string, number[]>()
+          for (const t of transacoes) {
+            if (t.conciliado || t.lancamento_id == null) continue
+            porDono.set(t.dono_dados_user_id, [...(porDono.get(t.dono_dados_user_id) ?? []), Number(t.lancamento_id)])
+          }
+          for (const [donoDados, ids] of porDono) {
+            for (let i = 0; i < ids.length; i += 100) {
+              await rest(`lancamentos?user_id=eq.${donoDados}&id=in.(${ids.slice(i, i + 100).join(',')})`, { method: 'DELETE' })
+            }
+            lancamentosApagados = [...lancamentosApagados, ...ids]
+          }
+          for (const tabela of ['banco_transacoes','banco_investimento_movimentos','banco_investimentos','banco_faturas','banco_emprestimos','banco_contas','banco_conexoes']) {
+            await rest(`${tabela}?user_id=eq.${usuario.id}`, { method: 'DELETE' })
+          }
+        }
         await rpc('banco_apagar_credencial', { p_user_id: usuario.id })
         await rest(`banco_credenciais?user_id=eq.${usuario.id}`, { method: 'DELETE' })
-        await rest(`banco_conexoes?user_id=eq.${usuario.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'desconectado', atualizada_em: new Date().toISOString() }),
-        })
-        return responder(200, { ok: true })
+        if (!apagarImportados) {
+          await rest(`banco_conexoes?user_id=eq.${usuario.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'desconectado', atualizada_em: new Date().toISOString() }),
+          })
+        }
+        return responder(200, { ok: true, itensExcluidos, lancamentosApagados, avisos: avisosSaida })
       }
 
       if (acao === 'vincular-conta') {

@@ -29,6 +29,8 @@ export interface ContaFinanceira {
   arquivada?: boolean
   /** Dono do dinheiro (ex: "Você", "Cônjuge"). Vazio/ausente = conta do casal. */
   titular?: string
+  /** Privada: só este usuário (auth) vê na nuvem; família/consultor não. */
+  privadoDe?: string
   /**
    * Se definido e não vazio, restringe despesas nesta conta a essas categorias
    * (ex: VR só pode virar despesa em "Alimentação"). Contas sem restrição aceitam qualquer categoria.
@@ -84,6 +86,8 @@ export interface Lancamento {
   observacao?: string
   /** Sobrescreve o titular da conta para este lançamento específico. Vazio = herda da conta. */
   titular?: string
+  /** Privado: só este usuário (auth) vê na nuvem; família/consultor não. */
+  privadoDe?: string
   /** Presente quando este lançamento foi gerado automaticamente por uma recorrência/parcelamento. */
   recorrenteId?: number
   /** Número da parcela (ex: 3 de 12), só para lançamentos gerados a partir de uma compra parcelada. */

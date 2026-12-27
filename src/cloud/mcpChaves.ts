@@ -57,6 +57,18 @@ export async function revogarChaveMcp(id: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+export interface PrivacidadeMcp { modo: 'completo' | 'agregados'; excluirTitulares: string[] }
+export async function buscarPrivacidadeMcp(): Promise<PrivacidadeMcp> {
+  if (!supabase) return { modo: 'completo', excluirTitulares: [] }
+  const { data } = await supabase.from('preferencias_usuario').select('valor').eq('chave', 'mcp_privacidade').maybeSingle()
+  const v = (data?.valor ?? {}) as Partial<PrivacidadeMcp>
+  return { modo: v.modo === 'agregados' ? 'agregados' : 'completo', excluirTitulares: Array.isArray(v.excluirTitulares) ? v.excluirTitulares.filter((t) => typeof t === 'string') : [] }
+}
+export async function salvarPrivacidadeMcp(userId: string, priv: PrivacidadeMcp): Promise<void> {
+  if (!supabase) throw new Error('Nuvem não configurada.')
+  const { error } = await supabase.from('preferencias_usuario').upsert({ user_id: userId, chave: 'mcp_privacidade', valor: priv }, { onConflict: 'user_id,chave' })
+  if (error) throw new Error(error.message)
+}
 export async function listarUsoMcp(): Promise<UsoMcp[]> {
   if (!supabase) return []
   const { data, error } = await supabase

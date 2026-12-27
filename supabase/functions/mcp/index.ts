@@ -149,6 +149,43 @@ async function auditar(ctx: Contexto, ferramenta: string, sucesso: boolean, deta
   await rest('mcp_auditoria', { method: 'POST', body: JSON.stringify({ user_id: ctx.userId, chave_id: ctx.chaveId, ferramenta, sucesso, detalhe: [ctx.origem, detalhe].filter(Boolean).join(':').slice(0, 200) }) }).catch(() => {})
 }
 
+export interface PrivacidadeMcp { modo: 'completo' | 'agregados'; excluirTitulares: string[] }
+/** Privacidade do MCP: privado de outra pessoa nunca sai; titular excluído
+ * some de todas as ferramentas; agregados mantém totais sem descrição,
+ * titular, observação nem nome de conta/pessoa. */
+export function aplicarPrivacidadeMcp(dados: Record<string, any[]>, ctx: { userId: string }, priv: PrivacidadeMcp): Record<string, any[]> {
+  const excluidos = new Set(priv.excluirTitulares.map((t) => normalizarNome(t)))
+  const titularExcluido = (t?: string) => !!t && excluidos.has(normalizarNome(t))
+  const contas = (dados.contas ?? []).filter((c: any) => (!c.privadoDe || c.privadoDe === ctx.userId) && !titularExcluido(c.titular))
+  const contasIds = new Set(contas.map((c: any) => c.id))
+  const lancamentos = (dados.lancamentos ?? []).filter((l: any) =>
+    (!l.privadoDe || l.privadoDe === ctx.userId) && !titularExcluido(l.titular) && contasIds.has(l.contaId))
+  const saida: Record<string, any[]> = { ...dados, contas, lancamentos,
+    recorrentes: (dados.recorrentes ?? []).filter((x: any) => !titularExcluido(x.titular) && contasIds.has(x.contaId)),
+    titulares: (dados.titulares ?? []).filter((t: any) => !titularExcluido(t.nome)) }
+  if (priv.modo === 'agregados') {
+    saida.contas = contas.map((c: any, i: number) => ({ ...c, nome: `Conta ${i + 1}`, titular: undefined }))
+    saida.lancamentos = lancamentos.map((l: any) => ({ ...l, descricao: 'Lançamento', titular: undefined, observacao: undefined, tags: undefined, divisaoPersonalizada: undefined }))
+    saida.recorrentes = saida.recorrentes.map((x: any) => ({ ...x, descricao: 'Conta recorrente', titular: undefined }))
+    saida.titulares = []
+    saida.freelances = (dados.freelances ?? []).map((f: any) => ({ ...f, cliente: 'Cliente', descricao: undefined }))
+  }
+  return saida
+}
+async function privacidadeMcp(ctx: Contexto): Promise<PrivacidadeMcp> {
+  try {
+    const familias = await rest(`familias?dono_user_id=eq.${ctx.donoId}&select=id`).catch(() => [])
+    const membros = familias?.length ? await rest(`familia_membros?familia_id=in.(${familias.map((f: any) => f.id).join(',')})&select=user_id`).catch(() => []) : []
+    const ids = [...new Set([ctx.donoId, ctx.userId, ...(membros ?? []).map((m: any) => m.user_id)])]
+    const prefs = await rest(`preferencias_usuario?user_id=in.(${ids.join(',')})&chave=eq.mcp_privacidade&select=valor`)
+    const excluir = new Set<string>(); let agregados = false
+    for (const p of prefs ?? []) {
+      if (p.valor?.modo === 'agregados') agregados = true
+      for (const t of p.valor?.excluirTitulares ?? []) if (typeof t === 'string') excluir.add(t)
+    }
+    return { modo: agregados ? 'agregados' : 'completo', excluirTitulares: [...excluir] }
+  } catch { return { modo: 'completo', excluirTitulares: [] } }
+}
 async function carregar(ctx: Contexto) {
   const tabelas = ['contas', 'categorias', 'lancamentos', 'recorrentes', 'orcamentos', 'itens_patrimoniais', 'titulares', 'ponto_registros', 'ajustes_trabalho', 'freelances', 'ponto_pagamentos', 'empresas_trabalho'] as const
   const dados: Record<string, any[]> = {}
@@ -156,7 +193,7 @@ async function carregar(ctx: Contexto) {
     const linhas = await rest(`${t}?user_id=eq.${ctx.donoId}&select=*&limit=10000`)
     dados[t] = (linhas ?? []).map((l: Json) => paraLocal(t as any, l))
   }))
-  return dados
+  return aplicarPrivacidadeMcp(dados, ctx, await privacidadeMcp(ctx))
 }
 
 function exigirEscrita(ctx: Contexto, args: Json, previa: unknown): unknown | null {

@@ -134,3 +134,24 @@ describe('auditoria Gemini 27/12/2026', () => {
     expect(FERRAMENTAS.find((f) => f.name === 'livre_por_dia')!.description).toContain('livre_antes_da_receita')
   })
 })
+
+describe('privacidade MCP', () => {
+  it('privado de outra pessoa e titular excluído somem; agregados anonimiza', async () => {
+    const { aplicarPrivacidadeMcp } = await import('./index')
+    const dados = {
+      contas: [{ id: 1, nome: 'Nubank Vitor', titular: 'Vitor' }, { id: 2, nome: 'Conta Nicole', titular: 'Nicole' }, { id: 3, nome: 'Secreta', titular: 'Nicole', privadoDe: 'outra' }],
+      lancamentos: [
+        { id: 1, contaId: 1, descricao: 'Mercado', titular: 'Vitor', valor: 10 },
+        { id: 2, contaId: 2, descricao: 'Farmácia', titular: 'Nicole', valor: 20 },
+        { id: 3, contaId: 1, descricao: 'Presente', titular: 'Vitor', valor: 30, privadoDe: 'outra' },
+      ],
+      recorrentes: [], titulares: [{ nome: 'Vitor' }, { nome: 'Nicole' }], freelances: [],
+    }
+    const filtrado = aplicarPrivacidadeMcp(dados as any, { userId: 'eu' }, { modo: 'completo', excluirTitulares: ['nicole'] })
+    expect(filtrado.lancamentos.map((l: any) => l.id)).toEqual([1])
+    const agregado = aplicarPrivacidadeMcp(dados as any, { userId: 'eu' }, { modo: 'agregados', excluirTitulares: [] })
+    expect(JSON.stringify(agregado)).not.toContain('Mercado')
+    expect(JSON.stringify(agregado)).not.toContain('Secreta')
+    expect(agregado.lancamentos).toHaveLength(2)
+  })
+})
