@@ -73,7 +73,29 @@ export default function NotificacoesBancoCard() {
     }
   }, [])
 
-  if (!ehNativo()) return null
+  if (!ehNativo()) {
+    // Na web/PWA o navegador não permite ler notificação de outro app.
+    // O card continua visível para a pessoa saber que a alternativa ao
+    // Pluggy existe no app instalado, em vez de simplesmente sumir.
+    return (
+      <Card id="notificacoes-banco">
+        <h3 className="mb-2 text-sm font-semibold text-ink">
+          Alternativa sem Pluggy: leitura de notificações do banco
+        </h3>
+        <p className="text-sm text-ink-secondary">
+          Quem não quer conectar a conta pelo Pluggy/Open Finance pode, no{' '}
+          <strong>app instalado no Android</strong>, ligar a leitura das notificações do banco:
+          a compra ou o Pix que o banco avisa vira sugestão de lançamento já categorizada, e só
+          entra depois que <strong>você confirmar</strong>. É opcional, desligado por padrão,
+          só lê os bancos que você marcar e nunca lê WhatsApp, SMS, e-mail ou conversa pessoal.
+        </p>
+        <p className="mt-2 text-sm text-ink-secondary">
+          Aqui no navegador essa leitura não existe, porque o navegador não permite. Instale o
+          aplicativo no celular e volte em Configurações para ligar.
+        </p>
+      </Card>
+    )
+  }
 
   async function alternarLeitura() {
     setAviso('')
@@ -139,7 +161,7 @@ export default function NotificacoesBancoCard() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" id="notificacoes-banco">
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-ink">Lembretes no aparelho</h3>
         <p className="mb-3 text-sm text-ink-secondary">
@@ -167,13 +189,26 @@ export default function NotificacoesBancoCard() {
 
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-ink">
-          Leitura de notificações de banco (opcional)
+          Alternativa sem Pluggy: leitura de notificações do banco (opcional)
         </h3>
         <p className="mb-3 text-sm text-ink-secondary">
-          Desligado por padrão. Se você ativar, o app lê apenas alertas com valor em R$ dos
-          bancos marcados abaixo para sugerir o lançamento na hora. Nunca lê WhatsApp, SMS,
-          e-mail ou conversas pessoais, e nada vai para fora sem você confirmar.
+          Para quem não quer conectar a conta pelo Pluggy/Open Finance: quando o app do seu
+          banco avisa uma compra ou um Pix, este app reconhece o valor e a loja,{' '}
+          <strong>sugere a categoria sozinho</strong> (pelo nome da loja, pelo CNPJ e pelo que
+          você já classificou antes) e espera <strong>você confirmar</strong> antes de lançar.
+          Nada entra sem a sua confirmação, e dá para usar junto com o Pluggy ou só isto.
         </p>
+        <p className="mb-3 text-sm text-ink-secondary">
+          Desligado por padrão e só com a sua permissão no Android. Lê apenas alertas com valor
+          em R$ dos <strong>bancos que você marcar abaixo</strong>. Nunca lê WhatsApp, SMS,
+          e-mail ou conversas pessoais, o reconhecimento acontece neste aparelho e você pode
+          desligar quando quiser.
+        </p>
+        <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-ink-secondary">
+          <li>Marque abaixo só os bancos que você quer permitir.</li>
+          <li>Libere o acesso às notificações nas configurações do Android.</li>
+          <li>Volte aqui e ligue a leitura. As compras aparecem para você confirmar.</li>
+        </ol>
 
         <div className="mb-4 flex flex-wrap gap-2">
           <Button onClick={() => void alternarLeitura()}>

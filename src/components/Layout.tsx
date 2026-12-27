@@ -321,7 +321,7 @@ function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fec
             </button>
           ))}
         </div>
-        {aba === 'voz' ? <LancamentoVoz onConcluir={fechar} /> : aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : aba === 'boleto' ? <BoletoRapido onSucesso={fechar} /> : <FotoCaderno />}
+        {aba === 'voz' ? <LancamentoVoz onConcluir={fechar} /> : aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} focarAoAbrir /> : aba === 'boleto' ? <BoletoRapido onSucesso={fechar} /> : <FotoCaderno />}
         <button onClick={fechar} className="mt-4 w-full rounded-2xl bg-surface-2 py-3 text-sm font-semibold text-ink-secondary hover:text-ink sm:hidden">
           Fechar
         </button>
@@ -425,6 +425,10 @@ export function Layout() {
 
   useEffect(() => {
     setMenuAberto(false)
+    // Trocar de aba fecha o teclado: se o foco ficou num campo da tela
+    // anterior, o Android mantém o teclado aberto sobre a tela nova.
+    const ativo = document.activeElement as HTMLElement | null
+    if (ativo && ehCampoDeDigitacao(ativo)) ativo.blur()
   }, [location.pathname])
 
   useEffect(() => {
@@ -440,7 +444,10 @@ export function Layout() {
   }
   function devolverFoco() {
     const el = focoAnterior.current as HTMLElement | null
-    if (el && typeof el.focus === 'function') el.focus()
+    // Não devolver o foco para campo de texto: no celular isso reabre o
+    // teclado sozinho ao fechar busca/ajuda/lançamento. Botões e links
+    // recebem o foco de volta normalmente (acessibilidade no PC).
+    if (el && typeof el.focus === 'function' && !ehCampoDeDigitacao(el)) el.focus()
     focoAnterior.current = null
   }
   function abrirLancamento(tipo: 'despesa' | 'receita' = 'despesa') {

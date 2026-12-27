@@ -248,14 +248,25 @@ export default function BancoConectadoCard() {
         <strong>uma transação pode levar até 1 dia para aparecer</strong> aqui. O botão “Sincronizar
         agora” relê o que já chegou; não força o banco.
       </p>
-      <p className="mb-3 text-sm text-ink-secondary">
-        <strong>E a notificação do banco no celular?</strong> Este app não lê a notificação de
-        outros aplicativos — o navegador não permite, e a gente não promete o que não dá. O
-        caminho automático de verdade é este banco conectado: a compra no supermercado entra
-        sozinha e já categorizada (pelo nome da loja, pelo CNPJ e pelo que você já classificou
-        antes). Para o que precisa entrar na hora, use a foto do comprovante ou o lançamento por
-        texto/voz no botão +.
-      </p>
+      <div className="mb-3 rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
+        <p className="font-semibold text-ink">Não quer conectar pelo Pluggy/Open Finance? Tem outro caminho</p>
+        <p className="mt-1">
+          No <strong>app instalado no Android</strong>, você pode ligar a{' '}
+          <strong>leitura de notificações do banco</strong>: quando o app do seu banco avisa uma
+          compra ou um Pix, este app reconhece o valor e a loja, sugere a categoria sozinho
+          (pelo nome da loja, pelo CNPJ e pelo que você já classificou antes) e espera{' '}
+          <strong>você confirmar</strong> antes de lançar. Nada entra sem a sua confirmação.
+        </p>
+        <p className="mt-1">
+          É opcional e desligado por padrão: só lê os <strong>bancos que você marcar</strong>,
+          nunca WhatsApp, SMS, e-mail ou conversa pessoal, e dá para desligar quando quiser.
+          Na versão do navegador isso não existe, porque o navegador não permite ler notificação
+          de outro aplicativo. Dá para usar os dois juntos ou só um deles.
+        </p>
+        <a href="#notificacoes-banco" className="mt-2 inline-block font-medium text-accent underline">
+          Ver a leitura de notificações aqui embaixo
+        </a>
+      </div>
       <FilaCategorizacao />
 
       {carregando && !estado ? (

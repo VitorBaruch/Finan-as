@@ -271,14 +271,14 @@ export default function Configuracoes() {
 
         <BancoConectadoCard />
 
+        <NotificacoesBancoCard />
+
         <ConsultorCard />
         <MeuConsultorProCard />
 
         <SegurancaCard />
 
         <BiometriaCard />
-
-        <NotificacoesBancoCard />
 
         <CotacoesCard />
 

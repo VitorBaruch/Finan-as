@@ -21,9 +21,17 @@ type TipoEntrada = 'despesa' | 'receita'
 export function EntradaRapida({
   onSucesso,
   tipoInicial,
+  focarAoAbrir = false,
 }: {
   onSucesso?: () => void
   tipoInicial?: TipoEntrada
+  /**
+   * Só focar (e abrir o teclado no celular) quando a pessoa pediu para
+   * escrever, ex.: tocou no + e na aba "Escrevendo". Na tela Hoje e no
+   * Dashboard a entrada rápida é só um card: entrar na aba nunca abre
+   * o teclado sozinho.
+   */
+  focarAoAbrir?: boolean
 }) {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
@@ -205,7 +213,7 @@ export function EntradaRapida({
             onChange={(e) => setTexto(e.target.value)}
             placeholder={tipo === 'receita' ? 'Ex: "+Salário 3260" ou "Freelance 400"' : 'Ex: "Uber 25,90" ou "Mercado 180"'}
             list="entrada-rapida-descricoes"
-            autoFocus
+            autoFocus={focarAoAbrir}
             enterKeyHint="done"
             aria-label="Descrição e valor do lançamento"
             onKeyDown={(e) => e.key === 'Enter' && adicionar()}

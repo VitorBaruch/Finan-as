@@ -153,7 +153,6 @@ export function TelaLogin({
               type="email"
               required
               autoComplete="email"
-              autoFocus
               placeholder="Seu e-mail"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
