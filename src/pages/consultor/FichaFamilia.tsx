@@ -6,12 +6,21 @@ import {
   salvarNotaConsultor,
   salvarPlanoAcao,
   salvarReuniaoConsultor,
+  type DadosFamiliaRemota,
   type NotaConsultor,
   type PainelConsultorDados,
   type PlanoAcao,
   type ReuniaoConsultor,
   type VinculoConsultor,
 } from '../../cloud/consultor'
+import {
+  criarLancamentoFamilia,
+  editarLancamentoFamilia,
+  excluirLancamentoFamilia,
+  validarLancamentoConsultor,
+  type EntradaLancamentoConsultor,
+} from '../../cloud/consultorLancamento'
+import type { Lancamento, StatusLancamento, TipoLancamento } from '../../domain/types'
 import {
   AULAS_ATRIBUIVEIS,
   carregarProgressoFamiliaConsultor,
@@ -40,6 +49,7 @@ import {
   formatarQuando,
   formatarTaxa,
   formatBRL,
+  hojeISO,
   mensagemErro,
   parseValor,
   valorParaTexto,
@@ -408,6 +418,214 @@ function resumirAcademia(progresso: RegistroProgressoAcademia[], modo: 'casa' | 
   }
 }
 
+/**
+ * Lançar/editar pela ficha (só com acesso pode_lancar): formulário
+ * simples que grava direto nos dados da família na nuvem, com o
+ * user_id do dono — nunca no aparelho do consultor. Ver
+ * src/cloud/consultorLancamento.ts (validação, payload e barra só_ver).
+ */
+function FolhaLancamento({
+  vinculo,
+  dadosRemotos,
+  editando,
+  fechar,
+  aoSalvar,
+}: {
+  vinculo: VinculoConsultor
+  dadosRemotos: DadosFamiliaRemota
+  editando?: Lancamento
+  fechar: () => void
+  aoSalvar: (aviso: string) => Promise<void>
+}) {
+  const contasOrdenadas = [...dadosRemotos.contas].sort(
+    (a, b) =>
+      Number(!!a.arquivada) - Number(!!b.arquivada) || a.nome.localeCompare(b.nome, 'pt-BR'),
+  )
+  const categoriasDe = (tipo: TipoLancamento) =>
+    dadosRemotos.categorias
+      .filter((c) => c.tipo === tipo)
+      .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'))
+
+  const [tipo, setTipo] = useState<TipoLancamento>(editando?.tipo ?? 'despesa')
+  const [descricao, setDescricao] = useState(editando?.descricao ?? '')
+  const [valor, setValor] = useState(valorParaTexto(editando?.valor))
+  const [data, setData] = useState(editando?.data?.slice(0, 10) ?? hojeISO())
+  const [categoriaId, setCategoriaId] = useState<number | null>(
+    editando?.categoriaId ?? categoriasDe('despesa')[0]?.id ?? null,
+  )
+  const [contaId, setContaId] = useState<number | null>(
+    editando?.contaId ?? contasOrdenadas.find((c) => !c.arquivada)?.id ?? contasOrdenadas[0]?.id ?? null,
+  )
+  const [status, setStatus] = useState<StatusLancamento>(editando?.status ?? 'realizado')
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+
+  const ehTransferencia = tipo === 'transferencia'
+  const categoriasDoTipo = ehTransferencia ? [] : categoriasDe(tipo)
+  const contaDestinoNome = editando?.contaDestinoId
+    ? dadosRemotos.contas.find((c) => c.id === editando.contaDestinoId)?.nome
+    : undefined
+
+  function trocarTipo(novoTipo: TipoLancamento) {
+    setTipo(novoTipo)
+    const atual = dadosRemotos.categorias.find((c) => c.id === categoriaId)
+    if (!atual || atual.tipo !== novoTipo) {
+      setCategoriaId(categoriasDe(novoTipo)[0]?.id ?? null)
+    }
+  }
+
+  async function salvar() {
+    setErro(null)
+    const valorNumero = parseValor(valor)
+    if (valorNumero == null) return setErro('Informe o valor do lançamento (ex.: 150,00).')
+    const entrada: EntradaLancamentoConsultor = {
+      descricao,
+      valor: valorNumero,
+      tipo,
+      data,
+      categoriaId: ehTransferencia ? null : categoriaId,
+      contaId,
+      status,
+    }
+    const erroValidacao = validarLancamentoConsultor(entrada, dadosRemotos, editando)
+    if (erroValidacao) return setErro(erroValidacao)
+    setSalvando(true)
+    try {
+      const alvo = { acesso: vinculo.acesso, donoUserId: vinculo.donoUserId }
+      if (editando) {
+        await editarLancamentoFamilia(alvo, editando, entrada, dadosRemotos)
+      } else {
+        await criarLancamentoFamilia(alvo, entrada, {
+          ...dadosRemotos,
+          idsExistentes: dadosRemotos.lancamentos
+            .map((l) => l.id)
+            .filter((id): id is number => id != null),
+        })
+      }
+      await aoSalvar(
+        editando
+          ? 'Lançamento atualizado nos dados da família.'
+          : 'Lançamento salvo nos dados da família.',
+      )
+      fechar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <Folha titulo={editando ? 'Editar lançamento' : 'Novo lançamento'} fechar={fechar}>
+      <div className="grid gap-3">
+        <p className="text-sm text-ink-secondary">
+          Vai direto para os dados de {vinculo.nomeFamilia} na nuvem e fica registrado na
+          auditoria. Nada fica gravado neste aparelho.
+        </p>
+        {(contasOrdenadas.length === 0 || dadosRemotos.categorias.length === 0) && (
+          <p className="rounded-xl bg-[var(--c-warn-soft)] px-3 py-2 text-xs font-semibold text-[var(--c-warn)]">
+            A família ainda não tem {contasOrdenadas.length === 0 ? 'conta' : 'categoria'}{' '}
+            cadastrada. Peça para ela cadastrar no app dela antes de você lançar.
+          </p>
+        )}
+        <div>
+          <Label>Tipo</Label>
+          {ehTransferencia ? (
+            <>
+              <Select value="transferencia" disabled>
+                <option value="transferencia">Transferência entre contas</option>
+              </Select>
+              <p className="mt-1 text-xs text-ink-muted">
+                Transferência{contaDestinoNome ? ` para ${contaDestinoNome}` : ''}: pela ficha você
+                ajusta descrição, valor, data, conta de origem e situação. O tipo e a conta que
+                recebe continuam os mesmos.
+              </p>
+            </>
+          ) : (
+            <Select value={tipo} onChange={(e) => trocarTipo(e.target.value as TipoLancamento)}>
+              <option value="despesa">Despesa (saiu)</option>
+              <option value="receita">Receita (entrou)</option>
+            </Select>
+          )}
+        </div>
+        <CampoTexto
+          rotulo="Descrição"
+          valor={descricao}
+          aoMudar={setDescricao}
+          placeholder={tipo === 'receita' ? 'Ex.: Salário' : 'Ex.: Mercado'}
+        />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <CampoValor rotulo="Valor" valor={valor} aoMudar={setValor} />
+          <CampoData rotulo="Data" valor={data} aoMudar={setData} />
+        </div>
+        {!ehTransferencia && (
+          <div>
+            <Label>Categoria</Label>
+            <Select
+              value={categoriaId ?? ''}
+              disabled={categoriasDoTipo.length === 0}
+              onChange={(e) => setCategoriaId(e.target.value ? Number(e.target.value) : null)}
+            >
+              {categoriasDoTipo.length === 0 && (
+                <option value="">
+                  Sem categoria de {tipo === 'receita' ? 'receita' : 'despesa'} cadastrada
+                </option>
+              )}
+              {categoriaId == null && categoriasDoTipo.length > 0 && (
+                <option value="">Escolha a categoria</option>
+              )}
+              {categoriasDoTipo.map((categoria) => (
+                <option key={categoria.id} value={categoria.id}>
+                  {categoria.nome}
+                  {categoria.grupo ? ` · ${categoria.grupo}` : ''}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label>{ehTransferencia ? 'Conta de origem' : 'Conta'}</Label>
+            <Select
+              value={contaId ?? ''}
+              disabled={contasOrdenadas.length === 0}
+              onChange={(e) => setContaId(e.target.value ? Number(e.target.value) : null)}
+            >
+              {contasOrdenadas.length === 0 && <option value="">Sem conta cadastrada</option>}
+              {contaId == null && contasOrdenadas.length > 0 && (
+                <option value="">Escolha a conta</option>
+              )}
+              {contasOrdenadas.map((conta) => (
+                <option key={conta.id} value={conta.id}>
+                  {conta.nome}
+                  {conta.arquivada ? ' (arquivada)' : ''}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Situação</Label>
+            <Select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as StatusLancamento)}
+            >
+              <option value="realizado">Realizado (já aconteceu)</option>
+              <option value="previsto">Previsto (ainda vai acontecer)</option>
+            </Select>
+          </div>
+        </div>
+        <ErroFormulario erro={erro} />
+        <Button onClick={salvar} disabled={salvando} className="w-full py-3">
+          {salvando
+            ? 'Salvando…'
+            : editando
+              ? 'Salvar alterações'
+              : 'Lançar nos dados da família'}
+        </Button>
+      </div>
+    </Folha>
+  )
+}
+
 /* ---------- ficha ---------- */
 
 export function FichaFamilia({
@@ -422,7 +640,7 @@ export function FichaFamilia({
   estado: EstadoAnalise
   dados: PainelConsultorDados
   recarregar: () => Promise<void>
-  relerFamilia: (vinculoId: string) => void
+  relerFamilia: (vinculoId: string) => Promise<void>
   voltar: () => void
 }) {
   const plano = dados.plano.filter((p) => p.vinculoId === vinculo.id)
@@ -435,6 +653,25 @@ export function FichaFamilia({
   const honorarios = dados.honorarios.filter((h) => h.vinculoId === vinculo.id)
 
   const analise = estado.estado === 'ok' ? estado.analise : null
+  const dadosRemotos = estado.estado === 'ok' ? estado.dados : null
+  // Lançar pela ficha só com pode_lancar; só_ver nem vê os botões (e a
+  // escrita é barrada em consultorLancamento.ts e pelo RLS no banco).
+  const podeLancar = vinculo.acesso === 'pode_lancar' && !!vinculo.donoUserId
+  const lancamentosOrdenados = dadosRemotos
+    ? [...dadosRemotos.lancamentos].sort(
+        (a, b) => b.data.localeCompare(a.data) || (b.id ?? 0) - (a.id ?? 0),
+      )
+    : []
+  const nomeCategoria = (id: number | undefined) =>
+    dadosRemotos?.categorias.find((c) => c.id === id)?.nome
+  const nomeConta = (id: number | undefined) =>
+    dadosRemotos?.contas.find((c) => c.id === id)?.nome
+
+  /** Depois de lançar/editar/excluir: relê a família da nuvem e avisa. */
+  async function recarregarAposLancamento(avisoTexto: string) {
+    await relerFamilia(vinculo.id)
+    setAvisoLancamento(avisoTexto)
+  }
   const proximoPassoSugerido =
     plano.find((p) => p.status === 'combinado')?.titulo ??
     analise?.alertas.find((a) => a.urgencia === 'alta')?.titulo ??
@@ -443,6 +680,7 @@ export function FichaFamilia({
   const passoFinal = proximoPasso.trim() || proximoPassoSugerido
 
   const [folha, setFolha] = useState<
+    | { tipo: 'lancamento'; editando?: Lancamento }
     | { tipo: 'plano'; editando?: PlanoAcao }
     | { tipo: 'reuniao'; editando?: ReuniaoConsultor }
     | { tipo: 'nota'; editando?: NotaConsultor }
@@ -454,6 +692,8 @@ export function FichaFamilia({
   >(null)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [avisoLancamento, setAvisoLancamento] = useState<string | null>(null)
+  const [mostrarLancamentos, setMostrarLancamentos] = useState(20)
   const [gerandoPdf, setGerandoPdf] = useState(false)
   const [progressoAcademia, setProgressoAcademia] = useState<RegistroProgressoAcademia[] | null>(
     null,
@@ -590,6 +830,8 @@ export function FichaFamilia({
         <p className="mt-2 rounded-2xl border border-[var(--c-accent)]/30 bg-[var(--c-accent-soft)] px-3.5 py-2.5 text-sm text-ink">
           Você está lendo os dados que a família autorizou compartilhar, direto da nuvem. Nada
           fica gravado neste aparelho.
+          {podeLancar &&
+            ' Como ela autorizou você a lançar, o que você salvar aqui vai direto para os dados dela e fica registrado na auditoria.'}
         </p>
       </div>
 
@@ -798,6 +1040,136 @@ export function FichaFamilia({
             </div>
           </Card>
         </>
+      )}
+
+      {dadosRemotos && (
+        <Card>
+          <TituloSecao
+            acao={
+              podeLancar ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setFolha({ tipo: 'lancamento' })}
+                  className="px-3 py-1.5 text-xs"
+                >
+                  Novo lançamento
+                </Button>
+              ) : undefined
+            }
+          >
+            Lançamentos da família
+          </TituloSecao>
+          {podeLancar ? (
+            <p className="mb-2 text-sm text-ink-secondary">
+              Você pode lançar, editar e excluir por esta família. Tudo vai direto para os dados
+              dela na nuvem (nada fica neste aparelho) e fica registrado na auditoria.
+            </p>
+          ) : (
+            <p className="mb-2 text-sm text-ink-secondary">
+              Esta família autorizou você só a ver os dados — lançar, editar e excluir por ela
+              está barrado. Para mudar, ela ajusta em Configurações &gt; Meu consultor.
+            </p>
+          )}
+          {avisoLancamento && (
+            <p className="mb-2 rounded-xl bg-[var(--c-good-soft)] px-3 py-2 text-xs font-semibold text-[var(--c-good)]">
+              {avisoLancamento}
+            </p>
+          )}
+          {lancamentosOrdenados.length === 0 ? (
+            <p className="text-sm text-ink-secondary">
+              Nenhum lançamento nos dados desta família ainda.
+              {podeLancar ? ' Use “Novo lançamento” para registrar o primeiro por ela.' : ''}
+            </p>
+          ) : (
+            <>
+              <ul className="divide-y divide-hairline">
+                {lancamentosOrdenados.slice(0, mostrarLancamentos).map((lancamento) => (
+                  <li key={lancamento.id} className="py-3">
+                    <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-ink">{lancamento.descricao}</p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {[
+                            formatarData(lancamento.data),
+                            lancamento.tipo === 'transferencia'
+                              ? `Transferência${nomeConta(lancamento.contaDestinoId) ? ` para ${nomeConta(lancamento.contaDestinoId)}` : ''}`
+                              : nomeCategoria(lancamento.categoriaId),
+                            nomeConta(lancamento.contaId),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      {lancamento.status === 'previsto' && <Selo tom="warn">Previsto</Selo>}
+                      <p
+                        className={clsx(
+                          'text-sm font-bold tabular-nums',
+                          lancamento.tipo === 'receita'
+                            ? 'text-[var(--c-good)]'
+                            : lancamento.tipo === 'despesa'
+                              ? 'text-[var(--c-bad)]'
+                              : 'text-ink',
+                        )}
+                      >
+                        {lancamento.tipo === 'receita'
+                          ? '+'
+                          : lancamento.tipo === 'despesa'
+                            ? '−'
+                            : ''}
+                        {formatBRL(lancamento.valor)}
+                      </p>
+                    </div>
+                    {podeLancar && (
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                        <BotaoTexto
+                          onClick={() => setFolha({ tipo: 'lancamento', editando: lancamento })}
+                        >
+                          Editar
+                        </BotaoTexto>
+                        <BotaoTexto
+                          perigo
+                          onClick={() =>
+                            setFolha({
+                              tipo: 'excluir',
+                              rotulo: `O lançamento "${lancamento.descricao}" (${formatBRL(lancamento.valor)}, ${formatarData(lancamento.data)}) sai dos dados de ${vinculo.nomeFamilia}. Isso fica registrado na auditoria.`,
+                              acao: async () => {
+                                if (lancamento.id == null) {
+                                  throw new Error('Esse lançamento não tem código. Recarregue a ficha.')
+                                }
+                                await excluirLancamentoFamilia(
+                                  { acesso: vinculo.acesso, donoUserId: vinculo.donoUserId },
+                                  lancamento.id,
+                                )
+                                await recarregarAposLancamento(
+                                  'Lançamento excluído dos dados da família.',
+                                )
+                              },
+                            })
+                          }
+                        >
+                          Excluir
+                        </BotaoTexto>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-ink-muted">
+                Mostrando {Math.min(mostrarLancamentos, lancamentosOrdenados.length)} de{' '}
+                {lancamentosOrdenados.length} lançamento(s), do mais recente para o mais antigo.
+              </p>
+              {mostrarLancamentos < lancamentosOrdenados.length && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setMostrarLancamentos((qtd) => qtd + 20)}
+                  className="mt-2 px-3 py-1.5 text-xs"
+                >
+                  Mostrar mais antigos
+                </Button>
+              )}
+            </>
+          )}
+        </Card>
       )}
 
       <Card>
@@ -1106,6 +1478,15 @@ export function FichaFamilia({
         </Button>
       </Card>
 
+      {folha?.tipo === 'lancamento' && dadosRemotos && podeLancar && (
+        <FolhaLancamento
+          vinculo={vinculo}
+          dadosRemotos={dadosRemotos}
+          editando={folha.editando}
+          fechar={() => setFolha(null)}
+          aoSalvar={recarregarAposLancamento}
+        />
+      )}
       {folha?.tipo === 'plano' && (
         <FolhaPlano
           vinculoId={vinculo.id}

@@ -1,6 +1,7 @@
 import type { Table } from 'dexie'
 import { db } from '../db/db'
 import { supabase } from './supabaseClient'
+import { baixarPaginado } from './paginacao'
 import { ORDEM_TABELAS, TABELA_LOCAL, paraLocal, paraRemoto, type TabelaNuvem } from './mapping'
 import { ehErroColisao, novoIdSeguro, processarIsolado } from './remap'
 import {
@@ -693,9 +694,9 @@ export async function sincronizarInicial(userId: string): Promise<number> {
   let baixadas = 0
 
   const { falhas: falhasTabelas } = await processarIsolado(ORDEM_TABELAS, async (tabela) => {
-    const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
-    if (error) throw new Error(`${tabela}: ${error.message}`)
-    const remotas = (data ?? []) as Record<string, unknown>[]
+    const remotas = await baixarPaginado<Record<string, unknown>>((de, ate) =>
+      supabase!.from(tabela).select('*').eq('user_id', dono).order('id').range(de, ate),
+    ).catch((e: Error) => { throw new Error(`${tabela}: ${e.message}`) })
     baixadas += remotas.length
     const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
     idsConhecidos.set(tabela, new Set(idsRemotos))
@@ -757,9 +758,9 @@ export async function atualizarDaNuvem(): Promise<void> {
     await verificarEAplicarMigracoesTitular(dono)
     await verificarEAplicarMesclasContas(dono)
     await processarIsolado(ORDEM_TABELAS, async (tabela) => {
-      const { data, error } = await supabase!.from(tabela).select('*').eq('user_id', dono)
-      if (error) throw new Error(`${tabela}: ${error.message}`)
-      const remotas = (data ?? []) as Record<string, unknown>[]
+      const remotas = await baixarPaginado<Record<string, unknown>>((de, ate) =>
+        supabase!.from(tabela).select('*').eq('user_id', dono).order('id').range(de, ate),
+      ).catch((e: Error) => { throw new Error(`${tabela}: ${e.message}`) })
       const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
       const conhecidos = idsConhecidos.get(tabela) ?? new Set<number>()
       const sumiram = [...conhecidos].filter((id) => !idsRemotos.has(id))

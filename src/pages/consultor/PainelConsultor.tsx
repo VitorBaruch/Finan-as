@@ -73,19 +73,30 @@ export function PainelConsultor() {
     }
   }, [])
 
-  /** Lê os dados remotos de uma família; erro fica só no card dela. */
-  const lerFamilia = useCallback((vinculo: VinculoConsultor) => {
+  /**
+   * Lê os dados remotos de uma família; erro fica só no card dela.
+   * Reler uma família já lida mantém a análise na tela até a nova chegar
+   * (a ficha não pisca depois de lançar/editar/excluir por ela).
+   */
+  const lerFamilia = useCallback((vinculo: VinculoConsultor): Promise<void> => {
     if (!vinculo.donoUserId) {
       setAnalises((atual) => ({ ...atual, [vinculo.id]: { estado: 'sem_acesso' } }))
-      return
+      return Promise.resolve()
     }
-    if (lendoRef.current.has(vinculo.id)) return
+    if (lendoRef.current.has(vinculo.id)) return Promise.resolve()
     lendoRef.current.add(vinculo.id)
-    setAnalises((atual) => ({ ...atual, [vinculo.id]: { estado: 'carregando' } }))
-    buscarDadosFamiliaRemota(vinculo.donoUserId)
+    setAnalises((atual) =>
+      atual[vinculo.id]?.estado === 'ok'
+        ? atual
+        : { ...atual, [vinculo.id]: { estado: 'carregando' } },
+    )
+    return buscarDadosFamiliaRemota(vinculo.donoUserId)
       .then((remotos) => {
         const analise = analisar(remotos, hojeISO())
-        setAnalises((atual) => ({ ...atual, [vinculo.id]: { estado: 'ok', analise } }))
+        setAnalises((atual) => ({
+          ...atual,
+          [vinculo.id]: { estado: 'ok', analise, dados: remotos },
+        }))
       })
       .catch((e) => {
         setAnalises((atual) => ({
@@ -99,7 +110,8 @@ export function PainelConsultor() {
   }, [])
 
   // Ao abrir (e quando surgem vínculos novos), lê cada família ativa uma vez.
-  // O resultado fica em cache nesta visita; salvar algo não relê os dados dela.
+  // O resultado fica em cache nesta visita; a ficha relê a família depois
+  // de lançar/editar/excluir por ela (relerFamilia).
   useEffect(() => {
     if (!dados) return
     for (const vinculo of dados.vinculos) {
@@ -108,9 +120,9 @@ export function PainelConsultor() {
   }, [dados, analises, lerFamilia])
 
   const relerFamilia = useCallback(
-    (vinculoId: string) => {
+    (vinculoId: string): Promise<void> => {
       const vinculo = dados?.vinculos.find((v) => v.id === vinculoId)
-      if (vinculo) lerFamilia(vinculo)
+      return vinculo ? lerFamilia(vinculo) : Promise.resolve()
     },
     [dados, lerFamilia],
   )
@@ -185,6 +197,7 @@ export function PainelConsultor() {
 
       {vinculoFicha ? (
         <FichaFamilia
+          key={vinculoFicha.id}
           vinculo={vinculoFicha}
           estado={analises[vinculoFicha.id] ?? { estado: 'carregando' }}
           dados={dados}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ErroAuth, useAuthNuvem } from '../cloud/AuthContext'
 import { REGRA_SENHA } from '../cloud/errosAuth'
@@ -30,18 +30,31 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
   const [enviando, setEnviando] = useState(false)
   const [mostrarReenvio, setMostrarReenvio] = useState(false)
   const [reenviando, setReenviando] = useState(false)
+  const [espera, setEspera] = useState(0)
+  const [armadilha, setArmadilha] = useState('')
+  useEffect(() => {
+    if (espera <= 0) return
+    const t = setInterval(() => setEspera((v) => Math.max(0, v - 1)), 1000)
+    return () => clearInterval(t)
+  }, [espera])
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
     setErro(null)
     setAviso(null)
     setMostrarReenvio(false)
+    if (armadilha) return // campo invisível: só robô preenche
+    if (modo !== 'entrar' && espera > 0) {
+      setErro(`Aguarde ${espera}s para pedir outro e-mail. Isso protege as contas de abuso.`)
+      return
+    }
     setEnviando(true)
     try {
       if (modo === 'entrar') {
         await entrar(email.trim(), senha)
       } else if (modo === 'cadastrar') {
         const resultado = await cadastrar(email.trim(), senha)
+        setEspera(60)
         if (resultado === 'confirmar-email') {
           setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Abra o link (confira também o spam) antes de entrar. Se já tinha conta, é só entrar ou usar "Esqueci minha senha".')
           setMostrarReenvio(true)
@@ -49,6 +62,7 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
         }
       } else {
         await recuperarSenha(email.trim())
+        setEspera(60)
         setAviso('Se esse e-mail tiver conta, o link de redefinição chega em instantes. Confira também o spam.')
         setModo('entrar')
       }
@@ -76,6 +90,7 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
     setErro(null)
     try {
       await reenviarConfirmacao(email.trim())
+      setEspera(60)
       setAviso('Se houver uma conta aguardando confirmação neste e-mail, um novo link foi enviado. Confira a caixa de entrada e o spam; entre um pedido e outro é preciso aguardar pelo menos 1 minuto.')
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível reenviar agora.')
@@ -98,6 +113,9 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
           className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78"
         >
           <p className="text-sm text-ink-secondary">{TITULOS[modo]}</p>
+          <div aria-hidden className="absolute -left-[9999px] h-0 overflow-hidden">
+            <label>Não preencha<input tabIndex={-1} autoComplete="off" value={armadilha} onChange={(e) => setArmadilha(e.target.value)} /></label>
+          </div>
           <div>
             <Label>E-mail</Label>
             <Input
@@ -133,8 +151,8 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
             <p className="rounded-xl bg-accent-soft px-3 py-2 text-xs font-medium text-ink">{aviso}</p>
           )}
           {mostrarReenvio && (
-            <Button type="button" variant="secondary" className="w-full py-2.5" disabled={reenviando} onClick={() => void reenviar()}>
-              {reenviando ? 'Reenviando…' : 'Reenviar e-mail de confirmação'}
+            <Button type="button" variant="secondary" className="w-full py-2.5" disabled={reenviando || espera > 0} onClick={() => void reenviar()}>
+              {reenviando ? 'Reenviando…' : espera > 0 ? `Reenviar em ${espera}s` : 'Reenviar e-mail de confirmação'}
             </Button>
           )}
           <Button type="submit" className="w-full py-2.5" disabled={enviando}>

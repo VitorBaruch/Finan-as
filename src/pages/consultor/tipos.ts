@@ -43,10 +43,15 @@ export interface AnaliseFamilia {
   indicadores: IndicadoresFamilia
 }
 
-/** Estado da leitura remota de uma família (cache em memória, nada no aparelho). */
+/**
+ * Estado da leitura remota de uma família (cache em memória, nada no
+ * aparelho). No 'ok' vão também os dados crus lidos da nuvem: a ficha
+ * lista os lançamentos deles e, com acesso pode_lancar, lança/edita/
+ * exclui direto no Supabase (src/cloud/consultorLancamento.ts).
+ */
 export type EstadoAnalise =
   | { estado: 'carregando' }
-  | { estado: 'ok'; analise: AnaliseFamilia }
+  | { estado: 'ok'; analise: AnaliseFamilia; dados: DadosFamiliaRemota }
   | { estado: 'erro'; erro: string }
   | { estado: 'sem_acesso' }
 

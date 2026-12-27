@@ -16,6 +16,7 @@ import TitularesCard from '../components/TitularesCard'
 import ConsultorCard from '../components/ConsultorCard'
 import SegurancaCard from '../components/SegurancaCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
+import MeusDadosCard from '../components/MeusDadosCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
 import { abrirApresentacao } from '../components/Apresentacao'
 import { atualizarEstadoApresentacao, useEstadoApresentacao } from '../cloud/preferenciasApresentacao'
@@ -317,6 +318,8 @@ export default function Configuracoes() {
               Escolher arquivo e restaurar
             </Button>
           </Card>
+
+          <MeusDadosCard />
 
           <ComecarDoZeroCard />
 

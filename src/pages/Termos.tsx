@@ -1,33 +1,149 @@
 import { Card, PageHeader } from '../components/ui'
 
+function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-base font-semibold text-ink">{titulo}</h3>
+      {children}
+    </section>
+  )
+}
+
 export default function Termos() {
   return (
     <>
       <PageHeader title="Termos de Uso" subtitle="Regras simples de uso do Finanças da Família." />
-      <Card className="space-y-4 text-sm leading-relaxed text-ink-secondary">
-        <p>
-          O Finanças da Família é uma ferramenta de organização financeira pessoal e familiar. Ele ajuda a registrar
-          lançamentos, acompanhar contas a pagar, orçamento, fluxo de caixa e relatórios, mas não é banco, não
-          movimenta dinheiro e não presta consultoria financeira, contábil ou de investimentos.
-        </p>
-        <p>
-          As informações exibidas dependem dos dados que você lança ou importa. Confira sempre os valores antes de
-          tomar decisões, pagar contas ou fechar o mês. Projeções, diagnósticos e simuladores são estimativas
-          educativas, não garantia de resultado.
-        </p>
-        <p>
-          No modo local, os dados ficam apenas no seu aparelho e são de sua responsabilidade, incluindo backup e
-          exclusão. Com conta na nuvem, os dados sincronizam para você acessar de outros aparelhos; mantenha sua senha
-          em segurança e não compartilhe o acesso.
-        </p>
-        <p>
-          Planos pagos, quando contratados, ampliam limites e recursos conforme a página de Planos. Você pode
-          cancelar a renovação quando quiser; o acesso aos recursos pagos continua até o fim do período já pago.
-        </p>
-        <p>
-          O serviço pode passar por manutenções e melhorias. Em caso de indisponibilidade temporária da nuvem, o modo
-          local continua funcionando neste aparelho.
-        </p>
+      <Card className="space-y-5 text-sm leading-relaxed text-ink-secondary">
+        <p className="text-xs text-ink-muted">Última atualização: 26 de dezembro de 2026.</p>
+
+        <Secao titulo="O que é (e o que não é)">
+          <p>
+            O Finanças da Família é uma ferramenta de organização financeira pessoal e familiar: registrar
+            lançamentos, acompanhar contas a pagar, orçamento, fluxo de caixa e relatórios. É um projeto pessoal,
+            compartilhado gratuitamente — não há uma empresa por trás nem um canal formal de suporte.
+          </p>
+          <p>
+            O app <strong>não é banco</strong>, não guarda nem movimenta dinheiro, não paga contas por você e{' '}
+            <strong>não presta consultoria financeira, contábil, tributária ou de investimentos</strong>. Nada aqui é
+            recomendação de investimento ou de empréstimo. As decisões sobre o seu dinheiro são suas.
+          </p>
+        </Secao>
+
+        <Secao titulo="Uso gratuito hoje; planos pagos ainda não existem para contratar">
+          <p>
+            Hoje o uso é <strong>gratuito</strong>. Não há checkout, assinatura nem cobrança dentro do app, e nenhum
+            cartão é pedido. Os planos pagos mostrados na página de Planos são uma previsão para o futuro e{' '}
+            <strong>ainda não podem ser contratados</strong>; preços e recursos previstos podem mudar.
+          </p>
+          <p>
+            O limite real do uso gratuito com conta na nuvem (plano Básico) é de{' '}
+            <strong>sem limite de plano</strong> no uso gratuito atual, só tetos de segurança contra abuso aplicados pelo servidor. No modo local, sem conta,
+            os dados ficam só neste aparelho e não sincronizam. Se um dia houver cobrança, ela só existirá com
+            contratação expressa sua — nada será cobrado de surpresa — e mudanças que afetem o uso gratuito serão
+            avisadas antes no app.
+          </p>
+        </Secao>
+
+        <Secao titulo="Confira os seus dados">
+          <p>
+            As informações exibidas dependem do que você lança, importa de extrato ou aprova a partir de foto. Erros de
+            digitação, de importação ou de leitura da foto podem acontecer: confira valores e datas antes de pagar
+            contas, fechar o mês ou tomar qualquer decisão.
+          </p>
+          <p>
+            Projeções, diagnósticos, simuladores, calculadoras e o conteúdo da Academia CFO são{' '}
+            <strong>estimativas e material educativo</strong>, não garantia de resultado nem promessa de economia,
+            renda ou aprovação de crédito.
+          </p>
+        </Secao>
+
+        <Secao titulo="Sua conta e sua senha">
+          <p>
+            A conta é pessoal. Use uma senha forte e que você não use em outros lugares, e{' '}
+            <strong>não compartilhe sua senha com ninguém</strong> — nem com família, nem com consultor. Quem você
+            quiser que veja os dados entra com o login próprio dele, por convite (veja abaixo). Você é responsável
+            pelo que acontece na sua conta; se suspeitar que alguém entrou sem permissão, troque a senha em
+            Configurações → Segurança e saia de todos os aparelhos.
+          </p>
+          <p>
+            O app é feito para pessoas maiores de 18 anos. Menores só devem usar com autorização e acompanhamento do
+            responsável.
+          </p>
+        </Secao>
+
+        <Secao titulo="Família e consultor: só com o seu consentimento">
+          <p>
+            Ninguém vê os seus dados sem convite aceito. Na família, você convida e escolhe se a pessoa{' '}
+            <strong>só vê</strong> ou <strong>vê e lança</strong>; ela entra com a conta dela e passa a ver os gastos,
+            contas e orçamento da família. Você pode mudar o acesso ou remover a pessoa quando quiser, e ela pode
+            sair sozinha.
+          </p>
+          <p>
+            Com um consultor é parecido: o vínculo só nasce se você aceitar o código dele em Configurações → Meu
+            consultor, escolhendo o nível de acesso. Qualquer lado pode revogar, e o acesso corta na hora. Pense bem
+            antes de aceitar: quem tem acesso vê dados financeiros reais da sua família.
+          </p>
+        </Secao>
+
+        <Secao titulo="Banco conectado (Pluggy Passport)">
+          <p>
+            Conectar o banco é opcional e funciona pelo Pluggy Passport, um serviço da Pluggy para{' '}
+            <strong>uso pessoal e somente leitura</strong>: ele lê saldos e transações das{' '}
+            <strong>suas próprias contas, do seu próprio CPF</strong>, e não faz pagamentos nem transferências.
+          </p>
+          <p>
+            Não conecte conta de outra pessoa, não use para clientes ou para fins comerciais e{' '}
+            <strong>não compartilhe sua credencial do Passport</strong> (Client ID e Client Secret) com ninguém — ela
+            é como uma chave de leitura das suas contas. O app nunca pede a senha do seu banco: a autorização é feita
+            no app ou site do próprio banco, pelo Open Finance, e você pode revogá-la quando quiser (no app, no
+            Passport e no banco). Os dados do banco podem chegar com atraso de até um dia ou divergir do extrato
+            oficial; em caso de diferença, vale o extrato do banco.
+          </p>
+        </Secao>
+
+        <Secao titulo="Foto e importação de extrato">
+          <p>
+            A leitura de foto (caderno, cartão de ponto) acontece <strong>no seu aparelho</strong> e nada entra sem
+            você aprovar linha a linha. Letra cursiva e foto ruim geram erro de leitura — confira antes de confirmar.
+            Extratos OFX/CSV também são processados no aparelho para gerar os lançamentos que você confirmar.
+          </p>
+        </Secao>
+
+        <Secao titulo="Disponibilidade, sem garantia">
+          <p>
+            O serviço é oferecido <strong>como está, sem garantia de funcionamento contínuo</strong>. Pode haver
+            manutenção, falha, lentidão ou até encerramento do projeto. Se a nuvem estiver indisponível, o modo local
+            continua funcionando neste aparelho com os dados já baixados.
+          </p>
+          <p>
+            Faça backup dos seus dados com frequência em Configurações (baixar backup ou planilha) e guarde o arquivo
+            em lugar seguro. Não nos responsabilizamos por perda de dados causada por aparelho perdido, navegador
+            limpo, senha esquecida ou falha de provedores — o backup é a sua proteção.
+          </p>
+        </Secao>
+
+        <Secao titulo="Uso correto">
+          <p>
+            Não tente acessar dados de outras pessoas, burlar limites ou proteções, sobrecarregar o serviço ou usar o
+            app para fins ilícitos. Contas usadas com abuso ou fraude podem ser limitadas ou encerradas.
+          </p>
+        </Secao>
+
+        <Secao titulo="Encerrar quando quiser">
+          <p>
+            Você pode parar de usar a qualquer momento. Em Configurações dá para{' '}
+            <strong>exportar os seus dados</strong> (backup e planilha) e <strong>excluir a sua conta</strong> com os
+            dados sincronizados. Exporte antes de excluir: depois da exclusão não há como recuperar.
+          </p>
+        </Secao>
+
+        <Secao titulo="Mudanças nestes termos">
+          <p>
+            Estes termos podem mudar conforme o app evolui. Mudanças importantes serão avisadas no app. Continuar
+            usando depois do aviso significa aceitar a nova versão; se não concordar, exporte seus dados e exclua a
+            conta.
+          </p>
+        </Secao>
       </Card>
     </>
   )

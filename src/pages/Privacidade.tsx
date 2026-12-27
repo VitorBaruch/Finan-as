@@ -1,32 +1,138 @@
 import { Card, PageHeader } from '../components/ui'
 
+function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-base font-semibold text-ink">{titulo}</h3>
+      {children}
+    </section>
+  )
+}
+
 export default function Privacidade() {
   return (
     <>
-      <PageHeader title="Privacidade" subtitle="O que acontece com os seus dados." />
-      <Card className="space-y-4 text-sm leading-relaxed text-ink-secondary">
-        <p>
-          No modo local, seus lançamentos, contas, categorias e demais registros ficam armazenados somente no seu
-          aparelho, no banco de dados do navegador. Nada é enviado para servidor nesse modo.
-        </p>
-        <p>
-          Ao criar conta e entrar, os dados das tabelas principais (contas, categorias, lançamentos, recorrências,
-          orçamento, metas, regras de categorização e patrimônio) são sincronizados com a nuvem para você acessar de
-          outros aparelhos. O acesso é protegido por login e por regras que isolam os dados de cada conta.
-        </p>
-        <p>
-          Não vendemos seus dados financeiros e não usamos suas informações para publicidade. Extratos importados são
-          processados no seu aparelho para gerar os lançamentos que você confirmar.
-        </p>
-        <p>
-          Você pode sair da conta a qualquer momento e voltar ao modo local. Para apagar os dados deste aparelho, use a
-          opção de apagar dados nas Configurações. Para excluir a conta e os dados sincronizados, solicite pelo canal
-          de suporte informado no app.
-        </p>
-        <p>
-          Guardamos apenas o necessário para o funcionamento do serviço: dados da conta, registros financeiros que você
-          sincronizar e informações de assinatura quando houver plano pago.
-        </p>
+      <PageHeader title="Privacidade" subtitle="O que acontece com os seus dados, em linguagem simples." />
+      <Card className="space-y-5 text-sm leading-relaxed text-ink-secondary">
+        <p className="text-xs text-ink-muted">Última atualização: 26 de dezembro de 2026.</p>
+
+        <Secao titulo="Resumo">
+          <p>
+            Seus dados financeiros são seus. <strong>Não vendemos seus dados</strong> e não usamos suas informações
+            para publicidade. Sem conta, tudo fica só no seu aparelho. Com conta, os dados sincronizam para a nuvem
+            para você acessar de outros aparelhos — e só você, quem você convidar para a família e um consultor que
+            você aceitar conseguem ver.
+          </p>
+        </Secao>
+
+        <Secao titulo="Modo local: só no seu aparelho">
+          <p>
+            Sem criar conta, lançamentos, contas, categorias e demais registros ficam armazenados somente no seu
+            aparelho, no banco de dados do navegador. Nada é enviado para servidor nesse modo. Atenção: limpar os
+            dados do navegador ou trocar de aparelho apaga esses dados — baixe um backup em Configurações para não
+            perder nada.
+          </p>
+        </Secao>
+
+        <Secao titulo="Com conta: nuvem (Supabase) e site (Vercel)">
+          <p>
+            Ao criar conta e entrar, guardamos o seu e-mail de acesso e sincronizamos os dados principais (contas,
+            categorias, lançamentos, recorrências, orçamento, metas, regras de categorização, patrimônio e
+            preferências) com a nuvem. O banco de dados e o login ficam no <strong>Supabase</strong> e o site do app
+            é hospedado na <strong>Vercel</strong>. Esses provedores também podem registrar dados técnicos de acesso
+            (como endereço IP e horário) para funcionamento e segurança, e podem processar dados em servidores fora
+            do Brasil. E-mails de confirmação de conta e recuperação de senha são enviados por um serviço de e-mail.
+          </p>
+          <p>
+            O acesso é protegido por login e por regras no banco que isolam cada conta: uma conta não lê nem altera
+            os dados de outra. As únicas exceções são família e consultor, sempre com o seu consentimento (abaixo).
+            Ao sair da conta, a sincronização para e os dados já baixados continuam neste aparelho até você apagá-los
+            em Configurações.
+          </p>
+        </Secao>
+
+        <Secao titulo="Família: só quem você convidar">
+          <p>
+            Quem entra na sua família, com login próprio e convite aceito, vê os gastos, contas e orçamento da
+            família — no nível que você escolher: <strong>só ver</strong> ou <strong>ver e lançar</strong>. Você pode
+            mudar o acesso ou remover a pessoa a qualquer momento em Configurações → Minha família, e a pessoa pode
+            sair sozinha. Nunca passe a sua senha para um membro da família: cada um usa a própria conta.
+          </p>
+        </Secao>
+
+        <Secao titulo="Consultor: só com o seu aceite, revogável">
+          <p>
+            Um consultor só enxerga os dados da sua família depois que você aceita o código dele em Configurações →
+            Meu consultor, escolhendo se ele <strong>só vê</strong> ou <strong>também pode lançar</strong>. Você pode
+            revogar o acesso quando quiser e ele corta na hora. As ações do consultor no vínculo ficam registradas
+            para auditoria. Não aceite código de quem você não conhece e não confia.
+          </p>
+        </Secao>
+
+        <Secao titulo="Banco conectado (Pluggy Passport): opcional e só leitura">
+          <p>
+            Se você conectar o banco, isso é feito pelo Pluggy Passport, serviço da Pluggy de{' '}
+            <strong>uso pessoal, somente leitura e só das contas do próprio titular</strong>. O app nunca pede nem
+            guarda a senha do seu banco: a autorização acontece no app ou site do banco, pelo Open Finance.
+          </p>
+          <p>
+            A credencial do Passport que você colar em Configurações → Banco conectado fica guardada em um cofre no
+            servidor, não volta para o navegador e não deve ser compartilhada com ninguém. Os lançamentos importados
+            entram nos dados da sua família (quem tem acesso à família os vê, conforme o nível de cada um). Ao
+            desconectar no app, a credencial é apagada do cofre e a sincronização para; os lançamentos já importados
+            continuam até você apagá-los. Para revogar por completo, encerre também a autorização no Passport e, se
+            quiser, no app do banco (Open Finance → compartilhamentos).
+          </p>
+        </Secao>
+
+        <Secao titulo="Foto e extrato: leitura no aparelho">
+          <p>
+            A foto do caderno ou do cartão de ponto é lida <strong>no seu aparelho</strong> e não é enviada para
+            servidor. Só vira lançamento o que você aprovar. Extratos OFX/CSV importados também são processados no
+            aparelho para gerar os lançamentos que você confirmar.
+          </p>
+        </Secao>
+
+        <Secao titulo="O que guardamos">
+          <p>
+            Apenas o necessário para o app funcionar: dados da conta (e-mail), os registros financeiros que você
+            sincronizar, vínculos de família e consultor que você aceitar, preferências e — se você conectar o banco
+            — os dados importados e a credencial no cofre. Hoje o uso é gratuito e não há cobrança, então não
+            guardamos dados de pagamento.
+          </p>
+        </Secao>
+
+        <Secao titulo="Você no controle: exportar e excluir">
+          <p>
+            Em <strong>Configurações</strong> você pode <strong>exportar os seus dados</strong> (backup completo e
+            planilha), apagar os dados deste aparelho e <strong>excluir a sua conta</strong> com os dados
+            sincronizados na nuvem. Exporte antes de excluir, porque depois não há como recuperar. Cópias de
+            segurança do servidor, quando existirem, são eliminadas no ciclo normal de retenção, então a exclusão
+            total pode levar um tempo.
+          </p>
+          <p>
+            Você também pode revogar, a qualquer momento, o acesso de membros da família, de um consultor e a conexão
+            com o banco, como explicado acima.
+          </p>
+        </Secao>
+
+        <Secao titulo="Segurança e idade">
+          <p>
+            Use uma senha forte, única e não compartilhe com ninguém. Nenhum sistema é 100% seguro; se você suspeitar
+            de acesso indevido, troque a senha em Configurações → Segurança e saia de todos os aparelhos. O app é
+            feito para maiores de 18 anos; menores só com autorização e acompanhamento do responsável.
+          </p>
+        </Secao>
+
+        <Secao titulo="Mudanças e contato">
+          <p>
+            Esta página pode mudar conforme o app evolui; mudanças importantes serão avisadas no app. O Finanças da
+            Família é um projeto pessoal, sem empresa nem canal formal de suporte por trás — se você recebeu o link
+            de alguém da família ou por uma rede social, é com essa pessoa que você fala sobre o convite. Para
+            exercer o controle sobre os seus dados (exportar, revogar acessos, excluir a conta), use as opções das
+            Configurações descritas acima.
+          </p>
+        </Secao>
       </Card>
     </>
   )

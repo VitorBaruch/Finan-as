@@ -1,23 +1,33 @@
 import { normalizarTexto } from './importacao'
-import type { Categoria, RegraCategorizacao } from './types'
+import type { Categoria, ContaFinanceira, Lancamento, RegraCategorizacao } from './types'
 
 /**
- * Verifica as regras ativas (nesta ordem) e devolve a categoria da primeira cuja palavra-chave
- * aparece na descrição, sem diferenciar maiúsculas nem acentos. Sem match, devolve null (usa o padrão).
+ * Regras ativas cuja palavra-chave aparece na descrição (sem diferenciar maiúsculas nem acentos),
+ * da mais específica para a mais genérica: "posto ipiranga" vence "posto". É isso que permite uma
+ * correção pontual virar regra sem apagar a regra genérica que continua valendo para o resto.
+ * Empate de tamanho mantém a ordem cadastrada.
+ */
+export function regrasQueCasam(descricao: string, regras: RegraCategorizacao[]): RegraCategorizacao[] {
+  const texto = normalizarTexto(descricao)
+  return regras
+    .filter((r) => r.ativa && r.palavraChave.trim() && texto.includes(normalizarTexto(r.palavraChave)))
+    .sort((a, b) => normalizarTexto(b.palavraChave).length - normalizarTexto(a.palavraChave).length)
+}
+
+/**
+ * Devolve a categoria da regra ativa mais específica que casa com a descrição.
+ * Sem match, devolve null (usa o padrão).
  */
 export function categorizarPorRegra(descricao: string, regras: RegraCategorizacao[]): number | null {
-  const texto = normalizarTexto(descricao)
-  const regra = regras.find(
-    (r) => r.ativa && r.palavraChave.trim() && texto.includes(normalizarTexto(r.palavraChave)),
-  )
-  return regra?.categoriaId ?? null
+  return regrasQueCasam(descricao, regras)[0]?.categoriaId ?? null
 }
 
 const PALAVRAS_IGNORADAS = new Set([
   'para', 'com', 'sem', 'uma', 'umas', 'uns', 'pelo', 'pela', 'pelos', 'pelas', 'esse', 'essa',
   'este', 'esta', 'isso', 'compra', 'pagamento', 'debito', 'credito', 'transferencia',
   'pix', 'enviado', 'enviada', 'recebido', 'recebida', 'cartao', 'fatura', 'banco', 'ltda',
-  'eireli', 'conta', 'valor', 'online', 'digital',
+  'eireli', 'conta', 'valor', 'online', 'digital', 'boleto', 'ted', 'doc', 'com', 'www',
+  'http', 'https',
 ])
 
 function tokenizar(descricao: string): string[] {
@@ -112,13 +122,7 @@ export function sugerirCategoriaComConfianca(entrada: {
   }
 
   const texto = normalizarTexto(entrada.descricao)
-  const regra = entrada.regras.find(
-    (r) =>
-      r.ativa &&
-      r.palavraChave.trim() &&
-      texto.includes(normalizarTexto(r.palavraChave)) &&
-      categoriaCompativel(r.categoriaId),
-  )
+  const regra = regrasQueCasam(entrada.descricao, entrada.regras).find((r) => categoriaCompativel(r.categoriaId))
   if (regra) {
     return {
       categoriaId: regra.categoriaId,
@@ -196,5 +200,225 @@ export function sugerirCategoriaComConfianca(entrada: {
       melhor.iguais > 0
         ? `você já lançou "${entrada.descricao}" ${melhor.iguais === 1 ? 'uma vez' : `${melhor.iguais} vezes`} assim`
         : `parece com ${melhor.exemplos} lançamento(s) seu(s)`,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Aprender na hora, ao corrigir a categoria de um lançamento         */
+/* ------------------------------------------------------------------ */
+
+/** Palavras que, sozinhas, são genéricas demais para virar regra com confiança alta. */
+const PALAVRAS_GENERICAS = new Set([
+  'loja', 'servico', 'produto', 'item', 'outro', 'outra', 'geral', 'mensal', 'avulso', 'compra',
+])
+
+/**
+ * Palavra-chave que a correção ensina: as duas primeiras palavras significativas da descrição,
+ * na ordem em que aparecem ("POSTO IPIRANGA 1234" → "posto ipiranga"; "PIX ENVIADO JOAO SILVA"
+ * → "joao silva"). Duas palavras casam com a descrição que o banco repete, sem ser genérico
+ * demais ("posto" sozinho pegaria qualquer posto) nem específico demais (a descrição inteira
+ * com número/data nunca se repete igual). Descrição sem palavra significativa ("PIX 123")
+ * devolve null: não há o que aprender com segurança.
+ */
+export function extrairPalavraChaveAprendizado(descricao: string): string | null {
+  const tokens = [...new Set(tokenizar(descricao))]
+  if (tokens.length === 0) return null
+  return tokens.slice(0, 2).join(' ')
+}
+
+/** Quanto dá para confiar que a palavra-chave aprendida vale para os próximos parecidos. */
+function confiancaDaPalavraChave(palavraChave: string): number {
+  const tokens = palavraChave.split(' ')
+  if (tokens.length >= 2) return 0.95
+  if (PALAVRAS_GENERICAS.has(tokens[0])) return 0.65
+  return tokens[0].length >= 5 ? 0.88 : 0.8
+}
+
+export interface SemelhantePendente {
+  lancamentoId: number
+  descricao: string
+  data: string
+  valor: number
+  /** Categoria que ele tem hoje (ausente = sem categoria). Guardada para o desfazer. */
+  categoriaAnteriorId?: number
+  /** Veio de recorrência/parcelamento: aplicar muda só esta ocorrência, não a recorrência. */
+  deRecorrencia: boolean
+  confianca: number
+  nivel: NivelConfiancaCategoria
+  motivo: string
+}
+
+export interface PlanoAprendizadoCategoria {
+  /** Palavra-chave aprendida; null quando a descrição é genérica demais para virar regra. */
+  palavraChave: string | null
+  confianca: number
+  nivel: NivelConfiancaCategoria
+  /**
+   * O que fazer com a regra: criar uma nova, atualizar uma existente (a que causou o erro ou a
+   * de mesma palavra-chave desligada/errada) ou nenhuma (já existia regra certa para isso).
+   */
+  regraAcao: 'criar' | 'atualizar' | 'nenhuma'
+  /** Regra existente envolvida (atualizar/nenhuma), para mostrar e para o desfazer restaurar. */
+  regraExistente?: RegraCategorizacao
+  /**
+   * Semelhantes que ainda não aconteceram e podem receber a categoria nova — SÓ previstos
+   * (status 'previsto'), mesmo tipo, descrição igual/parecida ou contendo a palavra-chave,
+   * ainda fora da categoria nova. Aplicar exige confirmação da pessoa, mostrando esta lista.
+   */
+  semelhantesPendentes: SemelhantePendente[]
+  /**
+   * Quantos semelhantes já realizados existem fora da categoria nova. Eles NUNCA são
+   * recategorizados por este fluxo — o número só aparece na tela para deixar isso claro.
+   */
+  realizadosSemelhantesIgnorados: number
+}
+
+type LancamentoMinimo = Pick<
+  Lancamento,
+  'id' | 'data' | 'descricao' | 'valor' | 'tipo' | 'categoriaId' | 'contaId' | 'status' | 'recorrenteId'
+>
+
+/**
+ * Monta o plano de aprendizado quando a pessoa corrige a categoria de um lançamento
+ * (ex.: um importado/do banco caiu em "Outras Despesas" e ela muda para "Transporte").
+ *
+ * Segurança, por definição:
+ * - a regra aprendida é a palavra-chave específica da descrição; se uma regra genérica
+ *   ("posto") apontava para outra categoria, ela continua existindo — a específica vence
+ *   por ser mais longa (ver regrasQueCasam). Só atualiza uma regra existente quando ela é
+ *   tão específica quanto a aprendida (foi ela que causou o erro) ou tem a mesma palavra-chave.
+ * - semelhantes para aplicar em lote são só os PREVISTOS (ainda não realizados). Realizado
+ *   antigo nunca entra, nem com confirmação neste fluxo.
+ * - semelhante cuja sugestão (sugerirCategoriaComConfianca, já com a regra nova) aponta para
+ *   outra categoria — ex.: tem regra própria mais específica — fica de fora, assim como o
+ *   que está em conta restrita que não aceita a categoria nova.
+ *
+ * Devolve null quando não há correção de verdade (mesma categoria, transferência).
+ */
+export function planejarAprendizadoCategoria(entrada: {
+  corrigido: LancamentoMinimo & { categoriaAnteriorId?: number }
+  lancamentos: LancamentoMinimo[]
+  regras: RegraCategorizacao[]
+  categorias?: Categoria[]
+  contas?: ContaFinanceira[]
+}): PlanoAprendizadoCategoria | null {
+  const { corrigido } = entrada
+  if (corrigido.tipo === 'transferencia' || corrigido.categoriaId == null) return null
+  if (corrigido.categoriaId === corrigido.categoriaAnteriorId) return null
+  const categoriaNovaId = corrigido.categoriaId
+
+  const palavraChaveExtraida = extrairPalavraChaveAprendizado(corrigido.descricao)
+  const casam = regrasQueCasam(corrigido.descricao, entrada.regras)
+  const maisEspecifica = casam[0]
+
+  let palavraChave = palavraChaveExtraida
+  let regraAcao: PlanoAprendizadoCategoria['regraAcao'] = palavraChave ? 'criar' : 'nenhuma'
+  let regraExistente: RegraCategorizacao | undefined
+
+  const mesmaPalavraChave = palavraChave
+    ? entrada.regras.find((r) => normalizarTexto(r.palavraChave) === palavraChave)
+    : undefined
+
+  if (mesmaPalavraChave) {
+    regraExistente = mesmaPalavraChave
+    regraAcao =
+      mesmaPalavraChave.ativa && mesmaPalavraChave.categoriaId === categoriaNovaId ? 'nenhuma' : 'atualizar'
+  } else if (maisEspecifica && maisEspecifica.categoriaId === categoriaNovaId) {
+    // Já sabia: a regra que vale para esta descrição já aponta para a categoria corrigida.
+    regraExistente = maisEspecifica
+    palavraChave = maisEspecifica.palavraChave
+    regraAcao = 'nenhuma'
+  } else if (
+    maisEspecifica &&
+    palavraChave &&
+    normalizarTexto(maisEspecifica.palavraChave).length >= palavraChave.length
+  ) {
+    // A regra que causou o erro é tão específica quanto a que seria aprendida: corrige ela.
+    regraExistente = maisEspecifica
+    palavraChave = maisEspecifica.palavraChave
+    regraAcao = 'atualizar'
+  }
+
+  const confianca = palavraChave ? confiancaDaPalavraChave(palavraChave) : 0
+
+  // Regras como ficarão depois de aprender, para avaliar cada semelhante com a mesma
+  // sugestão/confiança que a importação usa.
+  const regrasDepois: RegraCategorizacao[] =
+    regraAcao === 'criar' && palavraChave
+      ? [...entrada.regras, { palavraChave, categoriaId: categoriaNovaId, ativa: true }]
+      : regraAcao === 'atualizar' && regraExistente
+        ? entrada.regras.map((r) =>
+            r.id === regraExistente!.id ? { ...r, categoriaId: categoriaNovaId, ativa: true } : r,
+          )
+        : entrada.regras
+
+  const descricaoCorrigidaNorm = normalizarTexto(corrigido.descricao)
+  const contaPorId = new Map((entrada.contas ?? []).map((c) => [c.id, c]))
+
+  function ehSemelhante(l: LancamentoMinimo): boolean {
+    if (l.id === corrigido.id || l.tipo !== corrigido.tipo) return false
+    if (l.categoriaId === categoriaNovaId) return false
+    const descricaoNorm = normalizarTexto(l.descricao)
+    return (
+      descricaoNorm === descricaoCorrigidaNorm ||
+      (palavraChave != null && descricaoNorm.includes(normalizarTexto(palavraChave))) ||
+      similaridadeDescricao(l.descricao, corrigido.descricao) >= 0.8
+    )
+  }
+
+  const semelhantesPendentes: SemelhantePendente[] = []
+  let realizadosSemelhantesIgnorados = 0
+
+  for (const l of entrada.lancamentos) {
+    if (!ehSemelhante(l)) continue
+    if (l.status === 'realizado') {
+      realizadosSemelhantesIgnorados += 1
+      continue
+    }
+    if (l.id == null) continue
+    // Conta restrita (ex.: VR) que não aceita a categoria nova: não força.
+    const conta = contaPorId.get(l.contaId)
+    if (
+      corrigido.tipo === 'despesa' &&
+      conta?.categoriasPermitidasIds?.length &&
+      !conta.categoriasPermitidasIds.includes(categoriaNovaId)
+    ) {
+      continue
+    }
+    const sugestao = sugerirCategoriaComConfianca({
+      descricao: l.descricao,
+      valor: l.tipo === 'despesa' ? -l.valor : l.valor,
+      regras: regrasDepois,
+      // Histórico sem ele mesmo (a categoria velha dele não vota contra), com o corrigido já na nova.
+      historico: entrada.lancamentos
+        .filter((h) => h.id !== l.id)
+        .map((h) => (h.id === corrigido.id ? { ...h, categoriaId: categoriaNovaId } : h)),
+      categorias: entrada.categorias,
+    })
+    // Se mesmo com a regra nova a sugestão aponta para outra categoria (regra própria mais
+    // específica dele, por exemplo), não mexe: a confirmação em lote não atropela isso.
+    if (sugestao.categoriaId !== categoriaNovaId) continue
+    semelhantesPendentes.push({
+      lancamentoId: l.id,
+      descricao: l.descricao,
+      data: l.data,
+      valor: l.valor,
+      categoriaAnteriorId: l.categoriaId,
+      deRecorrencia: l.recorrenteId != null,
+      confianca: sugestao.confianca,
+      nivel: sugestao.nivel,
+      motivo: sugestao.motivo,
+    })
+  }
+  semelhantesPendentes.sort((a, b) => a.data.localeCompare(b.data))
+
+  return {
+    palavraChave,
+    confianca,
+    nivel: nivelDe(confianca),
+    regraAcao,
+    regraExistente,
+    semelhantesPendentes,
+    realizadosSemelhantesIgnorados,
   }
 }

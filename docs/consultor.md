@@ -27,6 +27,22 @@ com os dados pessoais dele no Dexie). Tarefas, plano de ação, reuniões,
 honorários, notas e marca vivem nas tabelas `consultor_*`, acessíveis
 só pelas funções `consultor_*` do banco.
 
+## Lançando pela ficha
+
+Na ficha da família há a seção **Lançamentos da família** (lista do mais
+recente para o mais antigo). Com acesso **pode lançar**, o consultor cria,
+edita e exclui lançamentos dali mesmo, num formulário simples (descrição,
+valor, tipo receita/despesa, data, categoria, conta e situação
+realizado/previsto; excluir pede confirmação). A escrita vai direto para
+a tabela `lancamentos` do Supabase com o `user_id` do dono
+(`src/cloud/consultorLancamento.ts`) — nunca passa pelo Dexie pessoal do
+consultor — e a ficha relê os dados da nuvem depois de salvar. Editar só
+mexe nos campos do formulário (observação, titular, tags e divisão que já
+estavam lá ficam intactos); transferência existente pode ser ajustada
+mantendo tipo e conta de destino, mas criar transferência pela ficha não
+é oferecido. Com acesso **só vê**, a lista aparece sem nenhum botão de
+escrita e a escrita é barrada no cliente e pelo RLS no banco.
+
 ## O que a família vê
 
 Em Configurações → Meu consultor: quem acompanha, com que acesso, o

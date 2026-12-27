@@ -8,6 +8,7 @@ import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { formatBRL } from '../domain/format'
 import { descricoesRecentes, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
+import { planejarAprendizadoCategoria, type PlanoAprendizadoCategoria } from '../domain/categorizacao'
 import { formatarTags, parseTags, tagsDisponiveis } from '../domain/tags'
 import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
 import { AnexoLancamento } from '../components/AnexoLancamento'
@@ -35,6 +36,23 @@ interface PrefillLancamento {
   valor: number
 }
 
+/**
+ * Aprendizado feito ao corrigir a categoria de um lançamento: a regra já foi salva na hora,
+ * os semelhantes previstos só mudam se a pessoa confirmar no aviso, e o desfazer volta tudo
+ * (categoria do lançamento, regra e semelhantes aplicados) ao que era antes.
+ */
+interface AprendizadoCategoria {
+  plano: PlanoAprendizadoCategoria
+  lancamentoId: number
+  descricao: string
+  categoriaNovaId: number
+  categoriaAnteriorId?: number
+  regraCriadaId?: number
+  /** Ids dos semelhantes previstos que a pessoa confirmou e foram recategorizados. */
+  semelhantesAplicadosIds: number[]
+  fase: 'confirmar-semelhantes' | 'concluido' | 'desfeito'
+}
+
 export default function Lancamentos() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -57,6 +75,7 @@ export default function Lancamentos() {
     { titular: '', percentual: 50 },
     { titular: '', percentual: 50 },
   ])
+  const [aprendizado, setAprendizado] = useState<AprendizadoCategoria | null>(null)
   const [prefillPendente, setPrefillPendente] = useState<PrefillLancamento | null>(
     (location.state as { prefill?: PrefillLancamento } | null)?.prefill ?? null,
   )
@@ -165,13 +184,64 @@ export default function Lancamentos() {
       divisaoPersonalizada,
     }
 
-    await db.transaction('rw', [db.lancamentos, db.auditoria], async () => {
+    let aprendizadoNovo: AprendizadoCategoria | null = null
+    await db.transaction('rw', [db.lancamentos, db.regrasCategorizacao, db.auditoria], async () => {
       if (editandoId != null) {
+        const original = await db.lancamentos.get(editandoId)
         await db.lancamentos.update(editandoId, payload)
+        // Corrigiu a categoria (ex.: lançamento do banco/importado caiu na categoria errada):
+        // aprende a regra na hora, na mesma transação. Os semelhantes previstos NÃO mudam aqui —
+        // só depois da confirmação no aviso; realizado antigo nunca é recategorizado neste fluxo.
+        if (
+          original &&
+          payload.tipo !== 'transferencia' &&
+          payload.categoriaId != null &&
+          payload.categoriaId !== original.categoriaId
+        ) {
+          const [regras, todos, contasDb, categoriasDb] = await Promise.all([
+            db.regrasCategorizacao.toArray(),
+            db.lancamentos.toArray(),
+            db.contas.toArray(),
+            db.categorias.toArray(),
+          ])
+          const plano = planejarAprendizadoCategoria({
+            corrigido: { ...original, ...payload, id: editandoId, categoriaAnteriorId: original.categoriaId },
+            lancamentos: todos,
+            regras,
+            categorias: categoriasDb,
+            contas: contasDb,
+          })
+          if (plano) {
+            let regraCriadaId: number | undefined
+            if (plano.regraAcao === 'criar' && plano.palavraChave) {
+              regraCriadaId = await db.regrasCategorizacao.add({
+                palavraChave: plano.palavraChave,
+                categoriaId: payload.categoriaId,
+                ativa: true,
+              })
+            } else if (plano.regraAcao === 'atualizar' && plano.regraExistente?.id != null) {
+              await db.regrasCategorizacao.update(plano.regraExistente.id, {
+                categoriaId: payload.categoriaId,
+                ativa: true,
+              })
+            }
+            aprendizadoNovo = {
+              plano,
+              lancamentoId: editandoId,
+              descricao: payload.descricao,
+              categoriaNovaId: payload.categoriaId,
+              categoriaAnteriorId: original.categoriaId,
+              regraCriadaId,
+              semelhantesAplicadosIds: [],
+              fase: plano.semelhantesPendentes.length > 0 ? 'confirmar-semelhantes' : 'concluido',
+            }
+          }
+        }
       } else {
         await db.lancamentos.add(payload)
       }
     })
+    if (aprendizadoNovo) setAprendizado(aprendizadoNovo)
     setEditandoId(null)
     setForm({ ...vazio, contaId: form.contaId })
     setTagsTexto('')
@@ -239,10 +309,62 @@ export default function Lancamentos() {
     )
   }
 
+  /** Confirmação da pessoa: recategoriza só os semelhantes que continuam previstos. */
+  async function aplicarNosSemelhantes() {
+    if (!aprendizado) return
+    const aplicadosIds: number[] = []
+    await db.transaction('rw', [db.lancamentos, db.auditoria], async () => {
+      for (const semelhante of aprendizado.plano.semelhantesPendentes) {
+        const atual = await db.lancamentos.get(semelhante.lancamentoId)
+        // Reconfere na hora de aplicar: se virou realizado (ou já mudou de categoria), não mexe.
+        if (!atual || atual.status !== 'previsto' || atual.categoriaId === aprendizado.categoriaNovaId) continue
+        await db.lancamentos.update(semelhante.lancamentoId, {
+          categoriaId: aprendizado.categoriaNovaId,
+        } as Partial<Lancamento>)
+        aplicadosIds.push(semelhante.lancamentoId)
+      }
+    })
+    setAprendizado({ ...aprendizado, semelhantesAplicadosIds: aplicadosIds, fase: 'concluido' })
+  }
+
+  /** Desfaz o aprendizado inteiro: categoria do lançamento, regra e semelhantes aplicados. */
+  async function desfazerAprendizado() {
+    if (!aprendizado) return
+    await db.transaction('rw', [db.lancamentos, db.regrasCategorizacao, db.auditoria], async () => {
+      const atual = await db.lancamentos.get(aprendizado.lancamentoId)
+      if (atual && atual.categoriaId === aprendizado.categoriaNovaId) {
+        await db.lancamentos.update(aprendizado.lancamentoId, {
+          categoriaId: aprendizado.categoriaAnteriorId,
+        } as Partial<Lancamento>)
+      }
+      for (const semelhante of aprendizado.plano.semelhantesPendentes) {
+        if (!aprendizado.semelhantesAplicadosIds.includes(semelhante.lancamentoId)) continue
+        const lancamento = await db.lancamentos.get(semelhante.lancamentoId)
+        if (lancamento && lancamento.categoriaId === aprendizado.categoriaNovaId) {
+          await db.lancamentos.update(semelhante.lancamentoId, {
+            categoriaId: semelhante.categoriaAnteriorId,
+          } as Partial<Lancamento>)
+        }
+      }
+      if (aprendizado.regraCriadaId != null) {
+        await db.regrasCategorizacao.delete(aprendizado.regraCriadaId)
+      } else if (aprendizado.plano.regraAcao === 'atualizar' && aprendizado.plano.regraExistente?.id != null) {
+        await db.regrasCategorizacao.update(aprendizado.plano.regraExistente.id, {
+          categoriaId: aprendizado.plano.regraExistente.categoriaId,
+          ativa: aprendizado.plano.regraExistente.ativa,
+        })
+      }
+    })
+    setAprendizado({ ...aprendizado, fase: 'desfeito' })
+  }
+
   const contasProntas = (contas ?? []).length > 0
 
+  const rotuloConfianca = (nivel: PlanoAprendizadoCategoria['nivel']) =>
+    nivel === 'certa' ? 'confiança alta' : nivel === 'provavel' ? 'confiança média' : 'confiança baixa'
+
   return (
-    <div>
+    <div className={aprendizado ? 'pb-72 lg:pb-0' : undefined}>
       <PageHeader title="Lançamentos" subtitle="Receitas, despesas e transferências entre contas." />
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -656,6 +778,137 @@ export default function Lancamentos() {
           )}
         </Card>
       </div>
+
+      {aprendizado && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-hairline bg-surface/95 px-4 py-3 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur lg:sticky lg:inset-x-auto lg:bottom-4 lg:mt-6"
+        >
+          <div className="mx-auto max-w-3xl">
+            {aprendizado.fase === 'desfeito' ? (
+              <p className="text-sm text-ink">
+                Desfeito: voltei “{aprendizado.descricao}” para{' '}
+                {aprendizado.categoriaAnteriorId != null
+                  ? nomeCategoria(aprendizado.categoriaAnteriorId)
+                  : 'sem categoria'}
+                {aprendizado.regraCriadaId != null && ' e apaguei a regra aprendida'}
+                {aprendizado.plano.regraAcao === 'atualizar' && ' e restaurei a regra como era'}
+                {aprendizado.semelhantesAplicadosIds.length > 0 &&
+                  ` e os ${aprendizado.semelhantesAplicadosIds.length} previsto(s) que tinham mudado`}
+                .
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-ink">
+                  {aprendizado.plano.palavraChave == null ? (
+                    <>
+                      Não deu para aprender uma regra de “{aprendizado.descricao}” (descrição genérica
+                      demais).
+                    </>
+                  ) : aprendizado.plano.regraAcao === 'criar' ? (
+                    <>
+                      Aprendi: “{aprendizado.plano.palavraChave}” →{' '}
+                      <strong>{nomeCategoria(aprendizado.categoriaNovaId)}</strong> ·{' '}
+                      {rotuloConfianca(aprendizado.plano.nivel)} (você corrigiu na mão). Vale para os
+                      próximos lançamentos parecidos.
+                    </>
+                  ) : aprendizado.plano.regraAcao === 'atualizar' ? (
+                    <>
+                      Atualizei a regra “{aprendizado.plano.palavraChave}” para{' '}
+                      <strong>{nomeCategoria(aprendizado.categoriaNovaId)}</strong> ·{' '}
+                      {rotuloConfianca(aprendizado.plano.nivel)} (você corrigiu na mão).
+                    </>
+                  ) : (
+                    <>
+                      Você já tinha a regra “{aprendizado.plano.palavraChave}” →{' '}
+                      <strong>{nomeCategoria(aprendizado.categoriaNovaId)}</strong> ·{' '}
+                      {rotuloConfianca(aprendizado.plano.nivel)}; nada novo para aprender.
+                    </>
+                  )}
+                </p>
+
+                {aprendizado.fase === 'confirmar-semelhantes' && (
+                  <>
+                    <p className="mt-1 text-sm text-ink-secondary">
+                      {aprendizado.plano.semelhantesPendentes.length} lançamento(s) previsto(s)
+                      parecido(s) ainda{' '}
+                      {aprendizado.plano.semelhantesPendentes.length === 1 ? 'está' : 'estão'} em outra
+                      categoria ou sem categoria. Aplicar {nomeCategoria(aprendizado.categoriaNovaId)}{' '}
+                      {aprendizado.plano.semelhantesPendentes.length === 1 ? 'nele' : 'neles'} também?
+                      {aprendizado.plano.semelhantesPendentes.some((s) => s.deRecorrencia) &&
+                        ' Nos de recorrência, muda só esta ocorrência.'}
+                    </p>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs font-semibold text-accent">
+                        Ver os {aprendizado.plano.semelhantesPendentes.length} previsto(s)
+                      </summary>
+                      <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto text-xs text-ink-secondary">
+                        {aprendizado.plano.semelhantesPendentes.map((semelhante) => (
+                          <li key={semelhante.lancamentoId}>
+                            {new Date(semelhante.data + 'T00:00:00').toLocaleDateString('pt-BR')} ·{' '}
+                            {semelhante.descricao} · {formatBRL(semelhante.valor)} ·{' '}
+                            {semelhante.categoriaAnteriorId != null
+                              ? nomeCategoria(semelhante.categoriaAnteriorId)
+                              : 'sem categoria'}{' '}
+                            → {nomeCategoria(aprendizado.categoriaNovaId)} ·{' '}
+                            {rotuloConfianca(semelhante.nivel)} ({semelhante.motivo})
+                            {semelhante.deRecorrencia && ' · só esta ocorrência, a recorrência não muda'}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </>
+                )}
+
+                {aprendizado.fase === 'concluido' && aprendizado.semelhantesAplicadosIds.length > 0 && (
+                  <p className="mt-1 text-sm text-ink-secondary">
+                    Pronto: {aprendizado.semelhantesAplicadosIds.length} previsto(s) atualizado(s) para{' '}
+                    {nomeCategoria(aprendizado.categoriaNovaId)}.
+                  </p>
+                )}
+
+                {aprendizado.plano.realizadosSemelhantesIgnorados > 0 && (
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {aprendizado.plano.realizadosSemelhantesIgnorados} lançamento(s) já realizado(s)
+                    parecido(s) não{' '}
+                    {aprendizado.plano.realizadosSemelhantesIgnorados === 1 ? 'foi mexido' : 'foram mexidos'}
+                    .
+                  </p>
+                )}
+              </>
+            )}
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {aprendizado.fase === 'confirmar-semelhantes' && (
+                <Button className="min-h-11 flex-1 py-3 text-base sm:flex-none sm:text-sm" onClick={aplicarNosSemelhantes}>
+                  Aplicar nos {aprendizado.plano.semelhantesPendentes.length} previsto(s)
+                </Button>
+              )}
+              {aprendizado.fase !== 'desfeito' && (
+                <Button
+                  variant="secondary"
+                  className="min-h-11 flex-1 py-3 text-base font-semibold sm:flex-none sm:text-sm"
+                  onClick={desfazerAprendizado}
+                >
+                  Desfazer
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                className="min-h-11 flex-1 py-3 text-base sm:flex-none sm:text-sm"
+                onClick={() => setAprendizado(null)}
+              >
+                {aprendizado.fase === 'confirmar-semelhantes'
+                  ? aprendizado.plano.regraAcao === 'nenhuma'
+                    ? 'Não aplicar'
+                    : 'Só a regra'
+                  : 'Fechar'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
