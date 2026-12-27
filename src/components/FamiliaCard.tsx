@@ -21,12 +21,15 @@ import {
   lerUltimaAtualizacao,
   reiniciarSync,
 } from '../cloud/sync'
+import { linkConvite, textoConviteFamilia } from '../cloud/conviteLink'
+import { BotoesConvite } from './BotoesConvite'
 import { Button, Card, Input, Label, Select } from './ui'
 
 /**
- * "Minha família": convidar por código, ver quem está dentro, mudar o
- * acesso e remover. Quem entra vê os mesmos gastos, contas e orçamento,
- * ao mesmo tempo. Desenho em docs/familia.md.
+ * "Minha família": convidar por link (o código vai dentro dele e é
+ * aceito sozinho), ver quem está dentro, mudar o acesso e remover.
+ * Quem entra vê os mesmos gastos, contas e orçamento, ao mesmo tempo.
+ * Desenho em docs/familia.md.
  */
 export default function FamiliaCard() {
   const { configurada, usuario } = useAuthNuvem()
@@ -89,7 +92,7 @@ export default function FamiliaCard() {
       setCodigoGerado(codigo)
       await atualizarFamiliaAtual()
       await recarregar()
-      setAviso('Código criado. Passe para a pessoa: vale por 7 dias e só pode ser usado uma vez.')
+      setAviso('Convite criado. Mande o link para a pessoa: ela abre, cria a conta e entra sozinha. Vale por 7 dias e só pode ser usado uma vez.')
     })
 
   const entrar = () =>
@@ -251,18 +254,26 @@ export default function FamiliaCard() {
                 </div>
               </div>
               <Button disabled={carregando} onClick={() => void convidar()}>
-                Gerar código de convite
+                Enviar convite
               </Button>
               {codigoGerado && (
-                <div className="rounded-xl bg-white/70 px-3 py-2 text-center dark:bg-white/5">
-                  <p className="text-xs text-ink-muted">Passe este código para a pessoa:</p>
-                  <p className="text-2xl font-bold tracking-widest text-ink">{codigoGerado}</p>
-                  <Button
-                    variant="secondary"
-                    onClick={() => void navigator.clipboard?.writeText(codigoGerado)}
-                  >
-                    Copiar código
-                  </Button>
+                <div className="space-y-2">
+                  <p className="text-xs text-ink-muted">
+                    Mande este link para a pessoa — ela abre, cria a conta e entra sozinha, sem
+                    digitar código:
+                  </p>
+                  <BotoesConvite
+                    link={linkConvite('familia', codigoGerado)}
+                    texto={textoConviteFamilia({
+                      nomeConvidado,
+                      nomeDono: meuNome,
+                      acesso: acessoConvite,
+                      link: linkConvite('familia', codigoGerado),
+                    })}
+                  />
+                  <p className="text-center text-xs text-ink-muted">
+                    Código do convite: <span className="font-semibold tracking-widest">{codigoGerado}</span>
+                  </p>
                 </div>
               )}
               {!codigoGerado && familia?.conviteAtivo && (
@@ -270,8 +281,8 @@ export default function FamiliaCard() {
                   Há um convite ativo
                   {familia.conviteAtivo.nomeConvidado ? ` para ${familia.conviteAtivo.nomeConvidado}` : ''} (
                   {rotuloAcesso(familia.conviteAtivo.acesso)}), válido até{' '}
-                  {new Date(familia.conviteAtivo.expiraEm).toLocaleDateString('pt-BR')}. Gerar outro código
-                  cancela esse.
+                  {new Date(familia.conviteAtivo.expiraEm).toLocaleDateString('pt-BR')}. O link dele só
+                  aparece quando é criado; enviar um convite novo cancela esse e mostra o link novo.
                 </p>
               )}
               {familia?.conviteAtivo && (
@@ -284,10 +295,11 @@ export default function FamiliaCard() {
 
           {!familia && (
             <div className="space-y-3 rounded-2xl bg-surface-2/60 p-3">
-              <p className="text-sm font-medium text-ink">Recebeu um código?</p>
+              <p className="text-sm font-medium text-ink">Recebeu um convite?</p>
               <p className="text-xs text-ink-muted">
-                Entre na família antes de lançar: os gastos da família passam a aparecer aqui, e o que você já
-                tiver neste aparelho é juntado.
+                Se recebeu o link, é só abrir: você entra sozinho, sem digitar nada. Se recebeu só o
+                código, digite aqui. Entre na família antes de lançar: os gastos da família passam a
+                aparecer aqui, e o que você já tiver neste aparelho é juntado.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>

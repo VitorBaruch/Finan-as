@@ -238,3 +238,29 @@ export async function removerMembro(userId: string): Promise<MinhaFamilia | null
 export async function cancelarConvite(): Promise<MinhaFamilia | null> {
   return converter(await rpc<FamiliaBruta | null>('familia_cancelar_convite'))
 }
+
+/** Prévia do convite para quem abre o link ainda sem conta. */
+export interface PreviaConviteFamilia {
+  estado: 'valido' | 'expirado' | 'usado' | 'inexistente'
+  nomeDono: string
+  nomeConvidado: string
+  relacao: string
+  acesso: Exclude<AcessoFamilia, 'dono'> | null
+  expiraEm: string | null
+}
+
+export async function previaConviteFamilia(codigo: string): Promise<PreviaConviteFamilia> {
+  const bruto = await rpc<Record<string, unknown>>('familia_convite_previa', {
+    p_codigo: normalizarCodigo(codigo),
+  })
+  const texto = (v: unknown) => (typeof v === 'string' ? v : '')
+  return {
+    estado: (texto(bruto.estado) || 'inexistente') as PreviaConviteFamilia['estado'],
+    nomeDono: texto(bruto.nome_dono),
+    nomeConvidado: texto(bruto.nome_convidado),
+    relacao: texto(bruto.relacao),
+    acesso:
+      bruto.acesso === 'pode_lancar' || bruto.acesso === 'so_ver' ? bruto.acesso : null,
+    expiraEm: texto(bruto.expira_em) || null,
+  }
+}

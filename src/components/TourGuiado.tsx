@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from './ui'
@@ -7,19 +7,43 @@ import {
   useEstadoApresentacao,
 } from '../cloud/preferenciasApresentacao'
 import { passosTourParaPerfil } from '../domain/apresentacao'
+import {
+  deslocamentoRolagemTour,
+  posicionarCartaoTour,
+  type Retangulo,
+  type Tamanho,
+} from '../domain/tourPosicao'
 
 /**
  * Tour guiado opcional nas telas reais: navega de verdade, destaca o
- * elemento da vez e explica em linguagem simples. Cartão embaixo no
- * celular (alcance do dedão), sair quando quiser, retoma de onde
- * parou. Nunca abre sozinho: só por convite (apresentação, checklist,
- * Configurações, busca rápida).
+ * elemento da vez e explica em linguagem simples. O cartão procura o
+ * espaço livre ao redor do destaque para nunca tapá-lo: no PC fica
+ * acima/abaixo/ao lado com seta apontando; no celular fica embaixo
+ * (alcance do dedão) e o destaque rola para acima dele. Sair quando
+ * quiser, retoma de onde parou. Nunca abre sozinho: só por convite
+ * (apresentação, checklist, Configurações, busca rápida).
  */
 
 const EVENTO_ABRIR_TOUR = 'financas-familia:abrir-tour'
+/** Abaixo disto é celular: cartão embaixo. Igual ao breakpoint sm. */
+const LARGURA_CELULAR = 640
 
 export function abrirTour() {
   window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_TOUR))
+}
+
+function tamanhoJanela(): Tamanho {
+  return { largura: window.innerWidth, altura: window.innerHeight }
+}
+
+/** Elemento fixo (botão +, barra inferior) não muda com a rolagem. */
+function estaFixo(el: Element): boolean {
+  let atual: Element | null = el
+  while (atual && atual !== document.body) {
+    if (window.getComputedStyle(atual).position === 'fixed') return true
+    atual = atual.parentElement
+  }
+  return false
 }
 
 export function TourGuiado() {
@@ -28,9 +52,15 @@ export function TourGuiado() {
   const local = useLocation()
   const [aberto, setAberto] = useState(false)
   const [indice, setIndice] = useState(0)
-  const [retangulo, setRetangulo] = useState<DOMRect | null>(null)
+  const [retangulo, setRetangulo] = useState<Retangulo | null>(null)
+  const [janela, setJanela] = useState<Tamanho>(() =>
+    typeof window === 'undefined' ? { largura: 1280, altura: 800 } : tamanhoJanela(),
+  )
+  const [tamanhoCartao, setTamanhoCartao] = useState<Tamanho>({ largura: 352, altura: 300 })
+  const cartaoRef = useRef<HTMLDivElement | null>(null)
   const passos = passosTourParaPerfil(estado?.perfil)
   const passo = passos[Math.min(indice, passos.length - 1)]
+  const celular = janela.largura < LARGURA_CELULAR
 
   useEffect(() => {
     const abrir = () => {
@@ -40,13 +70,33 @@ export function TourGuiado() {
           ? Math.min(salvo.passoAtual, passos.length - 1)
           : 0,
       )
+      setJanela(tamanhoJanela())
       setAberto(true)
     }
     window.addEventListener(EVENTO_ABRIR_TOUR, abrir)
     return () => window.removeEventListener(EVENTO_ABRIR_TOUR, abrir)
   }, [estado?.tour, passos.length])
 
-  // Navega para a rota do passo e destaca o elemento quando ele existe.
+  // Mede o cartão de verdade para posicionar sem tapar o destaque.
+  useEffect(() => {
+    const el = cartaoRef.current
+    if (!aberto || !el) return
+    const medir = () => {
+      const r = el.getBoundingClientRect()
+      setTamanhoCartao((atual) =>
+        Math.abs(atual.largura - r.width) > 1 || Math.abs(atual.altura - r.height) > 1
+          ? { largura: r.width, altura: r.height }
+          : atual,
+      )
+    }
+    medir()
+    const observador = new ResizeObserver(medir)
+    observador.observe(el)
+    return () => observador.disconnect()
+  }, [aberto, indice])
+
+  // Navega para a rota do passo, rola para o destaque caber junto
+  // com o cartão e destaca o elemento quando ele existe.
   useEffect(() => {
     if (!aberto || !passo) return
     if (local.pathname !== passo.rota) {
@@ -59,10 +109,27 @@ export function TourGuiado() {
       if (cancelado) return
       const el = document.querySelector(passo.seletor)
       if (el) {
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        const r = el.getBoundingClientRect()
+        if (!estaFixo(el)) {
+          const delta = deslocamentoRolagemTour({
+            destaque: { left: r.left, top: r.top, width: r.width, height: r.height },
+            janela: tamanhoJanela(),
+            alturaCartao: tamanhoCartao.altura,
+            celular: window.innerWidth < LARGURA_CELULAR,
+          })
+          if (delta !== 0) window.scrollBy({ top: delta, behavior: 'smooth' })
+        }
         window.setTimeout(() => {
-          if (!cancelado) setRetangulo(el.getBoundingClientRect())
-        }, 350)
+          if (!cancelado) {
+            const atual = el.getBoundingClientRect()
+            setRetangulo({
+              left: atual.left,
+              top: atual.top,
+              width: atual.width,
+              height: atual.height,
+            })
+          }
+        }, 380)
       } else if (tentativas++ < 20) {
         window.setTimeout(destacar, 150)
       } else {
@@ -72,16 +139,26 @@ export function TourGuiado() {
     const inicio = window.setTimeout(destacar, 120)
     const aoRolar = () => {
       const el = document.querySelector(passo.seletor)
-      if (el) setRetangulo(el.getBoundingClientRect())
+      if (el) {
+        const r = el.getBoundingClientRect()
+        setRetangulo({ left: r.left, top: r.top, width: r.width, height: r.height })
+      }
+    }
+    const aoRedimensionar = () => {
+      setJanela(tamanhoJanela())
+      aoRolar()
     }
     window.addEventListener('scroll', aoRolar, true)
-    window.addEventListener('resize', aoRolar)
+    window.addEventListener('resize', aoRedimensionar)
     return () => {
       cancelado = true
       window.clearTimeout(inicio)
       window.removeEventListener('scroll', aoRolar, true)
-      window.removeEventListener('resize', aoRolar)
+      window.removeEventListener('resize', aoRedimensionar)
     }
+    // tamanhoCartao fora das dependências de propósito: medir o
+    // cartão não pode redisparar a rolagem do passo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, passo, local.pathname, navegar])
 
   const salvarTour = useCallback(
@@ -119,6 +196,18 @@ export function TourGuiado() {
     return () => window.removeEventListener('keydown', aoTeclar, true)
   }, [aberto, fechar, indice, passos.length, salvarTour])
 
+  const posicao = useMemo(
+    () =>
+      posicionarCartaoTour({
+        destaque: retangulo,
+        janela,
+        cartao: tamanhoCartao,
+        celular,
+        margem: celular ? 12 : 16,
+      }),
+    [retangulo, janela, tamanhoCartao, celular],
+  )
+
   if (!aberto || !passo) return null
   const ultimo = indice === passos.length - 1
 
@@ -137,8 +226,33 @@ export function TourGuiado() {
         />
       )}
       <div
-        className="pointer-events-auto absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] mx-auto max-w-xl rounded-3xl border border-hairline bg-surface/97 p-4 shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[26rem]"
+        ref={cartaoRef}
+        className="pointer-events-auto absolute w-[calc(100vw-1.5rem)] max-w-xl rounded-3xl border border-hairline bg-surface/97 p-4 shadow-2xl backdrop-blur-xl transition-[left,top] duration-300 sm:w-[22rem]"
+        style={{
+          left: posicao.left,
+          top: posicao.top,
+          ...(celular
+            ? { bottom: 'max(0.75rem, env(safe-area-inset-bottom))', top: undefined }
+            : {}),
+        }}
       >
+        {posicao.setaDeslocamento !== null && (
+          <span
+            aria-hidden="true"
+            className={clsx(
+              'absolute h-4 w-4 rotate-45 border-hairline bg-surface',
+              posicao.lado === 'abaixo' && '-top-2 border-t border-l',
+              posicao.lado === 'acima' && '-bottom-2 border-b border-r',
+              posicao.lado === 'direita' && '-left-2 border-b border-l',
+              posicao.lado === 'esquerda' && '-right-2 border-t border-r',
+            )}
+            style={
+              posicao.lado === 'abaixo' || posicao.lado === 'acima'
+                ? { left: posicao.setaDeslocamento - 8 }
+                : { top: posicao.setaDeslocamento - 8 }
+            }
+          />
+        )}
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
             Passeio guiado · {indice + 1} de {passos.length}

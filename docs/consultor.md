@@ -5,11 +5,17 @@ Quem presta gestão financeira acompanha **várias famílias** pelo painel
 
 ## Como o vínculo nasce (e morre)
 
-1. O consultor, no painel, toca em **Convidar família** e gera um código
-   (validade de 7 dias, uso único; no banco fica só o hash).
-2. A família aceita em **Configurações → Meu consultor**, digitando o
-   código e escolhendo o acesso: **só vê** (não altera nada, o banco
-   barra) ou **pode ver e lançar**.
+1. O consultor, no painel, toca em **Convidar família → Enviar convite**
+   e manda o **link** gerado (copiar, compartilhar ou WhatsApp com texto
+   pronto). O código vai dentro do link: validade de 7 dias, uso único,
+   revogável; no banco fica só o hash.
+2. A família abre o link (`/#/convite-consultor/CODIGO`), vê quem
+   convidou, escolhe o acesso — **só vê** (não altera nada, o banco
+   barra) ou **pode ver e lançar** —, cria a conta ou entra, e o aceite
+   acontece sozinho, sem digitar nada. Se precisar confirmar o e-mail,
+   o convite fica guardado no aparelho e é aceito na volta. Quem
+   recebeu só o código ainda pode digitar em **Configurações → Meu
+   consultor**.
 3. Só então o vínculo fica ativo e o consultor enxerga os dados daquela
    família (políticas RLS adicionais nas 8 tabelas; as regras de sempre
    não mudam para quem não tem consultor).

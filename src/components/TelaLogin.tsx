@@ -20,9 +20,24 @@ const TITULOS: Record<Modo, string> = {
  * sobre o gradiente, sem menu exposto antes do login. O modo local continua
  * disponível como opção discreta.
  */
-export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
+export function TelaLogin({
+  onModoLocal,
+  modoInicial = 'entrar',
+  mostrarModoLocal = true,
+  avisoConfirmacao,
+  embutida = false,
+}: {
+  onModoLocal: () => void
+  /** Convite por link abre direto no cadastro. */
+  modoInicial?: Modo
+  mostrarModoLocal?: boolean
+  /** Dentro de outra tela (convite): só o formulário, sem logo/card. */
+  embutida?: boolean
+  /** Texto extra quando o cadastro pede confirmação de e-mail. */
+  avisoConfirmacao?: string
+}) {
   const { entrar, cadastrar, recuperarSenha, reenviarConfirmacao } = useAuthNuvem()
-  const [modo, setModo] = useState<Modo>('entrar')
+  const [modo, setModo] = useState<Modo>(modoInicial)
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState<string | null>(null)
@@ -56,7 +71,10 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
         const resultado = await cadastrar(email.trim(), senha)
         setEspera(60)
         if (resultado === 'confirmar-email') {
-          setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Abra o link (confira também o spam) antes de entrar. Se já tinha conta, é só entrar ou usar "Esqueci minha senha".')
+          setAviso(
+            'Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Abra o link (confira também o spam) antes de entrar. Se já tinha conta, é só entrar ou usar "Esqueci minha senha".' +
+              (avisoConfirmacao ? ` ${avisoConfirmacao}` : ''),
+          )
           setMostrarReenvio(true)
           setModo('entrar')
         }
@@ -100,17 +118,23 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
   }
 
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <Logo className="mx-auto mb-3 h-16 w-16 drop-shadow-[0_10px_24px_rgb(76_29_149/0.45)]" />
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Finanças da Família</h1>
-          <p className="mt-1 text-sm whitespace-nowrap text-ink-secondary">Gestão como uma empresa</p>
-        </div>
+    <div className={embutida ? '' : 'grid min-h-dvh place-items-center px-4 py-10'}>
+      <div className={embutida ? 'w-full' : 'w-full max-w-sm'}>
+        {!embutida && (
+          <div className="mb-6 text-center">
+            <Logo className="mx-auto mb-3 h-16 w-16 drop-shadow-[0_10px_24px_rgb(76_29_149/0.45)]" />
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">Finanças da Família</h1>
+            <p className="mt-1 text-sm whitespace-nowrap text-ink-secondary">Gestão como uma empresa</p>
+          </div>
+        )}
 
         <form
           onSubmit={enviar}
-          className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78"
+          className={
+            embutida
+              ? 'space-y-4'
+              : 'space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78'
+          }
         >
           <p className="text-sm text-ink-secondary">{TITULOS[modo]}</p>
           <div aria-hidden className="absolute -left-[9999px] h-0 overflow-hidden">
@@ -189,18 +213,22 @@ export function TelaLogin({ onModoLocal }: { onModoLocal: () => void }) {
           </div>
         </form>
 
-        <button
-          type="button"
-          onClick={onModoLocal}
-          className="mt-4 block w-full text-center text-xs text-ink-muted hover:text-ink hover:underline"
-        >
-          Continuar sem conta, só neste aparelho
-        </button>
-        <p className="mt-3 text-center text-xs text-ink-muted">
-          <Link to="/termos" className="hover:text-ink hover:underline">Termos de Uso</Link>
-          {' · '}
-          <Link to="/privacidade" className="hover:text-ink hover:underline">Privacidade</Link>
-        </p>
+        {mostrarModoLocal && (
+          <button
+            type="button"
+            onClick={onModoLocal}
+            className="mt-4 block w-full text-center text-xs text-ink-muted hover:text-ink hover:underline"
+          >
+            Continuar sem conta, só neste aparelho
+          </button>
+        )}
+        {!embutida && (
+          <p className="mt-3 text-center text-xs text-ink-muted">
+            <Link to="/termos" className="hover:text-ink hover:underline">Termos de Uso</Link>
+            {' · '}
+            <Link to="/privacidade" className="hover:text-ink hover:underline">Privacidade</Link>
+          </p>
+        )}
       </div>
     </div>
   )

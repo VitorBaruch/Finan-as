@@ -10,6 +10,8 @@ import {
   type VinculoConsultor,
 } from '../../cloud/consultor'
 import { Button, Card, Input, Select } from '../../components/ui'
+import { BotoesConvite } from '../../components/BotoesConvite'
+import { linkConvite, textoConviteConsultor } from '../../cloud/conviteLink'
 import { EstadoVazio, Selo, TituloPergunta } from '../nova/comum'
 import { AbaComercial } from './Comercial'
 import { FichaFamilia } from './FichaFamilia'
@@ -26,7 +28,6 @@ import {
   ROTULO_SEMAFORO,
   SeloSemaforo,
   competenciaAtual,
-  copiarTexto,
   formatarCompetencia,
   formatarData,
   formatBRL,
@@ -250,15 +251,18 @@ export function PainelConsultor() {
 function FolhaConvite({
   fechar,
   aoCriar,
+  nomeConsultor,
+  nomeEmpresa,
 }: {
   fechar: () => void
   aoCriar: () => Promise<void>
+  nomeConsultor: string
+  nomeEmpresa: string
 }) {
   const [nomeFamilia, setNomeFamilia] = useState('')
   const [codigo, setCodigo] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [criando, setCriando] = useState(false)
-  const [copiado, setCopiado] = useState(false)
 
   async function criar() {
     setErro(null)
@@ -276,8 +280,9 @@ function FolhaConvite({
     }
   }
 
+  const link = codigo ? linkConvite('consultor', codigo) : ''
   const textoConvite = codigo
-    ? `Oi! Sou seu consultor financeiro no app Finanças da Família. Para eu acompanhar suas finanças com você, abra o app, vá em Configurações > Meu consultor e digite este código: ${codigo}. Lá você escolhe se eu só vejo os dados ou se também posso lançar por você. Você pode revogar quando quiser.`
+    ? textoConviteConsultor({ nomeConsultor, nomeEmpresa, nomeFamilia: nomeFamilia.trim(), link })
     : ''
 
   return (
@@ -285,8 +290,9 @@ function FolhaConvite({
       {!codigo ? (
         <div className="grid gap-3">
           <p className="text-sm text-ink-secondary">
-            Você gera um código e manda para a família. Ela aceita dentro do app dela e escolhe o
-            que você pode fazer: <strong className="text-ink">só ver</strong> os dados ou{' '}
+            Você gera um link de convite e manda para a família. Ela abre, cria a conta e aceita
+            sem digitar nada, escolhendo o que você pode fazer:{' '}
+            <strong className="text-ink">só ver</strong> os dados ou{' '}
             <strong className="text-ink">também lançar</strong> por ela. Sem o aceite dela, você
             não vê nada.
           </p>
@@ -298,58 +304,27 @@ function FolhaConvite({
           />
           <ErroFormulario erro={erro} />
           <Button onClick={criar} disabled={criando} className="w-full py-3">
-            {criando ? 'Gerando…' : 'Gerar código de convite'}
+            {criando ? 'Gerando…' : 'Enviar convite'}
           </Button>
         </div>
       ) : (
         <div className="grid gap-3">
           <p className="text-sm text-ink-secondary">
-            Código para <strong className="text-ink">{nomeFamilia.trim()}</strong>. Guarde ou
-            envie agora: ele aparece só nesta tela.
+            Link para <strong className="text-ink">{nomeFamilia.trim()}</strong>. Guarde ou envie
+            agora: ele aparece só nesta tela, vale por 7 dias e só pode ser usado uma vez.
           </p>
-          <p
-            className="select-all rounded-3xl bg-surface-2 px-4 py-5 text-center font-display text-4xl font-extrabold tracking-[0.2em] text-ink"
-            aria-label={`Código de convite ${codigo}`}
-          >
-            {codigo}
+          <BotoesConvite link={link} texto={textoConvite} />
+          <p className="text-center text-xs text-ink-muted">
+            Código do convite: <span className="font-semibold tracking-widest">{codigo}</span>
           </p>
           <ol className="grid gap-1.5 text-sm text-ink-secondary">
+            <li>1. A família abre o link.</li>
+            <li>2. Cria a conta ou entra — o convite é aceito sozinho.</li>
             <li>
-              1. A família abre o app e vai em{' '}
-              <strong className="text-ink">Configurações &gt; Meu consultor</strong>.
-            </li>
-            <li>2. Digita o código acima.</li>
-            <li>
-              3. Escolhe <strong className="text-ink">só ver</strong> ou{' '}
-              <strong className="text-ink">pode lançar</strong> — e confirma. Aí ela aparece na
-              sua carteira.
+              3. Ela escolhe <strong className="text-ink">só ver</strong> ou{' '}
+              <strong className="text-ink">pode lançar</strong>. Aí ela aparece na sua carteira.
             </li>
           </ol>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={async () => setCopiado(await copiarTexto(textoConvite))}
-              className="flex-1 py-3"
-            >
-              {copiado ? 'Convite copiado' : 'Copiar convite pronto'}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (navigator.share) {
-                  void navigator.share({ text: textoConvite }).catch(() => undefined)
-                } else {
-                  window.open(
-                    `https://api.whatsapp.com/send?text=${encodeURIComponent(textoConvite)}`,
-                    '_blank',
-                    'noopener',
-                  )
-                }
-              }}
-              className="flex-1 py-3"
-            >
-              Compartilhar
-            </Button>
-          </div>
           <Button variant="secondary" onClick={fechar} className="w-full py-3">
             Pronto
           </Button>
@@ -535,7 +510,7 @@ function AbaCarteira({
                   <p className="text-sm font-semibold text-ink">{convite.nomeFamilia}</p>
                   <p className="text-xs text-ink-secondary">
                     Convidada em {formatarData(convite.criadoEm)}
-                    {convite.expiraEm ? ` · código vale até ${formatarData(convite.expiraEm)}` : ''}
+                    {convite.expiraEm ? ` · link vale até ${formatarData(convite.expiraEm)}` : ''}
                   </p>
                 </div>
                 <Selo tom="warn">Esperando aceite</Selo>
@@ -546,18 +521,18 @@ function AbaCarteira({
             ))}
           </ul>
           <p className="mt-2 text-xs text-ink-muted">
-            A família aceita em Configurações &gt; Meu consultor, com o código que você enviou.
+            A família aceita abrindo o link que você enviou (ou digitando o código em Configurações &gt; Meu consultor).
           </p>
         </Card>
       )}
 
       {convidando && (
-        <FolhaConvite fechar={() => setConvidando(false)} aoCriar={recarregar} />
+        <FolhaConvite fechar={() => setConvidando(false)} aoCriar={recarregar} nomeConsultor={dados.perfil.nomeConsultor} nomeEmpresa={dados.perfil.nomeEmpresa} />
       )}
       {cancelando && (
         <FolhaConfirmar
           titulo={`Cancelar o convite de ${cancelando.nomeFamilia}?`}
-          texto="O código para de valer. Se mudar de ideia, é só gerar um convite novo."
+          texto="O link para de valer na hora. Se mudar de ideia, é só enviar um convite novo."
           rotuloConfirmar="Cancelar convite"
           fechar={() => setCancelando(null)}
           aoConfirmar={async () => {

@@ -11,9 +11,10 @@ import {
 import { Button, Card, Input, Label, Select } from './ui'
 
 /**
- * "Meu consultor": a família aceita o código do consultor financeiro,
- * escolhe se ele só vê ou também pode lançar, vê o plano combinado,
- * as reuniões e as orientações, e pode cortar o acesso quando quiser.
+ * "Meu consultor": a família aceita o convite do consultor financeiro
+ * (pelo link, automaticamente, ou digitando o código aqui), escolhe se
+ * ele só vê ou também pode lançar, vê o plano combinado, as reuniões
+ * e as orientações, e pode cortar o acesso quando quiser.
  */
 export default function ConsultorCard() {
   const { configurada, usuario } = useAuthNuvem()
@@ -67,7 +68,8 @@ export default function ConsultorCard() {
       <p className="mb-3 text-sm text-ink-secondary">
         Se você tem um consultor financeiro, ele pode acompanhar os gastos, contas e orçamento da
         família para ajudar vocês. Você escolhe se ele só vê ou também pode lançar, e pode cortar o
-        acesso quando quiser — o corte vale na hora.
+        acesso quando quiser — o corte vale na hora. Se ele mandou um link de convite, é só abrir:
+        o aceite é automático. Se mandou só o código, digite aqui embaixo.
       </p>
 
       {erro && <p className="mb-3 text-sm font-medium text-red-600 dark:text-red-400">{erro}</p>}

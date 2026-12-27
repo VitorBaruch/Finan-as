@@ -7,14 +7,18 @@ Configurações → **Minha família**, com a frase de privacidade:
 
 ## Como a pessoa entra (ex.: a Nicole)
 
-1. Vitor, logado, abre Configurações → Minha família → preenche nome
-   (Nicole), quem é (esposa — campo livre, com sugestões), o que ela pode
-   fazer (**ver e lançar** ou **só ver**) e gera o **código de convite**
-   (ex.: `K7QX-4MNP`, vale 7 dias, uso único). Passa o código para ela
-   (WhatsApp, falando, como quiser — não depende de e-mail).
-2. Nicole abre o app, **cria a conta dela** (e-mail e senha dela) ou entra,
-   vai em Configurações → Minha família → "Recebeu um código?", digita o
-   código e o nome dela.
+1. Vitor, logado, abre Casal e família (ou Configurações) → Minha
+   família → preenche nome (Nicole), quem é (esposa — campo livre, com
+   sugestões), o que ela pode fazer (**ver e lançar** ou **só ver**) e
+   toca em **Enviar convite**. O app gera o **link do convite**
+   (`/#/convite/K7QX-4MNP`, vale 7 dias, uso único, revogável) com
+   botões de copiar, compartilhar e WhatsApp com texto pronto.
+2. Nicole abre o link, vê quem convidou e o acesso, **cria a conta
+   dela** (e-mail e senha dela) ou entra — e o convite é aceito
+   sozinho, sem digitar nada. Se precisar confirmar o e-mail, o
+   convite fica guardado no aparelho dela e o aceite acontece quando
+   ela voltar e entrar. Quem recebeu só o código ainda pode digitar em
+   Configurações → Minha família → "Recebeu um convite?".
 3. Pronto: os dados da família baixam para o aparelho dela e, daí em
    diante, o que um lança aparece para o outro em segundos.
 

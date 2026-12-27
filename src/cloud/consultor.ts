@@ -428,3 +428,25 @@ export async function aceitarConsultor(
 export async function revogarMeuConsultor(id: string): Promise<void> {
   await rpc('consultor_revogar', { p_id: id })
 }
+
+/** Prévia do convite do consultor para quem abre o link ainda sem conta. */
+export interface PreviaConviteConsultor {
+  estado: 'valido' | 'expirado' | 'usado' | 'revogado' | 'inexistente'
+  nomeConsultor: string
+  nomeEmpresa: string
+  nomeFamilia: string
+  expiraEm: string | null
+}
+
+export async function previaConviteConsultor(codigo: string): Promise<PreviaConviteConsultor> {
+  const bruto = await rpc<Linha>('consultor_convite_previa', {
+    p_codigo: normalizarCodigo(codigo),
+  })
+  return {
+    estado: (texto(bruto.estado) || 'inexistente') as PreviaConviteConsultor['estado'],
+    nomeConsultor: texto(bruto.nome_consultor),
+    nomeEmpresa: texto(bruto.nome_empresa),
+    nomeFamilia: texto(bruto.nome_familia),
+    expiraEm: textoOuNull(bruto.expira_em),
+  }
+}

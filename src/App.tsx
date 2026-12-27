@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useAuthNuvem } from './cloud/AuthContext'
+import { lerConvitePendente, rotaConvitePendente } from './cloud/conviteLink'
 import { Layout } from './components/Layout'
 import { AvisoNovaVersao } from './components/AvisoNovaVersao'
 import { ThemeProvider } from './contexts/ThemeContext'
@@ -49,6 +51,25 @@ const Fechamento = lazy(() => import('./pages/nova/Fechamento'))
 const Balanco = lazy(() => import('./pages/nova/Balanco'))
 const Folego = lazy(() => import('./pages/nova/Folego'))
 const MeuTrabalho = lazy(() => import('./pages/nova/MeuTrabalho'))
+const Convite = lazy(() => import('./pages/Convite'))
+
+/**
+ * Convite guardado no aparelho (ex.: a pessoa saiu para confirmar o
+ * e-mail e voltou pela raiz): ao entrar, volta para a tela do convite,
+ * que aceita sozinha. Sem convite pendente, não faz nada.
+ */
+function RetomarConvitePendente() {
+  const { usuario } = useAuthNuvem()
+  const location = useLocation()
+  const navegar = useNavigate()
+  useEffect(() => {
+    if (!usuario) return
+    if (location.pathname.startsWith('/convite')) return
+    const pendente = lerConvitePendente()
+    if (pendente) navegar(rotaConvitePendente(pendente), { replace: true })
+  }, [usuario, location.pathname, navegar])
+  return null
+}
 
 export default function App() {
   const [pronto, setPronto] = useState(false)
@@ -68,8 +89,11 @@ export default function App() {
       <VisaoProvider>
         <ConsultorBrandingProvider>
           <HashRouter>
+          <RetomarConvitePendente />
           <Suspense fallback={<p className="px-4 py-10 text-sm text-ink-secondary">Carregando…</p>}>
           <Routes>
+            <Route path="convite/:codigo" element={<Convite tipo="familia" />} />
+            <Route path="convite-consultor/:codigo" element={<Convite tipo="consultor" />} />
             <Route element={<Layout />}>
               <Route index element={<Hoje />} />
               <Route path="vencimentos" element={<Vencimentos />} />
