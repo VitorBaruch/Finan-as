@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Lancamento } from '../domain/types'
 import { adicionarDias, chaveMes, hojeISO } from '../domain/format'
+import { escolherContaPrincipal } from '../domain/revisaoDados'
+import { titularPrincipal } from '../domain/titulares'
 import {
   AJUSTES_TRABALHO_PADRAO,
   calcularDia,
@@ -170,6 +172,8 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
   const empresasLista = useLiveQuery(() => db.empresasTrabalho.toArray(), [])
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
+  const lancamentos = useLiveQuery(() => db.lancamentos.toArray(), [])
+  const titulares = useLiveQuery(() => db.titulares.toArray(), [])
 
   return useMemo<ReceitasTrabalho>(() => {
     const hoje = hojeISO()
@@ -187,11 +191,9 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
     const frees = freelances ?? []
     const confs = confirmacoes ?? []
 
-    // Conta comum em reais (sem titular = do casal), nunca cartão.
-    const contasComuns = (contas ?? []).filter(
-      (c) => c.id != null && !c.arquivada && c.tipo !== 'cartao' && (c.moeda ?? 'BRL') === 'BRL',
-    )
-    const contaPadrao = contasComuns.find((c) => !c.titular) ?? contasComuns[0]
+    // Conta principal (bancária, do titular principal, mais usada):
+    // salário virtual não cai mais na Carteira de seed havendo Nubank.
+    const contaPadrao = escolherContaPrincipal(contas ?? [], lancamentos ?? [], titularPrincipal(titulares ?? []))
     const categoriaSalario = (categorias ?? []).find(
       (c) => c.tipo === 'receita' && c.nome.trim().toLowerCase() === 'salário',
     )
@@ -271,5 +273,5 @@ export function useReceitasTrabalho(): ReceitasTrabalho {
       carregando:
         ajustesLista === undefined || empresasLista === undefined || registros === undefined || freelances === undefined || confirmacoes === undefined,
     }
-  }, [ajustesLista, empresasLista, registros, freelances, confirmacoes, contas, categorias])
+  }, [ajustesLista, empresasLista, registros, freelances, confirmacoes, contas, categorias, lancamentos, titulares])
 }

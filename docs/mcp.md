@@ -143,3 +143,27 @@ Function para valer; nenhum dado real foi alterado):
   sai do DRE, do orçamento e do acerto do casal; saldo por pessoa
   mostra quem deve para quem. Classificação em tags sincronizáveis,
   reversível, só com confirmação.
+
+## Auditoria Gemini 27/12/2026 — 3ª rodada (revisar_dados)
+
+Era real nos dois bugs. Corrigido no código, sem mexer em dado real:
+
+- **Pix entre pessoas vazio**: o parser não lia o formato do extrato
+  Nubank sem a palavra "Pix" e com separador pipe
+  ("Transferência Recebida|Nome", "Transferência enviada pelo
+  Pix|Nome", "Transferência enviada|Nome"). Agora lê pipe, capitalização
+  e acento variáveis (agrupamento normalizado, exibição em título),
+  descarta contraparte jurídica (LTDA, S/A, TECNOLOGIA, PAGAMENTOS...)
+  e compra no débito não vira pessoa.
+- **Falsos positivos de duplicidade (~90%)**: mesma recorrência só
+  sinaliza na mesma competência; realizado+realizado exige mesmo valor,
+  núcleo de descrição igual sem o prefixo bancário e no máximo 1 dia;
+  previsto+realizado exige mesma competência, até 15 dias e categoria
+  com núcleo igual ou datas a até 2 dias. Prefixo bancário é removido
+  antes de comparar, então pessoas diferentes não se juntam pelo
+  "Transferência enviada pelo Pix|". O aluguel triplicado de dezembro
+  continua um grupo só, sem novembro/janeiro/fevereiro.
+- **Salário virtual na Carteira**: conta principal agora é bancária
+  ativa em reais, preferindo corrente/poupança, titular principal e
+  conta mais usada — Nubank em uso vence Carteira e conta de seed,
+  na tela e no MCP.

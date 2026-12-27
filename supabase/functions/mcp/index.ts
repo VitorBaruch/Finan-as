@@ -17,7 +17,8 @@ import { calcularMes, ganhoAcumuladoMes, proximosPagamentos, freelanceAReceber, 
 import { adicionarDias } from '../../../src/domain/format.ts'
 import { dividirProporcional } from '../../../src/domain/dinheiro.ts'
 import { resumirInvestimentos } from '../../../src/domain/avancadoInvestimentos.ts'
-import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntrePessoas, revisarDados, saldosComPessoas, sugerirNaturezaPix } from '../../../src/domain/revisaoDados.ts'
+import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntrePessoas, escolherContaPrincipal, revisarDados, saldosComPessoas, sugerirNaturezaPix } from '../../../src/domain/revisaoDados.ts'
+import { titularPrincipal } from '../../../src/domain/titulares.ts'
 import { interpretarTextoLancamento } from '../../../src/domain/parseTexto.ts'
 import { saldoConta } from '../../../src/domain/reports.ts'
 import { paraLocal, paraRemoto } from '../../../src/cloud/mapping.ts'
@@ -201,8 +202,7 @@ function contextoTrabalho(d: Record<string, any[]>) {
  */
 export function receitasVirtuaisTrabalho(d: Record<string, any[]>, hoje: string): any[] {
   const { ajustes, registros, confirmacoes } = contextoTrabalho(d)
-  const contasComuns = (d.contas ?? []).filter((c: any) => c.id != null && !c.arquivada && c.tipo !== 'cartao' && (c.moeda ?? 'BRL') === 'BRL')
-  const contaPadrao = contasComuns.find((c: any) => !c.titular) ?? contasComuns[0]
+  const contaPadrao = escolherContaPrincipal(d.contas ?? [], d.lancamentos ?? [], titularPrincipal(d.titulares ?? []))
   if (!contaPadrao) return []
   const catSalario = (d.categorias ?? []).find((c: any) => c.tipo === 'receita' && c.nome.trim().toLowerCase() === 'salário')
   const catFreelance = (d.categorias ?? []).find((c: any) => c.tipo === 'receita' && c.nome.trim().toLowerCase().includes('freelance'))

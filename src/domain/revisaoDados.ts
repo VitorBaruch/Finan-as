@@ -56,6 +56,32 @@ export function detectarContasDuplicadas(contas: ContaFinanceira[]): GrupoDuplic
   )
 }
 
+/**
+ * Conta principal para receber salário/receita virtual: conta bancária
+ * ativa em reais, preferindo corrente/poupança à Carteira de seed,
+ * a do titular principal e a mais usada nos lançamentos. Sem isto o
+ * salário virtual caía na "Carteira" (primeira conta sem titular)
+ * mesmo havendo Nubank em uso (auditoria Gemini 27/12/2026, 3ª rodada).
+ */
+export function escolherContaPrincipal(
+  contas: ContaFinanceira[],
+  lancamentos: Lancamento[] = [],
+  titularPrincipalNome?: string | null,
+): ContaFinanceira | undefined {
+  const elegiveis = contas.filter(
+    (c) => c.id != null && !c.arquivada && c.tipo !== 'cartao' && (c.moeda ?? 'BRL') === 'BRL',
+  )
+  const uso = new Map<number, number>()
+  for (const l of lancamentos) uso.set(l.contaId, (uso.get(l.contaId) ?? 0) + 1)
+  const pesoTipo: Record<string, number> = { corrente: 100, poupanca: 80, investimento: 40, carteira: 0 }
+  const pontuar = (c: ContaFinanceira) =>
+    (pesoTipo[c.tipo] ?? 0) +
+    Math.min(uso.get(c.id!) ?? 0, 30) +
+    (titularPrincipalNome && normalizarNome(c.titular) === normalizarNome(titularPrincipalNome) ? 20 : 0) +
+    (!c.titular ? 5 : 0)
+  return [...elegiveis].sort((a, b) => pontuar(b) - pontuar(a) || a.id! - b.id!)[0]
+}
+
 export interface CategoriaSemLimite {
   categoria: string
   categoriaIds: number[]
@@ -110,15 +136,44 @@ export function agruparCategoriasSemLimite(
 
 const PALAVRAS_GENERICAS = new Set([
   'pix', 'pagamento', 'pago', 'transferencia', 'recebido', 'recebida', 'enviado', 'enviada',
-  'para', 'de', 'do', 'da', 'compra', 'debito', 'credito', 'banco', 'conta',
+  'para', 'de', 'do', 'da', 'compra', 'debito', 'credito', 'banco', 'conta', 'pelo', 'pela',
 ])
+
+/**
+ * Núcleo da descrição, sem o prefixo do banco: o extrato Nubank escreve
+ * "Transferência enviada pelo Pix|Fulano" e "Compra no débito|LOJA".
+ * Comparar a descrição inteira fazia pessoas/lojas diferentes parecerem
+ * iguais pelo prefixo longo e idêntico (auditoria Gemini, 3ª rodada).
+ */
+export function descricaoNucleo(descricao: string): string {
+  let texto = String(descricao ?? '').trim()
+  if (texto.includes('|')) texto = texto.split('|').slice(1).join('|').trim()
+  return normalizarNome(texto)
+    .replace(/^(transferencia (recebida|enviada)( pelo pix)?|pix (recebido|enviado)?|compra no (debito|credito)|pagamento|transferencia|pix)\b\s*(de|para|por|pelo|pela|[-–:])?\s*/, '')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function tokensDescricao(descricao: string): Set<string> {
   return new Set(
-    normalizarNome(descricao)
+    descricaoNucleo(descricao)
       .split(/[^a-z0-9]+/)
       .filter((t) => t.length >= 3 && !PALAVRAS_GENERICAS.has(t) && !/^\d+$/.test(t)),
   )
+}
+
+/** Igualdade forte do núcleo: igual, ou um contido no outro sem sobrar muito. */
+function descricaoParecidaForte(a: string, b: string): boolean {
+  const nucleoA = descricaoNucleo(a)
+  const nucleoB = descricaoNucleo(b)
+  if (!nucleoA || !nucleoB) return false
+  if (nucleoA === nucleoB) return true
+  const ta = tokensDescricao(a)
+  const tb = tokensDescricao(b)
+  if (!ta.size || !tb.size) return false
+  const [menor, maior] = ta.size <= tb.size ? [ta, tb] : [tb, ta]
+  return [...menor].every((t) => maior.has(t)) && maior.size - menor.size <= 2
 }
 
 function diasEntreDatas(a: string, b: string): number {
@@ -140,12 +195,19 @@ export interface GrupoLancamentosDuplicados {
  * Pix realizado para a locadora + realizado da recorrência + previsto
  * da mesma recorrência ainda aberto, todos do mesmo valor no mês.
  *
- * Critério (conservador, é sugestão para confirmar, não certeza):
- * mesmo tipo, mesmo valor ao centavo, datas a até 45 dias e pelo menos
- * um vínculo forte: mesma recorrência, mesma categoria com descrição
- * parecida, ou previsto+realizado na mesma categoria.
- * Recorrência mensal legítima (dois realizados da mesma recorrência em
- * meses diferentes) não entra: realizado+realizado exige mesmo mês.
+ * Critério conservador (sugestão para confirmar, não certeza), apertado
+ * na 3ª rodada da auditoria Gemini porque a janela larga gerava ~90%
+ * de falso positivo:
+ * - mesma recorrência: só na MESMA competência (yyyy-MM). Recorrência
+ *   mensal legítima em meses diferentes nunca entra, nem por encadeamento
+ *   via previsto de outro mês;
+ * - realizado + realizado sem recorrência: mesmo valor, núcleo da
+ *   descrição igual (sem prefixo do banco) e datas a no máximo 1 dia —
+ *   compra repetida na mesma loja em semanas diferentes é gasto real;
+ * - previsto + previsto: mesma competência, categoria e núcleo igual;
+ * - previsto + realizado: mesma competência, até 15 dias, mesma
+ *   categoria e (núcleo igual ou datas a até 2 dias, caso do Pix do
+ *   aluguel no dia do vencimento com descrição diferente).
  */
 export function detectarLancamentosProvaveisDuplicados(
   lancamentos: Lancamento[],
@@ -174,20 +236,28 @@ export function detectarLancamentosProvaveisDuplicados(
       if (a.tipo !== b.tipo) continue
       if (Math.round(a.valor * 100) !== Math.round(b.valor * 100)) continue
       const dias = diasEntreDatas(a.data, b.data)
-      if (dias > 45) continue
       const mesmoMes = a.data.slice(0, 7) === b.data.slice(0, 7)
-      const ambosRealizados = a.status === 'realizado' && b.status === 'realizado'
-      if (ambosRealizados && !mesmoMes) continue
       const mesmaRecorrencia = a.recorrenteId != null && a.recorrenteId === b.recorrenteId
       const mesmaCategoria = a.categoriaId != null && a.categoriaId === b.categoriaId
-      const tokensA = tokensDescricao(a.descricao)
-      const descricaoParecida = [...tokensDescricao(b.descricao)].some((t) => tokensA.has(t))
+      const nucleoIgual = descricaoParecidaForte(a.descricao, b.descricao)
+      const ambosRealizados = a.status === 'realizado' && b.status === 'realizado'
+      const ambosPrevistos = a.status === 'previsto' && b.status === 'previsto'
       const previstoERealizado = a.status !== b.status
 
-      if (mesmaRecorrencia) unir(a.id!, b.id!, 'mesma recorrência')
-      else if (previstoERealizado && mesmaCategoria) unir(a.id!, b.id!, 'previsto aberto com realizado do mesmo valor na categoria')
-      else if (mesmaCategoria && descricaoParecida) unir(a.id!, b.id!, 'mesmo valor, categoria e descrição parecida')
-      else if (previstoERealizado && descricaoParecida) unir(a.id!, b.id!, 'previsto aberto com realizado de descrição parecida')
+      if (mesmaRecorrencia) {
+        // Competências diferentes da mesma recorrência são meses legítimos.
+        if (mesmoMes) unir(a.id!, b.id!, 'mesma recorrência na mesma competência')
+      } else if (ambosRealizados) {
+        if (dias <= 1 && nucleoIgual) unir(a.id!, b.id!, 'mesmo valor e descrição no mesmo dia')
+      } else if (ambosPrevistos) {
+        if (mesmoMes && mesmaCategoria && nucleoIgual) unir(a.id!, b.id!, 'dois previstos iguais na mesma competência')
+      } else if (previstoERealizado) {
+        if (mesmoMes && dias <= 15 && mesmaCategoria && (nucleoIgual || dias <= 2)) {
+          unir(a.id!, b.id!, 'previsto aberto com realizado do mesmo valor na categoria')
+        } else if (mesmoMes && dias <= 15 && nucleoIgual && tokensDescricao(a.descricao).size >= 2) {
+          unir(a.id!, b.id!, 'previsto aberto com realizado de mesma descrição')
+        }
+      }
     }
   }
 
@@ -225,26 +295,67 @@ export function ehAcertoEntrePessoas(l: Lancamento): boolean {
   return (l.tags ?? []).includes(TAG_ACERTO_ENTRE_PESSOAS)
 }
 
+const TOKENS_PESSOA_JURIDICA = new Set([
+  'ltda', 'sa', 's/a', 'eireli', 'mei', 'tecnologia', 'pagamentos', 'pagamento',
+  'servicos', 'comercio', 'industria', 'distribuidora', 'logistica', 'transportes',
+  'financeira', 'instituicao', 'supermercado', 'mercado', 'farmacia', 'posto',
+])
+
+function tituloPessoa(nome: string): string {
+  const minusculas = new Set(['de', 'da', 'do', 'das', 'dos', 'e'])
+  return nome
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .split(' ')
+    .map((palavra, i) =>
+      i > 0 && minusculas.has(palavra) ? palavra : palavra.charAt(0).toUpperCase() + palavra.slice(1),
+    )
+    .join(' ')
+}
+
 /**
- * Nome da pessoa numa descrição de Pix/transferência, quando dá para ler:
- * "Pix recebido de Nicole", "Transferência enviada para Celia Maria",
- * "Pix - Nicole Bassi". Sem padrão reconhecível, null (não chuta).
+ * Nome da pessoa numa transferência/Pix, quando dá para ler. Formatos
+ * reais do extrato Nubank (auditoria Gemini, 3ª rodada — vários sem a
+ * palavra "Pix", com separador pipe e capitalização variável):
+ * "Transferência Recebida|Nicole Alexia Bassi Lucas",
+ * "Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas",
+ * "Transferência enviada|Aline Marcela...", "CELIA MARIA SIRINO".
+ * Também os manuais: "Pix recebido de Nicole", "Pix - Nicole Bassi".
+ * Contraparte jurídica (LTDA, S/A, TECNOLOGIA, PAGAMENTOS...) não é
+ * pessoa da família: devolve null. Sem padrão reconhecível, null.
  */
 export function pessoaDoPix(descricao: string): string | null {
   const texto = String(descricao ?? '').trim()
-  if (!/\bpix\b|transfer/i.test(texto)) return null
-  const padroes = [
-    /(?:recebid[oa]|enviad[oa]|transferid[oa])\s+(?:de|para|por)\s+(.+)$/i,
-    /(?:pix|transfer[êe]ncia)\s*(?:de|para)\s+(.+)$/i,
-    /^(?:pix|transfer[êe]ncia)\s*[-–:]\s*(.+)$/i,
-  ]
-  for (const padrao of padroes) {
-    const achado = texto.match(padrao)?.[1]?.trim().replace(/\s+/g, ' ')
-    if (achado && achado.length >= 3 && !/^\d/.test(achado)) {
-      return achado.replace(/\b\w/g, (c) => c.toUpperCase())
+  if (!texto) return null
+  let candidato: string | null = null
+  if (texto.includes('|')) {
+    const [prefixo, ...resto] = texto.split('|')
+    // Só transferência/Pix tem pessoa do outro lado; "Compra no débito|LOJA" é loja.
+    if (!/transfer|pix/i.test(prefixo)) return null
+    candidato = resto.join('|').trim()
+  } else {
+    const padroes = [
+      /(?:recebid[oa]|enviad[oa]|transferid[oa])(?:\s+pelo\s+pix)?\s+(?:de|para|por)\s+(.+)$/i,
+      /(?:pix|transfer[êe]ncia)\s+(?:de|para)\s+(.+)$/i,
+      /^(?:pix|transfer[êe]ncia)\s*[-–:]\s*(.+)$/i,
+    ]
+    for (const padrao of padroes) {
+      candidato = texto.match(padrao)?.[1]?.trim() ?? null
+      if (candidato) break
     }
   }
-  return null
+  if (!candidato) return null
+  // Tira documento/agência que alguns extratos colam depois do nome.
+  candidato = candidato
+    .replace(/\s*[-–]\s*[\d.\-/ ]+$/, '')
+    .replace(/\s+\d[\d.\-/]*$/, '')
+    .trim()
+  if (candidato.length < 3 || /^\d/.test(candidato) || candidato.includes('@')) return null
+  const tokens = normalizarNome(candidato).split(/[^a-z0-9/]+/).filter(Boolean)
+  if (!tokens.length || tokens.some((t) => TOKENS_PESSOA_JURIDICA.has(t))) return null
+  if (tokens.every((t) => PALAVRAS_GENERICAS.has(t))) return null
+  return tituloPessoa(candidato)
 }
 
 export interface PixEntrePessoas {

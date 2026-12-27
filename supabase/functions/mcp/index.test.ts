@@ -103,13 +103,15 @@ describe('auditoria Gemini 27/12/2026', () => {
   })
   it('salário do ponto vira receita virtual para livre/fôlego do MCP', () => {
     const d: any = {
-      contas: [{ id: 1, nome: 'Nubank', tipo: 'corrente', saldoInicial: 0 }],
+      contas: [{ id: 1, nome: 'Carteira', tipo: 'carteira', saldoInicial: 0 }, { id: 2, nome: 'Conta Corrente', tipo: 'corrente', saldoInicial: 0 }, { id: 12, nome: 'Nubank', tipo: 'corrente', saldoInicial: 0, titular: 'Vitor Baruch' }],
+      lancamentos: Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, contaId: 12 })),
+      titulares: [{ nome: 'Vitor Baruch', principal: true }],
       categorias: [{ id: 9, nome: 'Salário', tipo: 'receita' }],
       ajustes_trabalho: [{ salarioBase: 2260.33, salarioNovo: 3260, dataSalarioNovo: '2027-03-21', dataInicio: '2026-12-21', divisor: 220, horaEntrada: '08:00', horaSaida: '17:00', almocoMin: 60, extraDiaUtilPct: 50, extraFimSemanaPct: 100, diaAdiantamento: 30, pctAdiantamento: 40, diaSalario: 15, corteAdiantamento: 15, corteSalario: 25, vtPct: 0, dependentesIrrf: 0, feriados: [], folgas: [], primeiroPagamentoExcepcional: { data: '2027-01-08', competencia: '2026-12' } }],
       empresas_trabalho: [], ponto_registros: [], ponto_pagamentos: [], freelances: [],
     }
     const v = receitasVirtuaisTrabalho(d, '2026-12-27')
-    expect(v[0]).toMatchObject({ data: '2027-01-08', tipo: 'receita', status: 'previsto', contaId: 1 })
+    expect(v[0]).toMatchObject({ data: '2027-01-08', tipo: 'receita', status: 'previsto', contaId: 12 }) // Nubank, não Carteira de seed
     expect(v.map((x: any) => x.data)).toContain('2027-01-30')
     expect(v.map((x: any) => x.data)).toContain('2027-02-15') // salário de janeiro, não 15/01
     expect(v.map((x: any) => x.data)).not.toContain('2027-01-15')
