@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useAuthNuvem } from '../cloud/AuthContext'
+import { Button, Card, Input, Label } from './ui'
+import {
+  URL_MCP,
+  gerarChaveMcp,
+  listarChavesMcp,
+  listarUsoMcp,
+  revogarChaveMcp,
+  type ChaveMcp,
+  type UsoMcp,
+} from '../cloud/mcpChaves'
+
+/**
+ * Configurações → Conectar IA (MCP): chave pessoal revogável para Muse,
+ * Gemini e Claude conversarem com o app. Leitura sempre; escrita só com
+ * confirmação da pessoa a cada lançamento. A chave em claro aparece uma
+ * única vez; no banco fica só o hash.
+ */
+export default function ConectarIaCard() {
+  const { configurada, usuario } = useAuthNuvem()
+  const [chaves, setChaves] = useState<ChaveMcp[]>([])
+  const [uso, setUso] = useState<UsoMcp[]>([])
+  const [nome, setNome] = useState('Minha IA')
+  const [escrita, setEscrita] = useState(true)
+  const [chaveNova, setChaveNova] = useState('')
+  const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+
+  const recarregar = useCallback(async () => {
+    try {
+      const [c, u] = await Promise.all([listarChavesMcp(), listarUsoMcp()])
+      setChaves(c)
+      setUso(u)
+    } catch {
+      // Tabela ainda não aplicada ou sem rede: a tela explica no erro ao gerar.
+    }
+  }, [])
+
+  useEffect(() => {
+    if (usuario) void recarregar()
+  }, [usuario, recarregar])
+
+  if (!configurada || !usuario) {
+    return (
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Conectar IA</h3>
+        <p className="text-sm text-ink-secondary">
+          Entre na sua conta para gerar a chave que conecta o Muse, o Gemini ou o Claude ao seu app.
+        </p>
+      </Card>
+    )
+  }
+
+  async function gerar() {
+    setOcupado(true)
+    setErro('')
+    setAviso('')
+    try {
+      const chave = await gerarChaveMcp(usuario!.id, nome, escrita)
+      setChaveNova(chave)
+      await recarregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível gerar a chave.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function revogar(id: string) {
+    setOcupado(true)
+    setErro('')
+    try {
+      await revogarChaveMcp(id)
+      setAviso('Chave revogada. Aquela IA não acessa mais.')
+      await recarregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível revogar.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function copiar(texto: string, rotulo: string) {
+    try {
+      await navigator.clipboard.writeText(texto)
+      setAviso(`${rotulo} copiado.`)
+    } catch {
+      setAviso('Não consegui copiar sozinho; selecione e copie na mão.')
+    }
+  }
+
+  const configJson = JSON.stringify(
+    { mcpServers: { 'financas-da-familia': { url: URL_MCP, headers: { Authorization: 'Bearer SUA_CHAVE' } } } },
+    null,
+    2,
+  )
+
+  return (
+    <Card>
+      <h3 className="mb-2 text-sm font-semibold text-ink">Conectar IA</h3>
+      <p className="mb-3 text-sm text-ink-secondary">
+        Conecte o <strong>Muse</strong>, o <strong>Gemini</strong> ou o <strong>Claude</strong> e pergunte
+        conversando: “quanto posso gastar hoje?”, “quais contas vencem essa semana?”, “lança Uber vinte reais”.
+        A IA só enxerga os seus dados. Lançar, marcar pago e bater ponto só acontece depois que você aprovar a
+        prévia. Ela nunca apaga nada, nunca move dinheiro e nunca recomenda investimento.
+      </p>
+
+      <div className="space-y-3">
+        <div>
+          <Label>Nome desta conexão</Label>
+          <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Muse do celular" />
+        </div>
+        <label className="flex items-start gap-2 text-sm text-ink-secondary">
+          <input type="checkbox" checked={escrita} onChange={(e) => setEscrita(e.target.checked)} className="mt-1" />
+          <span>
+            Permitir lançar com a minha confirmação. Desmarcado, a IA só lê e responde.
+          </span>
+        </label>
+        <Button onClick={gerar} disabled={ocupado}>
+          {ocupado ? 'Gerando…' : 'Gerar chave de conexão'}
+        </Button>
+        {erro && <p className="text-xs font-medium text-[#d03b3b]">{erro}</p>}
+        {aviso && <p className="text-xs font-medium text-ink-secondary">{aviso}</p>}
+
+        {chaveNova && (
+          <div className="rounded-xl border border-hairline p-3">
+            <p className="mb-2 text-sm font-semibold text-ink">Sua chave, copie agora</p>
+            <p className="mb-2 break-all text-xs text-ink-secondary">{chaveNova}</p>
+            <p className="mb-3 text-xs text-ink-muted">
+              Ela aparece só desta vez. Quem tiver essa chave lê suas finanças pela IA, então guarde como senha.
+              Perdeu ou vazou, revogue abaixo e gere outra.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => copiar(chaveNova, 'Chave')}>
+                Copiar chave
+              </Button>
+              <Button variant="secondary" onClick={() => copiar(URL_MCP, 'Endereço')}>
+                Copiar endereço
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
+          <p className="mb-2 font-semibold text-ink">Como conectar</p>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>Gere a chave acima e copie.</li>
+            <li>
+              Na sua IA, adicione um servidor MCP remoto com o endereço{' '}
+              <span className="break-all font-medium text-ink">{URL_MCP}</span> e o cabeçalho{' '}
+              <span className="font-medium text-ink">Authorization: Bearer SUA_CHAVE</span>.
+            </li>
+            <li>Pergunte: “quanto posso gastar hoje?”</li>
+          </ol>
+          <Button variant="secondary" className="mt-3" onClick={() => copiar(configJson, 'Configuração')}>
+            Copiar configuração pronta
+          </Button>
+          <p className="mt-3 text-xs text-ink-muted">
+            Privacidade: a chave fica guardada só como código embaralhado no banco, cada uso fica registrado abaixo e
+            revogar corta o acesso na hora. A IA recebe apenas o resumo que você pediu, nunca sua senha do banco.
+          </p>
+        </div>
+
+        {chaves.length > 0 && (
+          <div>
+            <p className="mb-2 text-sm font-semibold text-ink">Suas chaves</p>
+            <ul className="space-y-2">
+              {chaves.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-sm">
+                  <span className="text-ink-secondary">
+                    <strong className="text-ink">{c.nome}</strong> · {c.prefixo}… ·{' '}
+                    {c.escopos.includes('escrita_confirmada') ? 'lê e lança com confirmação' : 'só leitura'}
+                    {c.revogada_em ? ' · revogada' : c.ultimo_uso_em ? ` · último uso ${new Date(c.ultimo_uso_em).toLocaleString('pt-BR')}` : ' · nunca usada'}
+                  </span>
+                  {!c.revogada_em && (
+                    <Button variant="secondary" disabled={ocupado} onClick={() => revogar(c.id)}>
+                      Revogar
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {uso.length > 0 && (
+          <div>
+            <p className="mb-2 text-sm font-semibold text-ink">Últimos usos da IA</p>
+            <ul className="space-y-1 text-xs text-ink-secondary">
+              {uso.map((u, i) => (
+                <li key={i}>
+                  {new Date(u.criado_em).toLocaleString('pt-BR')} · {u.ferramenta}
+                  {u.sucesso ? '' : ' · recusado'}
+                  {u.detalhe ? ` · ${u.detalhe}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
