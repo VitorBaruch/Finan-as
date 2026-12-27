@@ -1,4 +1,5 @@
 import { CONFIGURACAO_IMPOSTOS_PADRAO, calcularSalarioLiquido } from './clt'
+import { arredondarCentavos } from './dinheiro'
 
 /**
  * Controle de ponto / folha estimada (LTA), portado do app independente
@@ -11,9 +12,10 @@ import { CONFIGURACAO_IMPOSTOS_PADRAO, calcularSalarioLiquido } from './clt'
  * - `competencia` é o mês a que o pagamento se refere, não o mês em que
  *   cai: pagamentosDoMes('2026-12') devolve o excepcional de 08/01/2027.
  * - Valores monetários saem em precisão cheia (sem arredondar centavos);
- *   quem exibe arredonda.
- * - INSS/IRRF usam CONFIGURACAO_IMPOSTOS_PADRAO de domain/clt.ts
- *   (tabela 2025; a isenção de IR até R$ 5.000 ainda não está nela).
+ *   quem exibe arredonda. Exceção: INSS/IRRF, que em folha são rubricas em
+ *   centavos — arredondados aqui para o líquido fechar com o holerite.
+ * - INSS/IRRF usam calcularSalarioLiquido com CONFIGURACAO_IMPOSTOS_PADRAO
+ *   de domain/clt.ts (tabelas e redutor de lá; aqui não há tabela própria).
  */
 
 export interface AjustesTrabalho {
@@ -173,8 +175,14 @@ export interface CalculoDia {
   atrasoMin: number
   percentualExtra: number
   valorHora: number
+  /** Extras + adicional noturno (o DSR incide sobre o total). */
   valorExtra: number
+  minutosNoturnos: number
+  /** Adicional noturno (20% + hora reduzida de 52min30) já incluído em valorExtra. */
+  valorAdicionalNoturno: number
   descontoFalta: number
+  /** Desconto por atraso/saída antecipada além da tolerância de 10min/dia. */
+  descontoAtraso: number
 }
 
 export interface CalculoMes {
@@ -253,18 +261,26 @@ function horaParaMin(hora?: string): number | null {
   if (!hora) return null
   const partes = hora.split(':')
   if (partes.length < 2) return null
-  const min = Number(partes[0]) * 60 + Number(partes[1])
-  return Number.isFinite(min) ? min : null
+  const h = Number(partes[0])
+  const m = Number(partes[1])
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 24 || m < 0 || m > 59) return null
+  if (h === 24 && m !== 0) return null
+  return h * 60 + m
+}
+
+function numeroPositivo(valor: number | undefined, padrao: number): number {
+  return valor != null && Number.isFinite(valor) && valor > 0 ? valor : padrao
 }
 
 /* ---------- salário e jornada ---------- */
 
 /** Salário vigente numa data (troca para salarioNovo a partir de dataSalarioNovo). */
 function salarioNaData(ajustes: AjustesTrabalho, data: string): number {
-  if (ajustes.salarioNovo != null && ajustes.dataSalarioNovo && data >= ajustes.dataSalarioNovo) {
-    return ajustes.salarioNovo
-  }
-  return ajustes.salarioBase
+  const bruto =
+    ajustes.salarioNovo != null && ajustes.dataSalarioNovo && data >= ajustes.dataSalarioNovo
+      ? ajustes.salarioNovo
+      : ajustes.salarioBase
+  return Number.isFinite(bruto) ? Math.max(0, bruto) : 0
 }
 
 function ehDiaDeJornada(ajustes: AjustesTrabalho, data: string): boolean {
@@ -276,41 +292,83 @@ function jornadaMin(ajustes: AjustesTrabalho): number {
   const entrada = horaParaMin(ajustes.horaEntrada)
   const saida = horaParaMin(ajustes.horaSaida)
   if (entrada == null || saida == null) return 480
-  return Math.max(0, saida - entrada - (ajustes.almocoMin || 0))
+  const bruto = saida > entrada ? saida - entrada : saida + 1440 - entrada // turno que vira a noite
+  return Math.max(0, bruto - Math.max(0, ajustes.almocoMin || 0))
 }
 
 /**
- * Minutos trabalhados a partir das batidas (workedMinutes do app antigo).
- * Sem batidas de almoço, desconta o almoço padrão do intervalo total.
- * `agora` só conta como batida aberta se for do mesmo dia de `data`.
+ * Intervalos trabalhados [início, fim) em minutos desde a meia-noite do dia
+ * (fim pode passar de 1440 em turno que vira a noite). Batida faltando é
+ * reconstruída pelo almoço padrão sem contar o mesmo trecho duas vezes:
+ * sem saída de almoço, o almoço é o trecho anterior à volta; sem volta, o
+ * trecho depois da saída de almoço; sem as duas, o almoço cai no meio.
+ * `agora` só fecha batida aberta se for do mesmo dia de `data`.
  */
-function minutosTrabalhados(
+function intervalosTrabalhados(
   ajustes: AjustesTrabalho,
   registro: RegistroPonto | undefined,
   data: string,
   agora?: Date,
-): number {
-  if (!registro) return 0
-  const entrada = horaParaMin(registro.entrada)
-  const saidaAlmoco = horaParaMin(registro.saidaAlmoco)
-  const voltaAlmoco = horaParaMin(registro.voltaAlmoco)
-  const saida = horaParaMin(registro.saida)
+): [number, number][] {
+  if (!registro) return []
+  const almoco = Math.max(0, ajustes.almocoMin || 0)
   let agoraMin: number | null = null
   if (agora) {
     const hojeLocal = `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}`
     if (hojeLocal === data) agoraMin = agora.getHours() * 60 + agora.getMinutes()
   }
-  let total = 0
-  if (entrada != null) {
-    if (saidaAlmoco != null) total += Math.max(0, saidaAlmoco - entrada)
-    else if (saida != null) total += Math.max(0, saida - entrada - (ajustes.almocoMin || 0))
-    else if (agoraMin != null) total += Math.max(0, agoraMin - entrada)
+  const entrada = horaParaMin(registro.entrada)
+  const saidaAlmoco = horaParaMin(registro.saidaAlmoco)
+  const voltaAlmoco = horaParaMin(registro.voltaAlmoco)
+  const saida = horaParaMin(registro.saida)
+  // Cada batida seguinte é empurrada pro dia seguinte se ficou "antes" da anterior.
+  const depoisDe = (min: number | null, anterior: number): number | null =>
+    min == null ? null : min < anterior ? min + 1440 : min
+
+  const intervalos: [number, number][] = []
+  const empurrar = (a: number | null, b: number | null) => {
+    if (a != null && b != null && b > a) intervalos.push([a, b])
   }
-  if (voltaAlmoco != null) {
-    if (saida != null) total += Math.max(0, saida - voltaAlmoco)
-    else if (agoraMin != null && saidaAlmoco != null) total += Math.max(0, agoraMin - voltaAlmoco)
-  } else if (saidaAlmoco != null && saida != null) {
-    total += Math.max(0, saida - saidaAlmoco - (ajustes.almocoMin || 0))
+
+  if (entrada != null) {
+    const sa = depoisDe(saidaAlmoco, entrada)
+    const va = depoisDe(voltaAlmoco, sa ?? entrada)
+    const s = depoisDe(saida, va ?? sa ?? entrada)
+    const agoraAjustado = depoisDe(agoraMin, entrada)
+    if (sa != null && va != null) {
+      empurrar(entrada, sa)
+      empurrar(va, s ?? agoraAjustado)
+    } else if (sa != null && s != null) {
+      empurrar(entrada, sa)
+      empurrar(sa + almoco, s)
+    } else if (va != null && s != null) {
+      empurrar(entrada, va - almoco)
+      empurrar(va, s)
+    } else if (s != null) {
+      const meio = (entrada + s) / 2
+      empurrar(entrada, meio - almoco / 2)
+      empurrar(meio + almoco / 2, s)
+    } else if (sa != null) {
+      empurrar(entrada, sa)
+      if (agoraAjustado != null) empurrar(sa + almoco, agoraAjustado)
+    } else if (agoraAjustado != null) {
+      empurrar(entrada, agoraAjustado)
+    }
+  } else if (voltaAlmoco != null) {
+    empurrar(voltaAlmoco, depoisDe(saida, voltaAlmoco) ?? depoisDe(agoraMin, voltaAlmoco))
+  }
+  return intervalos
+}
+
+/** Minutos de um intervalo dentro da janela noturna legal (22h–5h). */
+function minutosNoturnosDoIntervalo([a, b]: [number, number]): number {
+  let total = 0
+  for (const [ini, fim] of [
+    [0, 300],
+    [1320, 1740],
+    [2760, 3180],
+  ] as const) {
+    total += Math.max(0, Math.min(b, fim) - Math.max(a, ini))
   }
   return total
 }
@@ -324,7 +382,9 @@ export function calcularDia(
   const tipo: TipoDiaPonto =
     registro?.tipo ??
     (ajustes.folgas.includes(data) ? 'folga' : ajustes.feriados.includes(data) ? 'feriado' : 'trabalho')
-  const trabalhadoMin = minutosTrabalhados(ajustes, registro, data, agora)
+  const intervalos = intervalosTrabalhados(ajustes, registro, data, agora)
+  const trabalhadoMin = intervalos.reduce((a, [ini, fim]) => a + (fim - ini), 0)
+  const minutosNoturnos = intervalos.reduce((a, iv) => a + minutosNoturnosDoIntervalo(iv), 0)
   const esperadoMin = tipo === 'trabalho' && ehDiaDeJornada(ajustes, data) ? jornadaMin(ajustes) : 0
   const extraMin = Math.max(0, trabalhadoMin - esperadoMin)
   // Só cobra "faltando" com saída batida (dia ainda aberto não deve nada).
@@ -336,11 +396,32 @@ export function calcularDia(
       ? Math.max(0, entradaMin - entradaPrevistaMin)
       : 0
   const dow = diaDaSemana(data)
-  const percentualExtra =
+  const percentualExtra = Math.max(
+    0,
     dow === 0 || dow === 6 || ajustes.feriados.includes(data) || ajustes.folgas.includes(data)
-      ? ajustes.extraFimSemanaPct
-      : ajustes.extraDiaUtilPct
-  const valorHora = salarioNaData(ajustes, data) / (ajustes.divisor || 220)
+      ? ajustes.extraFimSemanaPct || 0
+      : ajustes.extraDiaUtilPct || 0,
+  )
+  const valorHora = salarioNaData(ajustes, data) / numeroPositivo(ajustes.divisor, 220)
+  // Adicional noturno: 20% sobre a hora reduzida de 52min30 (CLT art. 73).
+  // Por minuto de relógio noturno devido é valorHora × 1,2 × 60/52,5; a base
+  // (e a extra, no trecho extra) já paga valorHora (× 1+pct) por esse minuto,
+  // então o adicional é a diferença: valorHora × (1,2×8/7 − 1) por hora, com
+  // o percentual de extra incidindo sobre o trecho noturno que é extra
+  // (os últimos extraMin minutos trabalhados).
+  let restanteExtra = extraMin
+  let noturnosExtras = 0
+  for (let i = intervalos.length - 1; i >= 0 && restanteExtra > 0; i--) {
+    const [ini, fim] = intervalos[i]
+    const trecho: [number, number] = [Math.max(ini, fim - restanteExtra), fim]
+    noturnosExtras += minutosNoturnosDoIntervalo(trecho)
+    restanteExtra -= trecho[1] - trecho[0]
+  }
+  const fatorNoturno = 1.2 * (60 / 52.5) - 1
+  const valorAdicionalNoturno =
+    (valorHora / 60) *
+    fatorNoturno *
+    (minutosNoturnos - noturnosExtras + noturnosExtras * (1 + percentualExtra / 100))
   return {
     data,
     tipo,
@@ -351,9 +432,18 @@ export function calcularDia(
     atrasoMin,
     percentualExtra,
     valorHora,
-    valorExtra: (extraMin / 60) * valorHora * (1 + percentualExtra / 100),
-    // Falta desconta 1/30 do salário do dia (sem perda de DSR, como no app antigo).
-    descontoFalta: tipo === 'falta' ? salarioNaData(ajustes, data) / 30 : 0,
+    valorExtra:
+      (extraMin / 60) * valorHora * (1 + percentualExtra / 100) + valorAdicionalNoturno,
+    minutosNoturnos,
+    valorAdicionalNoturno,
+    // Falta em dia de jornada desconta 1/30 do salário (sem perda de DSR, como
+    // no app antigo). Falta marcada em folga/feriado/fim de semana não desconta:
+    // não havia jornada a cumprir.
+    descontoFalta:
+      tipo === 'falta' && ehDiaDeJornada(ajustes, data) ? salarioNaData(ajustes, data) / 30 : 0,
+    // Atraso/saída antecipada: tolerância de 10min/dia (CLT art. 58 §1º);
+    // passando dela, desconta o tempo faltante inteiro ao valor-hora normal.
+    descontoAtraso: faltandoMin > 10 ? (faltandoMin / 60) * valorHora : 0,
   }
 }
 
@@ -425,12 +515,15 @@ function extrasNoPeriodo(
   ate: string,
 ): ExtrasPeriodo {
   const resultado: ExtrasPeriodo = { extraMin: 0, valorExtra: 0, descontoFaltas: 0, dias: 0 }
-  for (const registro of registros) {
+  // Um registro por dia: duplicado na lista não paga a extra duas vezes (vale o último).
+  const porData = new Map<string, RegistroPonto>()
+  for (const registro of registros) porData.set(registro.data, registro)
+  for (const registro of porData.values()) {
     if (registro.data < de || registro.data > ate || registro.data < ajustes.dataInicio) continue
     const dia = calcularDia(ajustes, registro, registro.data)
     resultado.extraMin += dia.extraMin
     resultado.valorExtra += dia.valorExtra
-    resultado.descontoFaltas += dia.descontoFalta
+    resultado.descontoFaltas += dia.descontoFalta + dia.descontoAtraso
     resultado.dias++
   }
   return resultado
@@ -442,7 +535,10 @@ function impostos(ajustes: AjustesTrabalho, bruto: number): { inss: number; irrf
     ajustes.dependentesIrrf || 0,
     CONFIGURACAO_IMPOSTOS_PADRAO,
   )
-  return { inss: resultado.inss, irrf: resultado.irrf }
+  return {
+    inss: arredondarCentavos(resultado.inss),
+    irrf: arredondarCentavos(resultado.irrf),
+  }
 }
 
 export function calcularMes(
@@ -455,7 +551,7 @@ export function calcularMes(
   const dsr = periodo.valorExtra * razaoDsr(ajustes, competencia)
   const bruto = base + periodo.valorExtra + dsr - periodo.descontoFaltas
   const { inss, irrf } = impostos(ajustes, bruto)
-  const vt = (base * (ajustes.vtPct || 0)) / 100
+  const vt = (base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100 // teto legal de 6%
   return {
     competencia,
     base,
@@ -485,7 +581,9 @@ export function ganhoAcumuladoMes(
   hoje: string,
 ): { baseAcumulada: number; valorExtra: number; dsr: number; total: number } {
   const baseAcumulada = competencia > hoje.slice(0, 7) ? 0 : baseDoMes(ajustes, competencia, hoje)
-  const periodo = extrasNoPeriodo(ajustes, registros, `${competencia}-01`, hoje)
+  // Competência passada fecha no fim dela: extra do mês seguinte não entra aqui.
+  const ate = hoje < fimDoMes(competencia) ? hoje : fimDoMes(competencia)
+  const periodo = extrasNoPeriodo(ajustes, registros, `${competencia}-01`, ate)
   const dsr = periodo.valorExtra * razaoDsr(ajustes, competencia)
   return {
     baseAcumulada,
@@ -580,7 +678,7 @@ export function pagamentosDoMes(
     ajustes.dataInicio.slice(0, 7) === competencia && ajustes.dataInicio > dataAdiantamento
   const valorAdiantamento = comecouDepoisDoAdiantamento
     ? 0
-    : (referenciaAdiantamento * ajustes.pctAdiantamento) / 100
+    : (referenciaAdiantamento * Math.min(100, Math.max(0, ajustes.pctAdiantamento || 0))) / 100
   if (!comecouDepoisDoAdiantamento) {
     pagamentos.push({
       data: dataAdiantamento,
@@ -617,7 +715,7 @@ export function pagamentosDoMes(
   const dsrSalario = extrasSalario.valorExtra * razaoDsr(ajustes, competencia)
   const brutoFechado = mes.base + extrasSalario.valorExtra + dsrSalario - mes.descontoFaltas
   const { inss, irrf } = impostos(ajustes, brutoFechado)
-  const vt = (mes.base * (ajustes.vtPct || 0)) / 100
+  const vt = (mes.base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100
   pagamentos.push({
     data: dataSalario,
     competencia,
@@ -710,12 +808,13 @@ export function metaDoMes(
   freelancesNecessarios: number
 } {
   const mes = calcularMes(ajustes, registros, competencia)
-  const valorHora = salarioNaData(ajustes, fimDoMes(competencia)) / (ajustes.divisor || 220)
+  const valorHora = salarioNaData(ajustes, fimDoMes(competencia)) / numeroPositivo(ajustes.divisor, 220)
   const extraTipica =
     mes.diasUteisPeriodo * 2 * valorHora * (1 + ajustes.extraDiaUtilPct / 100)
   const brutoSugerido = mes.base + extraTipica + extraTipica * razaoDsr(ajustes, competencia)
   const { inss, irrf } = impostos(ajustes, brutoSugerido)
-  const liquidoProjetado = brutoSugerido - inss - irrf - (mes.base * (ajustes.vtPct || 0)) / 100
+  const liquidoProjetado =
+    brutoSugerido - inss - irrf - (mes.base * Math.min(6, Math.max(0, ajustes.vtPct || 0))) / 100
   const sugestao = Math.max(0, Math.floor(liquidoProjetado / 50) * 50)
   const meta = ajustes.metaMes && ajustes.metaMes > 0 ? ajustes.metaMes : sugestao
 

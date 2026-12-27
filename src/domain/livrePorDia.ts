@@ -103,8 +103,22 @@ function faturasRestantesDoCartao(
     }))
     .sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.competencia.localeCompare(b.competencia))
 
+  // Saldo inicial do cartão: devedor é fatura antiga já vencida (compromete o
+  // livre, mesmo sem lançamento); credor abate as faturas como pagamento.
+  if (conta.saldoInicial < 0) {
+    faturas.unshift({
+      contaId: conta.id!,
+      nome: conta.nome,
+      competencia: competenciaFatura(hojeIso, diaFechamento),
+      vencimento: hojeIso,
+      total: -conta.saldoInicial,
+    })
+  }
+
   // Pagamentos já feitos (até hoje) abatem as faturas mais antigas primeiro, vencidas inclusive.
-  let pagamentos = lancamentos
+  let pagamentos =
+    Math.max(0, conta.saldoInicial) +
+    lancamentos
     .filter(
       (l) =>
         l.status === 'realizado' &&
@@ -112,7 +126,7 @@ function faturasRestantesDoCartao(
         ((l.tipo === 'transferencia' && l.contaDestinoId === conta.id) ||
           (l.tipo === 'receita' && l.contaId === conta.id)),
     )
-    .reduce((acc, l) => acc + l.valor, 0)
+      .reduce((acc, l) => acc + l.valor, 0)
 
   for (const fatura of faturas) {
     if (pagamentos <= 0) break
@@ -142,7 +156,7 @@ function calcular(
       (l) =>
         l.status === 'previsto' &&
         l.tipo === 'receita' &&
-        l.data > hojeIso &&
+        l.data >= hojeIso && // de hoje ainda vai entrar; vencida, não conta
         idsComuns.has(l.contaId),
     )
     .sort((a, b) => a.data.localeCompare(b.data) || a.descricao.localeCompare(b.descricao))
@@ -235,9 +249,10 @@ export function simularCompra(
   resumo: ResumoLivre,
   valor: number,
 ): { pode: boolean; livreApos: number; livrePorDiaApos: number } {
-  const livreApos = arredondarCentavos(resumo.livre - valor)
+  const valorValido = Number.isFinite(valor) ? Math.max(0, valor) : 0
+  const livreApos = arredondarCentavos(resumo.livre - valorValido)
   return {
-    pode: valor <= resumo.livre,
+    pode: valorValido <= resumo.livre,
     livreApos,
     livrePorDiaApos: arredondarCentavos(livreApos / resumo.dias),
   }
@@ -264,7 +279,7 @@ export function simularAtraso(
     contas.filter((c) => contaElegivel(c) && c.tipo !== 'cartao').map((c) => c.id),
   )
   const ehReceitaFutura = (l: Lancamento) =>
-    l.status === 'previsto' && l.tipo === 'receita' && l.data > hojeIso && idsComuns.has(l.contaId)
+    l.status === 'previsto' && l.tipo === 'receita' && l.data >= hojeIso && idsComuns.has(l.contaId)
 
   if (!lancamentos.some(ehReceitaFutura)) {
     return { atual, cenario: atual, diferencaPorDia: 0 }
@@ -275,7 +290,7 @@ export function simularAtraso(
     ehReceitaFutura(l)
       ? {
           ...l,
-          data: adicionarDias(l.data, opts.diasAtraso),
+          data: adicionarDias(l.data, Math.max(0, Math.floor(Number.isFinite(opts.diasAtraso) ? opts.diasAtraso : 0))),
           valor: arredondarCentavos(l.valor * (1 - reducao / 100)),
         }
       : l,

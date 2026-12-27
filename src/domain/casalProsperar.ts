@@ -34,12 +34,12 @@ function numero(valor: number | undefined | null): number {
 
 /** Dinheiro não-negativo em centavos exatos. */
 function centavos(valor: number | undefined | null): number {
-  return Math.round(Math.max(0, numero(valor)) * 100)
+  return Math.round(arredondarCentavos(Math.max(0, numero(valor))) * 100)
 }
 
 /** Dinheiro que pode ser negativo (sobra, saldo), em centavos exatos. */
 function centavosComSinal(valor: number | undefined | null): number {
-  return Math.round(numero(valor) * 100)
+  return Math.round(arredondarCentavos(numero(valor)) * 100)
 }
 
 function reais(cent: number): number {
@@ -922,6 +922,10 @@ export function calcularAposentadoriaCasal(
   )
   const lacunaMensal = naoNegativo(numero(entrada.gastoMensalDesejado) - rendaPrevidenciariaMensal)
 
+  // Lacuna sacada no fim de cada mês (anuidade ordinária) e aporte também no
+  // fim de cada mês: as duas pontas usam a mesma convenção, sem um mês de
+  // rendimento fantasma entre elas. Taxa mensal é a equivalente da anual
+  // ((1+anual)^(1/12)-1), não anual/12.
   const patrimonioAlvo = valorPresenteAnuidade(
     lacunaMensal,
     Math.round(anosNa * 12),

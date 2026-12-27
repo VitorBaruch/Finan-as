@@ -35,6 +35,7 @@ export const SEQUENCIA_G: Record<string, string> = {
   o: '/orcamento',
   c: '/casal',
   f: '/fechamento',
+  i: '/investimentos',
   d: '/dre',
   b: '/balanco',
   l: '/lancamentos',

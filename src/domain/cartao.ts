@@ -1,9 +1,16 @@
 import type { Categoria, ContaFinanceira, Lancamento } from './types'
 import { formatMesAno } from './format'
+import { arredondarCentavos } from './dinheiro'
 
 /** Um cartão sem dia de fechamento configurado usa o mês calendário como fatura (comportamento simples). */
 export function fechamentoPadrao(conta: ContaFinanceira): number {
-  return conta.diaFechamentoFatura ?? 1
+  return diaDoMesValido(conta.diaFechamentoFatura, 1)
+}
+
+/** Dia do mês utilizável: inteiro entre 1 e 31 (configuração fora disso não desloca a fatura inteira). */
+function diaDoMesValido(dia: number | undefined, padrao: number): number {
+  if (dia == null || !Number.isFinite(dia)) return padrao
+  return Math.min(31, Math.max(1, Math.floor(dia)))
 }
 
 /**
@@ -12,7 +19,7 @@ export function fechamentoPadrao(conta: ContaFinanceira): number {
  */
 export function competenciaFatura(dataISO: string, diaFechamento: number): string {
   const [ano, mes, dia] = dataISO.split('-').map(Number)
-  if (dia <= diaFechamento) return `${ano}-${String(mes).padStart(2, '0')}`
+  if (dia <= diaDoMesValido(diaFechamento, 1)) return `${ano}-${String(mes).padStart(2, '0')}`
   const proximo = new Date(ano, mes, 1) // mes (1-based) já aponta pro próximo mês em índice 0-based
   return `${proximo.getFullYear()}-${String(proximo.getMonth() + 1).padStart(2, '0')}`
 }
@@ -22,7 +29,9 @@ export function competenciaFatura(dataISO: string, diaFechamento: number): strin
  * no ou antes do dia de fechamento, o vencimento é no mês seguinte ao fechamento (caso comum: fecha
  * dia 20, vence dia 5 do mês seguinte). Se for depois do fechamento, vence ainda no mesmo mês.
  */
-export function vencimentoFatura(competencia: string, diaVencimento: number, diaFechamento: number): string {
+export function vencimentoFatura(competencia: string, diaVencimentoBruto: number, diaFechamentoBruto: number): string {
+  const diaVencimento = diaDoMesValido(diaVencimentoBruto, 1)
+  const diaFechamento = diaDoMesValido(diaFechamentoBruto, 1)
   const [ano, mes] = competencia.split('-').map(Number)
   const mesVencimento = diaVencimento <= diaFechamento ? new Date(ano, mes, 1) : new Date(ano, mes - 1, 1)
   const ultimoDia = new Date(mesVencimento.getFullYear(), mesVencimento.getMonth() + 1, 0).getDate()
@@ -71,14 +80,16 @@ export function faturasDoCartao(conta: ContaFinanceira, lancamentos: Lancamento[
         cor: cat?.cor ?? '#94a3b8',
         total: 0,
       }
-      linha.total += l.valor
+      linha.total = arredondarCentavos(linha.total + l.valor)
       porCategoria.set(chave, linha)
     }
 
     return {
       competencia,
       competenciaLabel: formatMesAno(competencia),
-      total: itens.reduce((a, l) => a + l.valor, 0),
+      // Total é a soma das linhas já arredondadas: fatura e detalhe por categoria
+      // fecham no mesmo centavo, sem resíduo de ponto flutuante.
+      total: arredondarCentavos([...porCategoria.values()].reduce((a, l) => a + l.total, 0)),
       vencimento: vencimentoFatura(competencia, diaVencimento, diaFechamento),
       linhas: [...porCategoria.values()].sort((a, b) => b.total - a.total),
       lancamentos: itens.sort((a, b) => b.data.localeCompare(a.data)),

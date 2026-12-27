@@ -22,11 +22,11 @@ describe('projetarSaldoDiario (projeção)', () => {
     expect(pontos[1]).toMatchObject({ data: '2026-12-27', saidas: 200, entradas: 0 })
   })
 
-  it('previsto no passado não entra no saldo inicial', () => {
+  it('despesa prevista vencida compromete o saldo projetado', () => {
     const pontos = projetarSaldoDiario([conta], [
       lanc({ data: '2026-12-01', valor: 900, status: 'previsto' }),
     ], 1, hoje)
-    expect(pontos[0].saldoProjetado).toBe(1000)
+    expect(pontos[0].saldoProjetado).toBe(100) // 1.000 − 900 vencida
   })
 })
 

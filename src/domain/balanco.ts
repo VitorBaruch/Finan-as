@@ -101,9 +101,17 @@ export function calcularBalanco(
       }, 0),
   )
 
+  // Identidade ao centavo: cada total nasce da soma das partes já arredondadas
+  // e o PL é o resíduo (ativo − passivo), então ativo = passivo + PL sempre,
+  // sem o centavo de diferença que arredondar cada total por fora criava.
+  const ativoCirculante = arredondarCentavos(base.ativoCirculante)
+  const ativoNaoCirculante = arredondarCentavos(base.ativoNaoCirculante)
+  const ativoTotal = arredondarCentavos(ativoCirculante + ativoNaoCirculante)
+  const passivoNaoCirculante = arredondarCentavos(base.passivoNaoCirculante)
   const passivoCirculante = arredondarCentavos(base.passivoCirculante + previstasVencidas + previstasAVencer)
-  const passivoTotal = arredondarCentavos(passivoCirculante + base.passivoNaoCirculante)
-  const patrimonioLiquido = arredondarCentavos(base.ativoTotal - passivoTotal)
+  const passivoTotal = arredondarCentavos(passivoCirculante + passivoNaoCirculante)
+  const patrimonioLiquido = arredondarCentavos(ativoTotal - passivoTotal)
+  const itensPassivos = itensPassivosCirculantes(itens)
 
   const linhasAtivo: LinhaBalanco[] = [
     {
@@ -113,12 +121,12 @@ export function calcularBalanco(
     },
     {
       rotulo: 'Outros ativos de curto prazo',
-      valor: arredondarCentavos(base.ativoCirculante - base.disponibilidades),
+      valor: arredondarCentavos(ativoCirculante - arredondarCentavos(base.disponibilidades)),
       detalhe: 'Poupança, investimentos líquidos e itens de curto prazo',
     },
     {
       rotulo: 'Bens e investimentos de longo prazo',
-      valor: arredondarCentavos(base.ativoNaoCirculante),
+      valor: ativoNaoCirculante,
       detalhe: 'Imóveis, veículos e o que não vira dinheiro rápido',
     },
   ].filter((l) => l.valor !== 0)
@@ -131,7 +139,7 @@ export function calcularBalanco(
     },
     {
       rotulo: 'Faturas e saldos negativos',
-      valor: arredondarCentavos(base.passivoCirculante - itensPassivosCirculantes(itens)),
+      valor: arredondarCentavos(passivoCirculante - previstasVencidas - previstasAVencer - itensPassivos),
       detalhe: 'Cartão em aberto e conta no vermelho',
     },
     {
@@ -141,12 +149,12 @@ export function calcularBalanco(
     },
     {
       rotulo: 'Dívidas cadastradas de curto prazo',
-      valor: itensPassivosCirculantes(itens),
+      valor: itensPassivos,
       detalhe: 'Empréstimos e financiamentos do Patrimônio',
     },
     {
       rotulo: 'Dívidas de longo prazo',
-      valor: arredondarCentavos(base.passivoNaoCirculante),
+      valor: passivoNaoCirculante,
       detalhe: 'Financiamentos e empréstimos longos do Patrimônio',
     },
   ].filter((l) => l.valor !== 0)
@@ -164,11 +172,11 @@ export function calcularBalanco(
   })
 
   return {
-    ativoCirculante: arredondarCentavos(base.ativoCirculante),
-    ativoNaoCirculante: arredondarCentavos(base.ativoNaoCirculante),
-    ativoTotal: arredondarCentavos(base.ativoTotal),
+    ativoCirculante,
+    ativoNaoCirculante,
+    ativoTotal,
     passivoCirculante,
-    passivoNaoCirculante: arredondarCentavos(base.passivoNaoCirculante),
+    passivoNaoCirculante,
     passivoTotal,
     patrimonioLiquido,
     linhasAtivo,

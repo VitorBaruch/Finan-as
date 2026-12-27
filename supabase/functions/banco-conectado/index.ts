@@ -29,6 +29,18 @@
  * (regras_categorizacao) com titular = quem conectou. Cada execução
  * vira linha em banco_sincronizacoes, com erro honesto quando falha.
  *
+ * Ampliado em 2026-12-27 (migração 20261227_banco_conectado_ampliado.sql):
+ * a mesma sincronização também lê, quando o Passport liberar,
+ * GET /v2/investments?itemId= (+ /v2/investments/{id}/transactions),
+ * GET /bills?accountId= dos cartões, GET /loans?itemId= e
+ * GET /consents?itemId=. Investimento/fatura/empréstimo são POSIÇÃO
+ * (patrimônio/dívida) — NUNCA viram lançamento de receita/despesa, senão
+ * contaria duas vezes (a aplicação já saiu da conta, a compra já é
+ * transação do cartão). Endpoint opcional que recusa (empréstimo e
+ * consentimento não são prometidos no gratuito) vira aviso registrado,
+ * nunca derruba a sincronização principal. Identidade, categorização da
+ * Pluggy e Pix ficam fora: não são do Passport gratuito.
+ *
  * Limites honestos: o Passport atualiza o banco uma vez por dia — uma
  * transação pode levar até 1 dia para aparecer aqui. "Sincronizar
  * agora" relê o que a Pluggy já tem; não força o banco. Dados de
@@ -61,7 +73,104 @@ export interface ContaPluggy {
   balance?: number
   currencyCode?: string
   owner?: string | null
-  creditData?: { balanceDueDate?: string | null; balanceCloseDate?: string | null } | null
+  creditData?: {
+    level?: string | null
+    limit?: number | null
+    creditLimit?: number | null
+    availableCreditLimit?: number | null
+    availableLimit?: number | null
+    availableBalance?: number | null
+    minimumPayment?: number | null
+    balanceDueDate?: string | null
+    balanceCloseDate?: string | null
+  } | null
+}
+
+/** GET /v2/investments?itemId= — posição de investimento/previdência. */
+export interface InvestimentoPluggy {
+  id: string
+  name?: string
+  type?: string // MUTUAL_FUND | EQUITY | ETF | FIXED_INCOME | COE | SECURITY | OTHER
+  subtype?: string | null
+  code?: string | null
+  issuer?: string | null
+  balance?: number | null // líquido, o que vale hoje
+  amount?: number | null // bruto
+  amountProfit?: number | null
+  quantity?: number | null
+  value?: number | null // preço unitário
+  taxes?: number | null
+  status?: string | null
+  currencyCode?: string | null
+  date?: string | null
+  dueDate?: string | null
+  [chave: string]: unknown
+}
+
+/** GET /v2/investments/{id}/transactions — movimento da posição. */
+export interface MovimentoInvestimentoPluggy {
+  id: string
+  date?: string
+  description?: string | null
+  type?: string | null
+  amount?: number | null
+  quantity?: number | null
+  value?: number | null
+  currencyCode?: string | null
+  [chave: string]: unknown
+}
+
+/** GET /bills?accountId= — fatura do cartão. */
+export interface FaturaPluggy {
+  id?: string
+  dueDate?: string | null
+  closeDate?: string | null
+  totalAmount?: number | null
+  total?: number | null
+  minimumPaymentAmount?: number | null
+  minimumPayment?: number | null
+  financeCharges?: unknown
+  payments?: unknown
+  state?: string | null
+  status?: string | null
+  currencyCode?: string | null
+  [chave: string]: unknown
+}
+
+/** GET /loans?itemId= — empréstimo/financiamento (se o plano liberar). */
+export interface EmprestimoPluggy {
+  id: string
+  name?: string | null
+  type?: string | null
+  subtype?: string | null
+  balance?: number | null
+  outstandingBalance?: number | null
+  amount?: number | null
+  contractedAmount?: number | null
+  annualCet?: number | null
+  cet?: number | null
+  interestRate?: number | null
+  totalInstallments?: number | null
+  paidInstallments?: number | null
+  remainingInstallments?: number | null
+  installmentAmount?: number | null
+  nextDueDate?: string | null
+  date?: string | null
+  dueDate?: string | null
+  status?: string | null
+  currencyCode?: string | null
+  [chave: string]: unknown
+}
+
+/** GET /consents?itemId= — consentimento do Open Finance (se responder). */
+export interface ConsentimentoPluggy {
+  id?: string
+  status?: string | null
+  expiresAt?: string | null
+  expirationDate?: string | null
+  validUntil?: string | null
+  createdAt?: string | null
+  [chave: string]: unknown
 }
 
 export interface TransacaoPluggy {
@@ -498,6 +607,398 @@ export function saldoInicialContaNova(
 }
 
 // ---------------------------------------------------------------------------
+// Ampliado: investimentos, faturas, empréstimos, consentimento (2026-12-27)
+// Tudo aqui é POSIÇÃO (patrimônio/dívida). Nada vira lançamento de
+// receita/despesa — dupla contagem proibida (ver cabeçalho).
+// ---------------------------------------------------------------------------
+
+function numeroOuNulo(valor: unknown): number | null {
+  if (typeof valor !== 'number' && typeof valor !== 'string') return null
+  if (valor === '') return null
+  const n = typeof valor === 'string' ? Number(valor.replace(',', '.')) : valor
+  return Number.isFinite(n) ? n : null
+}
+
+function inteiroOuNulo(valor: unknown): number | null {
+  const n = numeroOuNulo(valor)
+  return n == null ? null : Math.round(n)
+}
+
+/** Data ISO (ou YYYY-MM-DD) → YYYY-MM-DD em São Paulo; inválida vira null. */
+export function dataOuNula(valor: string | null | undefined): string | null {
+  if (!valor) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor
+  const data = new Date(valor)
+  if (Number.isNaN(data.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(data)
+}
+
+export const TIPOS_INVESTIMENTO_PLUGGY = [
+  'MUTUAL_FUND',
+  'EQUITY',
+  'ETF',
+  'FIXED_INCOME',
+  'COE',
+  'SECURITY',
+  'OTHER',
+] as const
+
+export interface InvestimentoNormalizado {
+  pluggyId: string
+  nome: string
+  tipoPluggy: string
+  subtipoPluggy: string
+  codigo: string | null
+  emissor: string | null
+  saldoLiquido: number | null
+  valorBruto: number | null
+  lucro: number | null
+  quantidade: number | null
+  precoUnitario: number | null
+  impostos: number | null
+  moeda: string
+  statusPluggy: string
+  dataContratacao: string | null
+  dataVencimento: string | null
+}
+
+export function normalizarInvestimento(inv: InvestimentoPluggy): InvestimentoNormalizado {
+  const tipo = (inv.type ?? '').toUpperCase()
+  return {
+    pluggyId: inv.id,
+    nome: (inv.name || 'Investimento').slice(0, 300),
+    tipoPluggy: (TIPOS_INVESTIMENTO_PLUGGY as readonly string[]).includes(tipo) ? tipo : 'OTHER',
+    subtipoPluggy: (inv.subtype ?? '').slice(0, 100),
+    codigo: inv.code?.trim() ? inv.code.trim().slice(0, 100) : null,
+    emissor: inv.issuer?.trim() ? inv.issuer.trim().slice(0, 200) : null,
+    saldoLiquido: numeroOuNulo(inv.balance),
+    valorBruto: numeroOuNulo(inv.amount),
+    lucro: numeroOuNulo(inv.amountProfit),
+    quantidade: numeroOuNulo(inv.quantity),
+    precoUnitario: numeroOuNulo(inv.value),
+    impostos: numeroOuNulo(inv.taxes),
+    moeda: inv.currencyCode || 'BRL',
+    statusPluggy: (inv.status ?? '').slice(0, 100),
+    dataContratacao: dataOuNula(inv.date),
+    dataVencimento: dataOuNula(inv.dueDate),
+  }
+}
+
+export interface MovimentoInvestimentoNormalizado {
+  pluggyId: string
+  data: string
+  descricao: string
+  tipoPluggy: string
+  valor: number | null
+  quantidade: number | null
+  precoUnitario: number | null
+  moeda: string
+}
+
+export function normalizarMovimentoInvestimento(
+  mov: MovimentoInvestimentoPluggy,
+): MovimentoInvestimentoNormalizado | null {
+  const data = dataOuNula(mov.date)
+  if (!mov.id || !data) return null
+  return {
+    pluggyId: mov.id,
+    data,
+    descricao: (mov.description || mov.type || 'Movimento do investimento').slice(0, 500),
+    tipoPluggy: (mov.type ?? '').slice(0, 100),
+    valor: numeroOuNulo(mov.amount),
+    quantidade: numeroOuNulo(mov.quantity),
+    precoUnitario: numeroOuNulo(mov.value),
+    moeda: mov.currencyCode || 'BRL',
+  }
+}
+
+/**
+ * Soma um campo da Pluggy que pode vir como número, lista de
+ * {amount} ou objeto {totalAmount|amount} (financeCharges/payments
+ * variam por banco). Sem nada reconhecível, null — nunca inventa zero.
+ */
+export function somarCampoPluggy(valor: unknown): number | null {
+  const direto = numeroOuNulo(valor)
+  if (direto != null) return direto
+  if (Array.isArray(valor)) {
+    let soma = 0
+    let achou = false
+    for (const item of valor) {
+      const parcial =
+        numeroOuNulo((item as { amount?: unknown })?.amount) ??
+        numeroOuNulo((item as { totalAmount?: unknown })?.totalAmount) ??
+        numeroOuNulo(item)
+      if (parcial != null) {
+        soma += parcial
+        achou = true
+      }
+    }
+    return achou ? Math.round(soma * 100) / 100 : null
+  }
+  if (valor && typeof valor === 'object') {
+    return (
+      numeroOuNulo((valor as { totalAmount?: unknown }).totalAmount) ??
+      numeroOuNulo((valor as { amount?: unknown }).amount)
+    )
+  }
+  return null
+}
+
+export interface FaturaNormalizada {
+  pluggyId: string
+  vencimento: string | null
+  fechamento: string | null
+  total: number | null
+  minimo: number | null
+  encargos: number | null
+  pagamentos: number | null
+  paga: boolean
+  status: 'aberta' | 'vencida' | 'paga'
+  statusPluggy: string
+  moeda: string
+}
+
+/**
+ * Fatura normalizada. Paga = pagamentos cobrem o total (com folga de
+ * centavo) ou o banco diz PAID/CLOSED... só PAID conta como paga;
+ * fechada sem pagamento continua devendo. Sem id da Pluggy, a chave de
+ * dedup é conta+vencimento (uma fatura por vencimento).
+ */
+export function normalizarFatura(
+  fatura: FaturaPluggy,
+  pluggyAccountId: string,
+  hoje: string,
+): FaturaNormalizada {
+  const vencimento = dataOuNula(fatura.dueDate)
+  const total = numeroOuNulo(fatura.totalAmount) ?? numeroOuNulo(fatura.total)
+  const pagamentos = somarCampoPluggy(fatura.payments)
+  const statusPluggy = (fatura.state || fatura.status || '').slice(0, 100)
+  const paga =
+    /paid|paga/i.test(statusPluggy) ||
+    (total != null && total > 0 && pagamentos != null && pagamentos >= total - 0.005) ||
+    (total === 0 && pagamentos != null && pagamentos >= 0)
+  const status: FaturaNormalizada['status'] = paga
+    ? 'paga'
+    : vencimento && vencimento < hoje
+      ? 'vencida'
+      : 'aberta'
+  return {
+    pluggyId: fatura.id || `${pluggyAccountId}:${vencimento ?? 'sem-vencimento'}`,
+    vencimento,
+    fechamento: dataOuNula(fatura.closeDate),
+    total,
+    minimo: numeroOuNulo(fatura.minimumPaymentAmount) ?? numeroOuNulo(fatura.minimumPayment),
+    encargos: somarCampoPluggy(fatura.financeCharges),
+    pagamentos,
+    paga,
+    status,
+    statusPluggy,
+    moeda: fatura.currencyCode || 'BRL',
+  }
+}
+
+export interface EmprestimoNormalizado {
+  pluggyId: string
+  nome: string
+  tipoPluggy: string
+  subtipoPluggy: string
+  saldoDevedor: number | null
+  valorContratado: number | null
+  cetAnual: number | null
+  taxaJuros: number | null
+  parcelasTotal: number | null
+  parcelasPagas: number | null
+  parcelasRestantes: number | null
+  valorParcela: number | null
+  proximoVencimento: string | null
+  dataContratacao: string | null
+  dataVencimentoFinal: string | null
+  statusPluggy: string
+  moeda: string
+}
+
+export function normalizarEmprestimo(emp: EmprestimoPluggy): EmprestimoNormalizado {
+  const parcelasTotal = inteiroOuNulo(emp.totalInstallments)
+  const parcelasPagas = inteiroOuNulo(emp.paidInstallments)
+  let parcelasRestantes = inteiroOuNulo(emp.remainingInstallments)
+  if (parcelasRestantes == null && parcelasTotal != null && parcelasPagas != null) {
+    parcelasRestantes = Math.max(0, parcelasTotal - parcelasPagas)
+  }
+  return {
+    pluggyId: emp.id,
+    nome: (emp.name || 'Empréstimo').slice(0, 300),
+    tipoPluggy: (emp.type ?? '').slice(0, 100),
+    subtipoPluggy: (emp.subtype ?? '').slice(0, 100),
+    saldoDevedor: numeroOuNulo(emp.outstandingBalance) ?? numeroOuNulo(emp.balance),
+    valorContratado: numeroOuNulo(emp.contractedAmount) ?? numeroOuNulo(emp.amount),
+    cetAnual: numeroOuNulo(emp.annualCet) ?? numeroOuNulo(emp.cet),
+    taxaJuros: numeroOuNulo(emp.interestRate),
+    parcelasTotal,
+    parcelasPagas,
+    parcelasRestantes,
+    valorParcela: numeroOuNulo(emp.installmentAmount),
+    proximoVencimento: dataOuNula(emp.nextDueDate),
+    dataContratacao: dataOuNula(emp.date),
+    dataVencimentoFinal: dataOuNula(emp.dueDate),
+    statusPluggy: (emp.status ?? '').slice(0, 100),
+    moeda: emp.currencyCode || 'BRL',
+  }
+}
+
+export interface ConsentimentoNormalizado {
+  status: string
+  expiraEm: string | null // ISO
+  /** Dias até expirar (negativo = já expirou); null sem data. */
+  diasParaExpirar: number | null
+}
+
+/** Consentimento vigente: o autorizado mais recente; senão o mais recente. */
+export function normalizarConsentimento(
+  consentimentos: ConsentimentoPluggy[],
+  agora: Date = new Date(),
+): ConsentimentoNormalizado | null {
+  if (consentimentos.length === 0) return null
+  const expiracao = (c: ConsentimentoPluggy) => c.expiresAt || c.expirationDate || c.validUntil || null
+  const ordenados = [...consentimentos].sort((a, b) =>
+    String(b.createdAt ?? expiracao(b) ?? '').localeCompare(String(a.createdAt ?? expiracao(a) ?? '')),
+  )
+  const escolhido =
+    ordenados.find((c) => /authori[sz]ed|active|ativo/i.test(c.status ?? '')) ?? ordenados[0]
+  const bruto = expiracao(escolhido)
+  const expira = bruto ? new Date(bruto) : null
+  const expiraEm = expira && !Number.isNaN(expira.getTime()) ? expira.toISOString() : null
+  return {
+    status: (escolhido.status ?? '').slice(0, 100),
+    expiraEm,
+    diasParaExpirar: expiraEm
+      ? Math.floor((new Date(expiraEm).getTime() - agora.getTime()) / 86_400_000)
+      : null,
+  }
+}
+
+/** creditData do cartão com os nomes que a Pluggy usa (e apelidos). */
+export function extrairCreditData(conta: ContaPluggy): {
+  limiteCredito: number | null
+  limiteDisponivel: number | null
+  pagamentoMinimo: number | null
+  fechamentoEm: string | null
+  vencimentoEm: string | null
+} {
+  const cd = conta.creditData ?? {}
+  return {
+    limiteCredito: numeroOuNulo(cd.limit) ?? numeroOuNulo(cd.creditLimit),
+    limiteDisponivel:
+      numeroOuNulo(cd.availableCreditLimit) ??
+      numeroOuNulo(cd.availableLimit) ??
+      numeroOuNulo(cd.availableBalance),
+    pagamentoMinimo: numeroOuNulo(cd.minimumPayment),
+    fechamentoEm: dataOuNula(cd.balanceCloseDate),
+    vencimentoEm: dataOuNula(cd.balanceDueDate),
+  }
+}
+
+/**
+ * GET de lista da Pluggy seguindo `next` (cursor) ou page/totalPages,
+ * o que vier. Teto de 20 páginas. Erro vira exceção traduzida — quem
+ * chama decide se é fatal (contas/transações) ou aviso (opcionais).
+ */
+export async function buscarListaPluggy<T>(
+  buscar: Buscar,
+  apiKey: string,
+  caminho: string,
+): Promise<T[]> {
+  const todos: T[] = []
+  let url: string | null = `${PLUGGY_API}${caminho}`
+  for (let pagina = 0; url && pagina < 20; pagina++) {
+    const resposta = await buscar(url, { headers: { 'X-API-KEY': apiKey } })
+    if (!resposta.ok) throw new Error(await lerErroPluggy(resposta))
+    const corpo = (await resposta.json()) as {
+      results?: T[]
+      next?: string | null
+      page?: number
+      totalPages?: number
+    }
+    if (Array.isArray(corpo)) {
+      todos.push(...(corpo as T[]))
+      break
+    }
+    todos.push(...(corpo.results ?? []))
+    if (corpo.next) {
+      const separador = caminho.includes('?') ? '&' : '?'
+      url = corpo.next.startsWith('http')
+        ? corpo.next
+        : corpo.next.startsWith('/')
+          ? `${PLUGGY_API}${corpo.next}`
+          : corpo.next.startsWith('?')
+            ? `${PLUGGY_API}${caminho.split('?')[0]}${corpo.next}`
+            : `${PLUGGY_API}${caminho}${separador}${corpo.next}`
+    } else if (
+      typeof corpo.page === 'number' &&
+      typeof corpo.totalPages === 'number' &&
+      corpo.page < corpo.totalPages
+    ) {
+      const separador = caminho.includes('?') ? '&' : '?'
+      url = `${PLUGGY_API}${caminho}${separador}page=${corpo.page + 1}`
+    } else {
+      url = null
+    }
+  }
+  return todos
+}
+
+export const buscarInvestimentos = (buscar: Buscar, apiKey: string, itemId: string) =>
+  buscarListaPluggy<InvestimentoPluggy>(
+    buscar,
+    apiKey,
+    `/v2/investments?itemId=${encodeURIComponent(itemId)}`,
+  )
+
+export const buscarMovimentosInvestimento = (
+  buscar: Buscar,
+  apiKey: string,
+  investimentoId: string,
+) =>
+  buscarListaPluggy<MovimentoInvestimentoPluggy>(
+    buscar,
+    apiKey,
+    `/v2/investments/${encodeURIComponent(investimentoId)}/transactions`,
+  )
+
+export const buscarFaturas = (buscar: Buscar, apiKey: string, accountId: string) =>
+  buscarListaPluggy<FaturaPluggy>(buscar, apiKey, `/bills?accountId=${encodeURIComponent(accountId)}`)
+
+export const buscarEmprestimos = (buscar: Buscar, apiKey: string, itemId: string) =>
+  buscarListaPluggy<EmprestimoPluggy>(buscar, apiKey, `/loans?itemId=${encodeURIComponent(itemId)}`)
+
+export const buscarConsentimentos = (buscar: Buscar, apiKey: string, itemId: string) =>
+  buscarListaPluggy<ConsentimentoPluggy>(
+    buscar,
+    apiKey,
+    `/consents?itemId=${encodeURIComponent(itemId)}`,
+  )
+
+/**
+ * Endpoint opcional: se recusar (plano gratuito não promete empréstimo/
+ * consentimento), devolve o aviso e a sincronização segue. Nunca lança.
+ */
+export async function tentarOpcional<T>(
+  rotulo: string,
+  operacao: () => Promise<T>,
+): Promise<{ ok: true; dados: T } | { ok: false; aviso: string }> {
+  try {
+    return { ok: true, dados: await operacao() }
+  } catch (erro) {
+    const mensagem = erro instanceof Error ? erro.message : 'erro desconhecido'
+    return { ok: false, aviso: `${rotulo}: ${mensagem}` }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Handler (só roda no Deno do Supabase; nos testes este bloco não executa)
 // ---------------------------------------------------------------------------
 
@@ -518,6 +1019,9 @@ interface Contadores {
   conciliadas: number
   atualizadas: number
   ignoradas: number
+  investimentos: number
+  faturas: number
+  emprestimos: number
 }
 
 const deno = (globalThis as { Deno?: AmbienteDeno }).Deno
@@ -635,6 +1139,7 @@ if (deno?.serve) {
       contadores: Contadores,
       erro: string | null,
       iniciadaEm: string,
+      avisos: string[] = [],
     ) {
       try {
         await rest('banco_sincronizacoes', {
@@ -645,6 +1150,7 @@ if (deno?.serve) {
             status,
             ...contadores,
             erro: erro ? erro.slice(0, 500) : null,
+            avisos: avisos.length > 0 ? avisos.join(' · ').slice(0, 1000) : null,
             iniciada_em: iniciadaEm,
             finalizada_em: new Date().toISOString(),
           }),
@@ -675,10 +1181,19 @@ if (deno?.serve) {
     async function sincronizarUsuario(
       userId: string,
       origem: 'conexao' | 'manual' | 'agendado',
-    ): Promise<{ contadores: Contadores; erros: string[] }> {
+    ): Promise<{ contadores: Contadores; erros: string[]; avisos: string[] }> {
       const iniciadaEm = new Date().toISOString()
-      const contadores: Contadores = { novas: 0, conciliadas: 0, atualizadas: 0, ignoradas: 0 }
+      const contadores: Contadores = {
+        novas: 0,
+        conciliadas: 0,
+        atualizadas: 0,
+        ignoradas: 0,
+        investimentos: 0,
+        faturas: 0,
+        emprestimos: 0,
+      }
       const erros: string[] = []
+      const avisos: string[] = []
       try {
         const metas = await rest<
           { dono_dados_user_id: string; titular_nome: string; ativa: boolean }[]
@@ -787,6 +1302,9 @@ if (deno?.serve) {
             const lancamentosUsados = new Set(
               jaLigados.map((l) => Number(l.lancamento_id)).filter((n) => Number.isFinite(n)),
             )
+            // Contas sincronizadas neste item, para faturas do cartão depois.
+            const contasSincronizadas: { pluggyId: string; bancoContaId: string; tipo: string }[] =
+              []
 
             for (const contaPluggy of contasPluggy) {
               // Conta do banco já conhecida? Mantém o vínculo escolhido.
@@ -849,11 +1367,27 @@ if (deno?.serve) {
                     saldo: contaPluggy.balance ?? null,
                     moeda: contaPluggy.currencyCode || 'BRL',
                     conta_local_id: contaLocalId,
+                    // creditData do cartão (limite/disponível/mínimo/datas).
+                    ...(() => {
+                      const cd = extrairCreditData(contaPluggy)
+                      return {
+                        limite_credito: cd.limiteCredito,
+                        limite_disponivel: cd.limiteDisponivel,
+                        pagamento_minimo: cd.pagamentoMinimo,
+                        fechamento_em: cd.fechamentoEm,
+                        vencimento_em: cd.vencimentoEm,
+                      }
+                    })(),
                     atualizada_em: new Date().toISOString(),
                   }),
                 },
               )
               const bancoContaId = contasBanco[0].id
+              contasSincronizadas.push({
+                pluggyId: contaPluggy.id,
+                bancoContaId,
+                tipo: contaPluggy.type,
+              })
 
               const transacoes = (await buscarTodasTransacoes(fetch, apiKey, contaPluggy.id, dateFrom))
                 .map(normalizarTransacao)
@@ -998,6 +1532,238 @@ if (deno?.serve) {
               }
             }
 
+            // --- Ampliado: posição (investimentos/faturas/empréstimos/
+            // consentimento). Cada parte é opcional e isolada: recusou ou
+            // quebrou, vira aviso e a sincronização principal segue.
+            // Nada aqui cria lançamento (dupla contagem proibida). ---
+            const hoje = dataOuNula(new Date().toISOString()) ?? ''
+            const baseAmpliado = {
+              conexao_id: conexao.id,
+              user_id: userId,
+              dono_dados_user_id: donoDados,
+            }
+
+            const invResultado = await tentarOpcional(
+              `${instituicao} investimentos`,
+              async () => {
+                const investimentos = await buscarInvestimentos(fetch, apiKey, itemId)
+                const vistos: string[] = []
+                for (const bruto of investimentos) {
+                  if (!bruto.id) continue
+                  const inv = normalizarInvestimento(bruto)
+                  vistos.push(inv.pluggyId)
+                  const linhas = await rest<{ id: string }[]>(
+                    'banco_investimentos?on_conflict=user_id,pluggy_investment_id',
+                    {
+                      method: 'POST',
+                      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+                      body: JSON.stringify({
+                        ...baseAmpliado,
+                        pluggy_investment_id: inv.pluggyId,
+                        nome: inv.nome,
+                        tipo_pluggy: inv.tipoPluggy,
+                        subtipo_pluggy: inv.subtipoPluggy,
+                        codigo: inv.codigo,
+                        emissor: inv.emissor,
+                        saldo_liquido: inv.saldoLiquido,
+                        valor_bruto: inv.valorBruto,
+                        lucro: inv.lucro,
+                        quantidade: inv.quantidade,
+                        preco_unitario: inv.precoUnitario,
+                        impostos: inv.impostos,
+                        moeda: inv.moeda,
+                        status_pluggy: inv.statusPluggy,
+                        data_contratacao: inv.dataContratacao,
+                        data_vencimento: inv.dataVencimento,
+                        presente: true,
+                        detalhes: {},
+                        atualizada_em: new Date().toISOString(),
+                      }),
+                    },
+                  )
+                  contadores.investimentos++
+                  // Movimentos da posição (também opcionais, um a um).
+                  const movResultado = await tentarOpcional(
+                    `${instituicao} movimentos de ${inv.nome}`,
+                    async () => {
+                      const movimentos = await buscarMovimentosInvestimento(
+                        fetch,
+                        apiKey,
+                        inv.pluggyId,
+                      )
+                      for (const brutoMov of movimentos) {
+                        const mov = normalizarMovimentoInvestimento(brutoMov)
+                        if (!mov) continue
+                        await rest(
+                          'banco_investimento_movimentos?on_conflict=user_id,pluggy_transaction_id',
+                          {
+                            method: 'POST',
+                            headers: { Prefer: 'resolution=merge-duplicates' },
+                            body: JSON.stringify({
+                              ...baseAmpliado,
+                              investimento_id: linhas[0].id,
+                              pluggy_transaction_id: mov.pluggyId,
+                              data: mov.data,
+                              descricao: mov.descricao,
+                              tipo_pluggy: mov.tipoPluggy,
+                              valor: mov.valor,
+                              quantidade: mov.quantidade,
+                              preco_unitario: mov.precoUnitario,
+                              moeda: mov.moeda,
+                              detalhes: {},
+                              atualizada_em: new Date().toISOString(),
+                            }),
+                          },
+                        )
+                      }
+                    },
+                  )
+                  if (!movResultado.ok) avisos.push(movResultado.aviso)
+                }
+                // Posição que sumiu da resposta: presente=false (histórico fica).
+                if (vistos.length > 0) {
+                  await rest(
+                    `banco_investimentos?conexao_id=eq.${conexao.id}` +
+                      `&pluggy_investment_id=not.in.(${vistos.map(encodeURIComponent).join(',')})`,
+                    {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        presente: false,
+                        atualizada_em: new Date().toISOString(),
+                      }),
+                    },
+                  )
+                } else {
+                  await rest(`banco_investimentos?conexao_id=eq.${conexao.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      presente: false,
+                      atualizada_em: new Date().toISOString(),
+                    }),
+                  })
+                }
+              },
+            )
+            if (!invResultado.ok) avisos.push(invResultado.aviso)
+
+            for (const contaCartao of contasSincronizadas.filter((c) => c.tipo === 'CREDIT')) {
+              const faturaResultado = await tentarOpcional(
+                `${instituicao} faturas do cartão`,
+                async () => {
+                  const faturas = await buscarFaturas(fetch, apiKey, contaCartao.pluggyId)
+                  for (const bruto of faturas) {
+                    const fatura = normalizarFatura(bruto, contaCartao.pluggyId, hoje)
+                    await rest('banco_faturas?on_conflict=user_id,pluggy_bill_id', {
+                      method: 'POST',
+                      headers: { Prefer: 'resolution=merge-duplicates' },
+                      body: JSON.stringify({
+                        ...baseAmpliado,
+                        banco_conta_id: contaCartao.bancoContaId,
+                        pluggy_bill_id: fatura.pluggyId,
+                        vencimento: fatura.vencimento,
+                        fechamento: fatura.fechamento,
+                        total: fatura.total,
+                        minimo: fatura.minimo,
+                        encargos: fatura.encargos,
+                        pagamentos: fatura.pagamentos,
+                        paga: fatura.paga,
+                        status: fatura.status,
+                        status_pluggy: fatura.statusPluggy,
+                        moeda: fatura.moeda,
+                        detalhes: {},
+                        atualizada_em: new Date().toISOString(),
+                      }),
+                    })
+                    contadores.faturas++
+                  }
+                },
+              )
+              if (!faturaResultado.ok) avisos.push(faturaResultado.aviso)
+            }
+
+            const empResultado = await tentarOpcional(
+              `${instituicao} empréstimos`,
+              async () => {
+                const emprestimos = await buscarEmprestimos(fetch, apiKey, itemId)
+                const vistos: string[] = []
+                for (const bruto of emprestimos) {
+                  if (!bruto.id) continue
+                  const emp = normalizarEmprestimo(bruto)
+                  vistos.push(emp.pluggyId)
+                  await rest('banco_emprestimos?on_conflict=user_id,pluggy_loan_id', {
+                    method: 'POST',
+                    headers: { Prefer: 'resolution=merge-duplicates' },
+                    body: JSON.stringify({
+                      ...baseAmpliado,
+                      pluggy_loan_id: emp.pluggyId,
+                      nome: emp.nome,
+                      tipo_pluggy: emp.tipoPluggy,
+                      subtipo_pluggy: emp.subtipoPluggy,
+                      saldo_devedor: emp.saldoDevedor,
+                      valor_contratado: emp.valorContratado,
+                      cet_anual: emp.cetAnual,
+                      taxa_juros: emp.taxaJuros,
+                      parcelas_total: emp.parcelasTotal,
+                      parcelas_pagas: emp.parcelasPagas,
+                      parcelas_restantes: emp.parcelasRestantes,
+                      valor_parcela: emp.valorParcela,
+                      proximo_vencimento: emp.proximoVencimento,
+                      data_contratacao: emp.dataContratacao,
+                      data_vencimento_final: emp.dataVencimentoFinal,
+                      status_pluggy: emp.statusPluggy,
+                      moeda: emp.moeda,
+                      presente: true,
+                      detalhes: {},
+                      atualizada_em: new Date().toISOString(),
+                    }),
+                  })
+                  contadores.emprestimos++
+                }
+                const filtroVistos =
+                  vistos.length > 0
+                    ? `&pluggy_loan_id=not.in.(${vistos.map(encodeURIComponent).join(',')})`
+                    : ''
+                await rest(`banco_emprestimos?conexao_id=eq.${conexao.id}${filtroVistos}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    presente: false,
+                    atualizada_em: new Date().toISOString(),
+                  }),
+                })
+              },
+            )
+            if (!empResultado.ok) avisos.push(empResultado.aviso)
+
+            const consentResultado = await tentarOpcional(
+              `${instituicao} consentimento`,
+              async () => {
+                const consentimentos = await buscarConsentimentos(fetch, apiKey, itemId)
+                const consentimento = normalizarConsentimento(consentimentos)
+                if (!consentimento) return
+                await rest(`banco_conexoes?id=eq.${conexao.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    consentimento_status: consentimento.status || null,
+                    consentimento_expira_em: consentimento.expiraEm,
+                    consentimento_atualizado_em: new Date().toISOString(),
+                  }),
+                })
+                if (consentimento.diasParaExpirar != null && consentimento.diasParaExpirar < 0) {
+                  avisos.push(
+                    `${instituicao}: o consentimento do Open Finance expirou. Renove no Passport (Carteira).`,
+                  )
+                } else if (
+                  consentimento.diasParaExpirar != null &&
+                  consentimento.diasParaExpirar <= 30
+                ) {
+                  avisos.push(
+                    `${instituicao}: o consentimento do Open Finance vence em ${consentimento.diasParaExpirar} dia(s). Renove no Passport (Carteira) para não parar de sincronizar.`,
+                  )
+                }
+              },
+            )
+            if (!consentResultado.ok) avisos.push(consentResultado.aviso)
+
             const statusItem = (item.status ?? '').toUpperCase()
             const itemComErro = statusItem === 'LOGIN_ERROR' || statusItem === 'ERROR'
             await rest(`banco_conexoes?id=eq.${conexao.id}`, {
@@ -1049,8 +1815,9 @@ if (deno?.serve) {
         contadores,
         erros.length > 0 ? erros.join(' · ') : null,
         iniciadaEm,
+        avisos,
       )
-      return { contadores, erros }
+      return { contadores, erros, avisos }
     }
 
     try {
@@ -1122,6 +1889,7 @@ if (deno?.serve) {
           ok: resultado.erros.length === 0,
           ...resultado.contadores,
           erros: resultado.erros,
+          avisos: resultado.avisos,
         })
       }
 
@@ -1131,6 +1899,7 @@ if (deno?.serve) {
           ok: resultado.erros.length === 0,
           ...resultado.contadores,
           erros: resultado.erros,
+          avisos: resultado.avisos,
         })
       }
 

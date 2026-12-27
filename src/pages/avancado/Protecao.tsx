@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
-import { resumirProtecao } from '../../domain/avancadoProtecao'
+import {
+  resumirProtecao,
+  type ProtecaoAvancadoEstendido,
+} from '../../domain/avancadoProtecao'
 import {
   ROTULO_TIPO_SEGURO,
   type BemAvancado,
@@ -17,7 +20,7 @@ import { useEstadoAvancado } from '../../cloud/avancado'
 
 export default function ProtecaoAvancado() {
   const { estado, atualizar } = useEstadoAvancado()
-  const p = estado.protecao
+  const p = estado.protecao as ProtecaoAvancadoEstendido
   const r = useMemo(() => resumirProtecao(p, hojeISO()), [p])
   const [seguro, setSeguro] = useState<Omit<SeguroAvancado, 'id'>>({
     tipo: 'vida', seguradora: '', pessoa: '', capital: 0, premioMensal: 0,
@@ -29,8 +32,12 @@ export default function ProtecaoAvancado() {
   const [doc, setDoc] = useState<Omit<DocumentoAvancado, 'id'>>({
     nome: '', ondeEsta: '', quemSabe: '',
   })
-  const set = (patch: Partial<ProtecaoAvancado>) =>
-    atualizar((e) => ({ ...e, protecao: { ...e.protecao, ...patch } }))
+  // Premissas extras são opcionais e viajam no mesmo objeto salvo.
+  const set = (patch: Partial<ProtecaoAvancadoEstendido>) =>
+    atualizar((e) => ({
+      ...e,
+      protecao: { ...e.protecao, ...patch } as ProtecaoAvancado,
+    }))
 
   return (
     <div className="space-y-4">
@@ -57,6 +64,8 @@ export default function ProtecaoAvancado() {
           { rotulo: 'Seguro de vida atual', valor: formatBRL(r.capitalVidaTotal) },
           { rotulo: 'Prêmios por mês', valor: formatBRL(r.premioMensalTotal) },
           { rotulo: 'Bens inventariados', valor: formatBRL(r.totalBens) },
+          { rotulo: 'Invalidez que falta', valor: formatBRL(r.gapInvalidez) },
+          { rotulo: 'ITCMD + inventário (estimativa)', valor: formatBRL(r.sucessao.totalCustosSucessao) },
         ]}
       />
 
@@ -86,7 +95,43 @@ export default function ProtecaoAvancado() {
           <CampoNumero rotulo="Dívidas a quitar (R$)" valor={p.dividasAQuitar} aoMudar={(dividasAQuitar) => set({ dividasAQuitar })} />
           <CampoNumero rotulo="Custos finais/objetivos (R$)" valor={p.custosFinais} aoMudar={(custosFinais) => set({ custosFinais })} />
           <CampoNumero rotulo="Recursos que a família já tem (R$)" valor={p.recursosDisponiveis} aoMudar={(recursosDisponiveis) => set({ recursosDisponiveis })} />
+          <CampoNumero rotulo="Desconto real do capital (% ao ano, 0 = soma simples)" valor={p.taxaDescontoRealAnualPct ?? 0} aoMudar={(taxaDescontoRealAnualPct) => set({ taxaDescontoRealAnualPct })} />
         </Grade>
+        <p className="text-sm text-ink-secondary">
+          Invalidez: capital necessário de {formatBRL(r.capitalNecessarioInvalidez)},
+          cobertura atual de {formatBRL(r.capitalInvalidezTotal)} —{' '}
+          {r.gapInvalidez > 0
+            ? <>faltam <strong className="text-ink">{formatBRL(r.gapInvalidez)}</strong>.</>
+            : 'a cobertura cadastrada alcança a necessidade informada.'}
+        </p>
+        <Grade>
+          <CampoNumero rotulo="Necessidade na invalidez (R$/mês, 0 = igual à da família)" valor={p.necessidadeInvalidezMensal ?? 0} aoMudar={(necessidadeInvalidezMensal) => set({ necessidadeInvalidezMensal })} />
+          <CampoNumero rotulo="Benefício na invalidez (R$/mês, INSS etc.)" valor={p.beneficioInvalidezMensal ?? 0} aoMudar={(beneficioInvalidezMensal) => set({ beneficioInvalidezMensal })} />
+          <CampoNumero rotulo="Anos de necessidade na invalidez" valor={p.anosInvalidez ?? p.anosDependencia} passo="1" aoMudar={(anosInvalidez) => set({ anosInvalidez })} />
+          <CampoNumero rotulo="Custos de adaptação/tratamento (R$)" valor={p.custosAdaptacaoInvalidez ?? 0} aoMudar={(custosAdaptacaoInvalidez) => set({ custosAdaptacaoInvalidez })} />
+        </Grade>
+      </Secao>
+
+      <Secao titulo="Sucessão: ITCMD e inventário (estimativa)" apoio="Alíquota varia por estado e pode ser progressiva (teto constitucional de 8%). Premissas editáveis — confira a tabela do seu estado.">
+        <Grade>
+          <CampoNumero rotulo="Alíquota efetiva do ITCMD (%)" valor={p.aliquotaItcmdPct ?? 4} aoMudar={(aliquotaItcmdPct) => set({ aliquotaItcmdPct })} />
+          <CampoNumero rotulo="Base do ITCMD (R$, 0 = bens + recursos − dívidas)" valor={p.baseItcmdManual ?? 0} aoMudar={(baseItcmdManual) => set({ baseItcmdManual })} />
+          <CampoNumero rotulo="Custos de inventário (% da base)" valor={p.custosInventarioPct ?? 0} aoMudar={(custosInventarioPct) => set({ custosInventarioPct })} />
+          <CampoNumero rotulo="Custos de inventário fixos (R$)" valor={p.custosInventarioFixo ?? 0} aoMudar={(custosInventarioFixo) => set({ custosInventarioFixo })} />
+        </Grade>
+        <p className="text-sm text-ink-secondary">
+          Base de {formatBRL(r.sucessao.baseItcmd)} × {r.sucessao.aliquotaItcmdPct.toLocaleString('pt-BR')}%
+          {r.sucessao.aliquotaLimitadaAoTeto ? ' (limitada ao teto de 8%)' : ''} = ITCMD estimado de{' '}
+          {formatBRL(r.sucessao.itcmdEstimado)}; inventário estimado de{' '}
+          {formatBRL(r.sucessao.custosInventario)}. Líquido estimado para a família:{' '}
+          <strong className="text-ink">{formatBRL(r.sucessao.liquidoEstimadoParaFamilia)}</strong>{' '}
+          (bens + recursos − dívidas − ITCMD − inventário).
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-ink-secondary">
+          {r.premissas.map((premissa) => (
+            <li key={premissa}>{premissa}</li>
+          ))}
+        </ul>
       </Secao>
 
       <Secao titulo="Seguros" apoio="Apólice, capital e beneficiário — sem número completo de apólice." aberta={p.seguros.length === 0}>
@@ -210,7 +255,7 @@ export default function ProtecaoAvancado() {
           Adicionar documento
         </button>
       </Secao>
-      <AvisoEstimativa texto="A conta do capital é estimativa pelo método das necessidades, sem desconto do tempo. Inventário não substitui testamento nem orientação jurídica — ele só garante que a família encontre tudo." />
+      <AvisoEstimativa texto="A conta do capital é estimativa pelo método das necessidades, com as premissas da tela. ITCMD e custos de inventário são estimativas por alíquota editável. Nada aqui substitui testamento nem orientação jurídica — o inventário só garante que a família encontre tudo." />
     </div>
   )
 }

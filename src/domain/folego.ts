@@ -9,6 +9,7 @@ import { adicionarDias, chaveMes, hojeISO } from './format'
 import { saldoConta } from './reports'
 import { arredondarCentavos } from './dinheiro'
 import { moedaDaConta } from './moeda'
+import { competenciaFatura, fechamentoPadrao, vencimentoFatura } from './cartao'
 
 /**
  * "Fôlego do mês": quanto precisa ter guardado para passar o mês sem faltar.
@@ -99,15 +100,27 @@ function mesesFechados(hoje: Date, n: number): string[] {
 }
 
 /** Data da próxima ocorrência de um dia do mês dentro da janela (hoje..hoje+30). */
-function ocorrenciaNaJanela(diaDoMes: number, hoje: Date, hojeIso: string, fimIso: string): string | null {
+function ocorrenciasNaJanela(diaDoMes: number, hoje: Date, hojeIso: string, fimIso: string): string[] {
+  // Pode haver duas ocorrências na janela de 30 dias (ex.: dia 5 em fevereiro:
+  // 05/02 e 05/03 caem os dois) — necessidade de caixa conta as duas.
+  const datas: string[] = []
   for (const desloc of [0, 1]) {
     const ano = hoje.getFullYear()
     const mes = hoje.getMonth() + desloc
     const ultimoDia = new Date(ano, mes + 1, 0).getDate()
-    const data = hojeISO(new Date(ano, mes, Math.min(diaDoMes, ultimoDia)))
-    if (data >= hojeIso && data <= fimIso) return data
+    const dia = Math.min(Math.max(1, Math.floor(diaDoMes) || 1), ultimoDia)
+    const data = hojeISO(new Date(ano, mes, dia))
+    if (data >= hojeIso && data <= fimIso) datas.push(data)
   }
-  return null
+  return datas
+}
+
+/** Parcelada cuja última parcela já passou não é mais conta fixa do mês. */
+function fixaVigente(r: LancamentoRecorrente, hoje: Date): boolean {
+  if (!r.totalParcelas || r.totalParcelas <= 0) return true
+  const [ano, mes] = r.dataInicio.split('-').map(Number)
+  const parcelaDoMesAtual = (hoje.getFullYear() - ano) * 12 + (hoje.getMonth() + 1 - mes) + 1
+  return parcelaDoMesAtual <= r.totalParcelas
 }
 
 export function calcularFolego(
@@ -129,7 +142,23 @@ export function calcularFolego(
   )
 
   // Contas fixas: recorrentes ativas de despesa em conta elegível.
-  const fixas = recorrentes.filter((r) => r.ativo && r.tipo === 'despesa' && idsElegiveis.has(r.contaId))
+  const fixas = recorrentes.filter(
+    (r) => r.ativo && r.tipo === 'despesa' && idsElegiveis.has(r.contaId) && fixaVigente(r, hoje),
+  )
+  const idsFixas = new Set(fixas.map((r) => r.id))
+  const contaPorId = new Map(contas.map((c) => [c.id, c]))
+  // Despesa de cartão só sai do caixa no vencimento da fatura da competência dela,
+  // não na data da compra/parcela — senão o fôlego antecipa a fatura inteira.
+  const dataSaida = (contaId: number, data: string): string => {
+    const conta = contaPorId.get(contaId)
+    if (!conta || conta.tipo !== 'cartao') return data
+    const fechamento = fechamentoPadrao(conta)
+    return vencimentoFatura(
+      competenciaFatura(data, fechamento),
+      conta.diaVencimentoFatura ?? fechamento,
+      fechamento,
+    )
+  }
   const contasFixasMes = arredondarCentavos(fixas.reduce((a, r) => a + r.valor, 0))
 
   // Variável essencial: média dos últimos meses fechados.
@@ -151,7 +180,14 @@ export function calcularFolego(
     variavelEssencialMes = arredondarCentavos(totalEssencial / mesesComMovimento)
     fonteVariavel = 'media-essencial'
   } else if (orcamentos.length > 0) {
-    const idsDespesa = new Set(categorias.filter((c) => c.tipo === 'despesa').map((c) => c.id))
+    // Limite de categoria que já é conta fixa fica fora: a fixa já entrou acima
+    // e somar o teto dela de novo contaria o aluguel duas vezes.
+    const idsCategoriasFixas = new Set(fixas.map((r) => r.categoriaId))
+    const idsDespesa = new Set(
+      categorias
+        .filter((c) => c.tipo === 'despesa' && !(c.id != null && idsCategoriasFixas.has(c.id)))
+        .map((c) => c.id),
+    )
     variavelEssencialMes = arredondarCentavos(
       orcamentos.filter((o) => idsDespesa.has(o.categoriaId)).reduce((a, o) => a + o.valorLimite, 0),
     )
@@ -168,8 +204,11 @@ export function calcularFolego(
     mapa.set(data, (mapa.get(data) ?? 0) + valor)
 
   for (const r of fixas) {
-    const data = ocorrenciaNaJanela(r.diaDoMes, hoje, hojeIso, fimIso)
-    if (data) somar(saidasPorDia, data, r.valor)
+    for (const data of ocorrenciasNaJanela(r.diaDoMes, hoje, hojeIso, fimIso)) {
+      const saida = dataSaida(r.contaId, data)
+      if (saida >= hojeIso && saida <= fimIso) somar(saidasPorDia, saida, r.valor)
+      else if (saida < hojeIso) somar(saidasPorDia, hojeIso, r.valor) // fatura já vencida
+    }
   }
   if (variavelEssencialMes > 0) {
     const porDia = variavelEssencialMes / JANELA_DIAS
@@ -178,9 +217,14 @@ export function calcularFolego(
   // Despesas previstas já lançadas (fora recorrência, que já entrou como fixa).
   let previstasExtras30d = 0
   for (const l of lancamentos) {
-    if (l.status !== 'previsto' || l.tipo !== 'despesa' || l.recorrenteId || !idsElegiveis.has(l.contaId)) continue
-    if (l.data > fimIso) continue
-    somar(saidasPorDia, l.data < hojeIso ? hojeIso : l.data, l.valor)
+    if (l.status !== 'previsto' || l.tipo !== 'despesa' || !idsElegiveis.has(l.contaId)) continue
+    // Prevista futura gerada por fixa vigente já entrou como fixa; a vencida é
+    // a ocorrência passada ainda não paga (a fixa da janela é a próxima) e a de
+    // recorrência inativa/encerrada continua sendo conta a pagar: entram aqui.
+    if (l.recorrenteId != null && idsFixas.has(l.recorrenteId) && l.data >= hojeIso) continue
+    const saida = dataSaida(l.contaId, l.data)
+    if (saida > fimIso) continue
+    somar(saidasPorDia, saida < hojeIso ? hojeIso : saida, l.valor)
     previstasExtras30d += l.valor
   }
   previstasExtras30d = arredondarCentavos(previstasExtras30d)
@@ -188,7 +232,7 @@ export function calcularFolego(
   let receitasPrevistas30d = 0
   for (const l of lancamentos) {
     if (l.status !== 'previsto' || l.tipo !== 'receita' || !idsComuns.has(l.contaId)) continue
-    if (l.data <= hojeIso || l.data > fimIso) continue
+    if (l.data < hojeIso || l.data > fimIso) continue // de hoje entra; vencida não
     somar(entradasPorDia, l.data, l.valor)
     receitasPrevistas30d += l.valor
   }
@@ -223,7 +267,8 @@ export function calcularFolego(
     }
   })
 
-  const diasFolego = custoDia > 0 ? Math.max(0, Math.floor(saldoDisponivel / custoDia)) : 0
+  // Sem usar o custoDia arredondado: custo de R$ 1/mês viraria 0,03/dia e 33 dias de fôlego.
+  const diasFolego = custoMes > 0 ? Math.max(0, Math.floor(saldoDisponivel / (custoMes / JANELA_DIAS))) : 0
   const mesesFolego = custoMes > 0 ? arredondarCentavos(Math.max(0, saldoDisponivel) / custoMes) : 0
 
   // Sobra média mensal dos meses fechados com movimento.

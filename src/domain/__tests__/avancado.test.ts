@@ -108,7 +108,7 @@ describe('IRPF', () => {
     })
     expect(r.melhor).toBe('completa')
     expect(r.completa.baseCalculo).toBe(90000)
-    expect(r.simplificada.desconto).toBe(16754.34) // teto, não 20% cheio
+    expect(r.simplificada.desconto).toBe(17640) // teto 2026, não 20% cheio
     expect(r.economiaDaMelhor).toBeGreaterThan(0)
     expect(r.avisos.join(' ')).toContain('não é um contador')
   })

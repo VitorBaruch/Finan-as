@@ -31,6 +31,7 @@ describe('atalhos de teclado', () => {
     expect(classificarTecla({ ...base, key: 'g' })).toEqual({ tipo: 'aguardar-sequencia' })
     expect(classificarTecla({ ...base, key: 'h', sequenciaG: true })).toEqual({ tipo: 'navegar', rota: '/' })
     expect(classificarTecla({ ...base, key: 'v', sequenciaG: true })).toEqual({ tipo: 'navegar', rota: '/vencimentos' })
+    expect(classificarTecla({ ...base, key: 'i', sequenciaG: true })).toEqual({ tipo: 'navegar', rota: '/investimentos' })
     expect(classificarTecla({ ...base, key: 'z', sequenciaG: true })).toBeNull()
   })
 

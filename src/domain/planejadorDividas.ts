@@ -36,6 +36,10 @@ import { apenasContasBRL, converterParaBRL, moedaDaConta } from './moeda'
  *   o mês seguinte ao da referência.
  */
 
+function finito(valor: number | undefined | null): number {
+  return typeof valor === 'number' && Number.isFinite(valor) ? valor : 0
+}
+
 export type EstrategiaQuitacao = 'avalanche' | 'bola_de_neve' | 'vencida_primeiro'
 
 export type OrigemDivida = 'cartao' | 'parcelada' | 'emprestimo' | 'vencida' | 'manual'
@@ -115,7 +119,7 @@ export function aplicarEstadoPlano(dividas: DividaEntrada[], estado: EstadoPlano
     .filter((d) => !excluidas.has(d.chave))
     .map((d) => {
       const taxa = estado.taxasOverride[d.chave]
-      return taxa == null ? d : { ...d, taxaJurosMensal: Math.max(0, taxa) }
+      return taxa == null ? d : { ...d, taxaJurosMensal: Math.max(0, finito(taxa)) }
     })
 }
 
@@ -409,7 +413,7 @@ export function listarDividas(
       chave: `item-${i.id}`,
       nome: i.nome,
       saldoDevedor: arredondarCentavos(i.valor),
-      taxaJurosMensal: i.taxaJurosMensal ?? 0,
+      taxaJurosMensal: Math.max(0, finito(i.taxaJurosMensal)),
       valorOriginal: i.valorOriginal,
       origem: 'emprestimo' as const,
       diasAtraso: 0,
@@ -496,10 +500,10 @@ export function listarDividas(
       chave: `manual-${m.id}`,
       nome: m.nome,
       saldoDevedor: arredondarCentavos(m.saldoDevedor),
-      taxaJurosMensal: Math.max(0, m.taxaJurosMensal),
+      taxaJurosMensal: Math.max(0, finito(m.taxaJurosMensal)),
       valorOriginal: m.valorOriginal,
       origem: 'manual' as const,
-      parcelaMensal: m.parcelaMensal,
+      parcelaMensal: m.parcelaMensal == null ? undefined : Math.max(0, finito(m.parcelaMensal)),
       vencimento: m.vencimento,
       diasAtraso: diasAtrasoDe(m.vencimento, hoje),
     }))
@@ -578,7 +582,7 @@ interface EstadoDivida {
 }
 
 function ordenarPorEstrategia(ativas: EstadoDivida[], estrategia: EstrategiaQuitacao): EstadoDivida[] {
-  const taxa = (d: EstadoDivida) => Math.max(0, d.entrada.taxaJurosMensal)
+  const taxa = (d: EstadoDivida) => Math.max(0, finito(d.entrada.taxaJurosMensal))
   return [...ativas].sort((a, b) => {
     if (estrategia === 'avalanche') {
       return taxa(b) - taxa(a) || b.entrada.diasAtraso - a.entrada.diasAtraso || b.saldoAtual - a.saldoAtual
@@ -604,15 +608,15 @@ export function simularQuitacaoDividas(
   opcoes: OpcoesSimulacao = {},
 ): ResultadoPlano {
   const referencia = opcoes.referencia ?? new Date()
-  const aporteExtra = Math.max(0, opcoes.aporteExtraMensal ?? 0)
-  const aporteUnico = Math.max(0, opcoes.aporteUnico ?? 0)
-  const aporteUnicoMes = Math.max(1, Math.floor(opcoes.aporteUnicoMes ?? 1))
-  const orcamentoMensal = Math.max(0, valorMensalDisponivel) + aporteExtra
+  const aporteExtra = Math.max(0, finito(opcoes.aporteExtraMensal))
+  const aporteUnico = Math.max(0, finito(opcoes.aporteUnico))
+  const aporteUnicoMes = Math.max(1, Math.floor(finito(opcoes.aporteUnicoMes) || 1))
+  const orcamentoMensal = Math.max(0, finito(valorMensalDisponivel)) + aporteExtra
 
-  const comSaldo = dividas.filter((d) => d.saldoDevedor > 0)
+  const comSaldo = dividas.filter((d) => finito(d.saldoDevedor) > 0)
   const totalDividas = arredondarCentavos(comSaldo.reduce((a, d) => a + d.saldoDevedor, 0))
   const caixaLiberadoFinal = arredondarCentavos(
-    comSaldo.reduce((a, d) => a + Math.max(0, d.parcelaMensal ?? 0), 0),
+    comSaldo.reduce((a, d) => a + Math.max(0, finito(d.parcelaMensal)), 0),
   )
 
   const estado: EstadoDivida[] = comSaldo.map((d) => ({
@@ -655,7 +659,7 @@ export function simularQuitacaoDividas(
 
     let jurosMes = 0
     for (const d of ativas) {
-      const juros = arredondarCentavos(d.saldoAtual * (Math.max(0, d.entrada.taxaJurosMensal) / 100))
+      const juros = arredondarCentavos(d.saldoAtual * (Math.max(0, finito(d.entrada.taxaJurosMensal)) / 100))
       d.saldoAtual = arredondarCentavos(d.saldoAtual + juros)
       d.jurosPagos = arredondarCentavos(d.jurosPagos + juros)
       jurosMes = arredondarCentavos(jurosMes + juros)
@@ -675,7 +679,7 @@ export function simularQuitacaoDividas(
 
     const ordenadas = ordenarPorEstrategia(ativas, estrategia)
     // 1) Parcelas mínimas, pra nenhuma dívida ficar sem o mínimo enquanto outra recebe tudo.
-    for (const d of ordenadas) pagar(d, Math.max(0, d.entrada.parcelaMensal ?? 0))
+    for (const d of ordenadas) pagar(d, Math.max(0, finito(d.entrada.parcelaMensal)))
     // 2) O que sobrou vai em cascata pra prioritária da estratégia.
     for (const d of ordenadas) pagar(d, Number.POSITIVE_INFINITY)
 
@@ -693,7 +697,7 @@ export function simularQuitacaoDividas(
         caixaLiberadoMes: arredondarCentavos(
           estado
             .filter((d) => d.mesQuitacao != null && d.mesQuitacao <= mes)
-            .reduce((a, d) => a + Math.max(0, d.entrada.parcelaMensal ?? 0), 0),
+            .reduce((a, d) => a + Math.max(0, finito(d.entrada.parcelaMensal)), 0),
         ),
         quitadasNesteMes,
       })
@@ -735,8 +739,8 @@ export function compararEstrategias(
   const resultados = estrategias.map((e) => simularQuitacaoDividas(dividas, valorMensal, e, opcoes))
   const porEstrategia = new Map(resultados.map((r) => [r.estrategia, r]))
 
-  const comSaldo = dividas.filter((d) => d.saldoDevedor > 0)
-  const orcamento = Math.max(0, valorMensal) + Math.max(0, opcoes.aporteExtraMensal ?? 0)
+  const comSaldo = dividas.filter((d) => finito(d.saldoDevedor) > 0)
+  const orcamento = Math.max(0, finito(valorMensal)) + Math.max(0, finito(opcoes.aporteExtraMensal))
   const temAporte = orcamento > 0 || (opcoes.aporteUnico ?? 0) > 0
 
   if (comSaldo.length === 0) {
@@ -807,18 +811,21 @@ export function compararEstrategias(
 export interface ResultadoRenegociacao {
   propostaAVista: number
   economia: number
-  /** Proposta à vista dividida em 12, sem juros — a tela rotula que é referência pra negociar. */
+  /**
+   * Proposta à vista dividida em 12, sem juros — referência pra negociar.
+   * 12 × este valor pode diferir do total em centavos; a última parcela ajusta.
+   */
   parcelado12x: number
   totalParcelado: number
 }
 
 /** Conta da proposta de renegociação com desconto alvo sobre o saldo (desconto em %, ex.: 40 = 40%). */
 export function renegociacao(divida: DividaEntrada, descontoAlvoPct: number): ResultadoRenegociacao {
-  const desconto = Math.min(100, Math.max(0, descontoAlvoPct))
-  const propostaAVista = arredondarCentavos(Math.max(0, divida.saldoDevedor) * (1 - desconto / 100))
+  const desconto = Math.min(100, Math.max(0, finito(descontoAlvoPct)))
+  const propostaAVista = arredondarCentavos(Math.max(0, finito(divida.saldoDevedor)) * (1 - desconto / 100))
   return {
     propostaAVista,
-    economia: arredondarCentavos(Math.max(0, divida.saldoDevedor) - propostaAVista),
+    economia: arredondarCentavos(Math.max(0, finito(divida.saldoDevedor)) - propostaAVista),
     parcelado12x: arredondarCentavos(propostaAVista / 12),
     totalParcelado: propostaAVista,
   }

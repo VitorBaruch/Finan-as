@@ -1,5 +1,6 @@
 import type { ContaFinanceira, Cotacao, Lancamento, LancamentoRecorrente } from './types'
-import { hojeISO } from './format'
+import { diasEntre, hojeISO } from './format'
+import { arredondarCentavos } from './dinheiro'
 import { proximasOcorrencias } from './recorrencia'
 import { projetarSaldoDiario } from './projecao'
 import { apenasContasBRL, moedaDaConta } from './moeda'
@@ -21,7 +22,7 @@ export interface ResultadoQuitacaoAntecipada {
 
 /**
  * Simula quitar à vista, hoje, todas as parcelas restantes de uma compra parcelada (`totalParcelas` definido),
- * comparando a projeção de saldo dos próximos 90 dias com e sem a quitação. Não estima juros/economia além do
+ * comparando a projeção de saldo (no mínimo 90 dias, até a última parcela) com e sem a quitação. Não estima juros/economia além do
  * desconto que o próprio usuário informar — o app não tem como saber a taxa de juros real do parcelamento.
  */
 export function simularQuitacaoAntecipada(
@@ -32,25 +33,73 @@ export function simularQuitacaoAntecipada(
   cotacoes: Cotacao[] = [],
   hoje = new Date(),
 ): ResultadoQuitacaoAntecipada | null {
-  if (!rec.totalParcelas) return null
+  if (!rec.totalParcelas || !(rec.valor > 0)) return null
 
-  const ocorrencias = proximasOcorrencias(rec, rec.totalParcelas, hoje)
+  // Parcela já paga (realizado com numeroParcela) não é restante.
+  const pagas = new Set(
+    lancamentos
+      .filter((l) => l.recorrenteId === rec.id && l.status === 'realizado' && l.numeroParcela != null)
+      .map((l) => l.numeroParcela),
+  )
+  const ocorrencias = proximasOcorrencias(rec, rec.totalParcelas, hoje).filter(
+    (o) => o.numeroParcela == null || !pagas.has(o.numeroParcela),
+  )
+  if (ocorrencias.length === 0) return null
   const parcelasRestantes = ocorrencias.length
-  const valorTotalRestante = parcelasRestantes * rec.valor
-  const economiaComDesconto = valorTotalRestante * (Math.max(0, Math.min(100, descontoPercentual)) / 100)
-  const valorAPagarHoje = valorTotalRestante - economiaComDesconto
+  const valorTotalRestante = arredondarCentavos(parcelasRestantes * rec.valor)
+  const desconto = Number.isFinite(descontoPercentual)
+    ? Math.max(0, Math.min(100, descontoPercentual))
+    : 0
+  const economiaComDesconto = arredondarCentavos(valorTotalRestante * (desconto / 100))
+  const valorAPagarHoje = arredondarCentavos(valorTotalRestante - economiaComDesconto)
 
   const hojeIso = hojeISO(hoje)
   const conta = contas.find((c) => c.id === rec.contaId)
 
-  // Cenário atual: lançamentos como estão (inclui as ocorrências futuras já geradas dessa recorrência).
-  const projecaoAtual = projetarSaldoDiario(contas, lancamentos, 90, hoje, cotacoes)
-
-  // Cenário com quitação: remove as ocorrências futuras dessa recorrência e credita um pagamento à vista hoje.
-  const idsOcorrenciasFuturas = new Set(
-    lancamentos.filter((l) => l.recorrenteId === rec.id && l.data > hojeIso && l.status === 'previsto').map((l) => l.id),
+  // Mesmo fluxo nos dois cenários: parcela futura ainda não gerada como
+  // lançamento entra sintetizada no cenário atual (senão quitar parecia só
+  // gastar, porque a projeção atual "esquecia" as parcelas não geradas), e o
+  // horizonte cobre até a última parcela, não só 90 dias.
+  const previstasRec = lancamentos.filter(
+    (l) => l.recorrenteId === rec.id && l.status === 'previsto',
   )
-  const lancamentosSemParcelas = lancamentos.filter((l) => !idsOcorrenciasFuturas.has(l.id))
+  const numerosExistentes = new Set(previstasRec.map((l) => l.numeroParcela))
+  const datasExistentes = new Set(previstasRec.map((l) => l.data))
+  const sinteticas: Lancamento[] = ocorrencias
+    .filter(
+      (o) =>
+        !(o.numeroParcela != null && numerosExistentes.has(o.numeroParcela)) &&
+        !datasExistentes.has(o.data),
+    )
+    .map((o, i) => ({
+      id: -1000 - i,
+      data: o.data,
+      descricao: rec.descricao,
+      valor: rec.valor,
+      tipo: 'despesa' as const,
+      categoriaId: rec.categoriaId,
+      contaId: rec.contaId,
+      status: 'previsto' as const,
+      recorrenteId: rec.id,
+      numeroParcela: o.numeroParcela,
+    }))
+  const lancamentosContinuando = [...lancamentos, ...sinteticas]
+  const ultimaData = ocorrencias[ocorrencias.length - 1].data
+  const diasProjecao = Math.max(90, diasEntre(hojeIso, ultimaData) + 1)
+  const projecaoAtual = projetarSaldoDiario(contas, lancamentosContinuando, diasProjecao, hoje, cotacoes)
+
+  // Cenário com quitação: remove TODAS as parcelas restantes previstas
+  // (vencida e de hoje inclusive — o pagamento de hoje as substitui).
+  const numerosRestantes = new Set(ocorrencias.map((o) => o.numeroParcela))
+  const lancamentosSemParcelas = lancamentosContinuando.filter(
+    (l) =>
+      !(
+        l.recorrenteId === rec.id &&
+        l.status === 'previsto' &&
+        l.numeroParcela != null &&
+        numerosRestantes.has(l.numeroParcela)
+      ),
+  )
   const pagamentoHoje: Lancamento = {
     id: -1,
     data: hojeIso,
@@ -62,7 +111,7 @@ export function simularQuitacaoAntecipada(
     status: 'realizado',
   }
   const lancamentosComQuitacao = [...lancamentosSemParcelas, pagamentoHoje]
-  const projecaoComQuitacao = projetarSaldoDiario(contas, lancamentosComQuitacao, 90, hoje, cotacoes)
+  const projecaoComQuitacao = projetarSaldoDiario(contas, lancamentosComQuitacao, diasProjecao, hoje, cotacoes)
 
   return {
     parcelasRestantes,
@@ -104,7 +153,8 @@ export function simularQuedaRenda(
 
   const receitaMediaAtual = periodo.receita / 3
   const despesaMediaAtual = periodo.despesaTotal / 3
-  const receitaMediaComQueda = receitaMediaAtual * (1 - Math.max(0, Math.min(100, quedaPercentual)) / 100)
+  const queda = Number.isFinite(quedaPercentual) ? Math.max(0, Math.min(100, quedaPercentual)) : 0
+  const receitaMediaComQueda = receitaMediaAtual * (1 - queda / 100)
 
   const resultadoMensalAtual = receitaMediaAtual - despesaMediaAtual
   const resultadoMensalComQueda = receitaMediaComQueda - despesaMediaAtual

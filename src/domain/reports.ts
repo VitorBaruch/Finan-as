@@ -9,6 +9,7 @@ import type {
 } from './types'
 import { chaveMes } from './format'
 import { converterParaBRL, moedaDaConta } from './moeda'
+import { arredondarCentavos } from './dinheiro'
 
 export const TITULAR_CASAL = 'Casal'
 
@@ -76,7 +77,7 @@ export function saldoPorRestricao(contas: ContaFinanceira[], lancamentos: Lancam
     if (contaRestrita(conta)) restrito += saldo
     else livre += saldo
   }
-  return { livre, restrito }
+  return { livre: arredondarCentavos(livre), restrito: arredondarCentavos(restrito) }
 }
 
 /** Efeito de um lançamento sobre o saldo de uma conta específica (+/-). */
@@ -84,6 +85,7 @@ function efeitoNaConta(l: Lancamento, contaId: number): number {
   if (l.tipo === 'receita' && l.contaId === contaId) return l.valor
   if (l.tipo === 'despesa' && l.contaId === contaId) return -l.valor
   if (l.tipo === 'transferencia') {
+    if (l.contaId === contaId && l.contaDestinoId === contaId) return 0 // pra si mesma: não move nada
     if (l.contaId === contaId) return -l.valor
     if (l.contaDestinoId === contaId) return l.valor
   }
@@ -96,10 +98,12 @@ export function saldoConta(
   opts: { ateData?: string; status?: StatusLancamento } = {},
 ): number {
   const { ateData, status = 'realizado' } = opts
-  return lancamentos
-    .filter((l) => l.status === status)
-    .filter((l) => !ateData || l.data <= ateData)
-    .reduce((acc, l) => acc + efeitoNaConta(l, conta.id!), conta.saldoInicial)
+  return arredondarCentavos(
+    lancamentos
+      .filter((l) => l.status === status)
+      .filter((l) => !ateData || l.data <= ateData)
+      .reduce((acc, l) => acc + efeitoNaConta(l, conta.id!), conta.saldoInicial),
+  )
 }
 
 /** Soma os saldos de todas as contas convertidos pra Reais (contas em moeda estrangeira usam a cotação informada). */
@@ -109,7 +113,9 @@ export function saldoTotal(
   opts: { ateData?: string; status?: StatusLancamento } = {},
   cotacoes: Cotacao[] = [],
 ): number {
-  return contas.reduce((acc, c) => acc + converterParaBRL(saldoConta(c, lancamentos, opts), moedaDaConta(c), cotacoes), 0)
+  return arredondarCentavos(
+    contas.reduce((acc, c) => acc + converterParaBRL(saldoConta(c, lancamentos, opts), moedaDaConta(c), cotacoes), 0),
+  )
 }
 
 export interface LinhaDRE {
@@ -140,37 +146,60 @@ export function calcularDRE(
   mesChave: string,
   status: StatusLancamento = 'realizado',
 ): ResultadoDRE {
+  // Competência pelo mês do lançamento (compra no cartão conta no mês da compra,
+  // não no do pagamento da fatura — pagamento é transferência e fica fora).
+  // Lançamento sem categoria (ou com categoria apagada) entra em "Sem categoria":
+  // fora dos grupos ele sumia também dos totais e o resultado não fechava com o caixa.
+  // O sinal é o tipo do lançamento, não o da categoria: despesa lançada numa
+  // categoria de receita continua despesa.
   const doMes = lancamentos.filter(
     (l) => l.status === status && chaveMes(l.data) === mesChave && l.tipo !== 'transferencia',
   )
+  const categoriaPorId = new Map<number, Categoria>()
+  for (const cat of categorias) if (cat.id != null && !categoriaPorId.has(cat.id)) categoriaPorId.set(cat.id, cat)
 
   const gruposMap = new Map<string, GrupoDRE>()
-
-  for (const cat of categorias) {
-    const lancamentosDaCategoria = doMes.filter((l) => l.categoriaId === cat.id)
-    if (lancamentosDaCategoria.length === 0) continue
-
-    const total = lancamentosDaCategoria.reduce((acc, l) => acc + l.valor, 0)
-    const chave = `${cat.tipo}:${cat.grupo}`
-
-    if (!gruposMap.has(chave)) {
-      gruposMap.set(chave, { grupo: cat.grupo, tipo: cat.tipo, total: 0, linhas: [] })
+  const linhasMap = new Map<string, LinhaDRE & { grupoChave: string }>()
+  for (const l of doMes) {
+    const cat = l.categoriaId != null ? categoriaPorId.get(l.categoriaId) : undefined
+    const grupoNome = cat?.grupo ?? 'Sem categoria'
+    const grupoChave = `${l.tipo}:${grupoNome}`
+    if (!gruposMap.has(grupoChave)) {
+      gruposMap.set(grupoChave, { grupo: grupoNome, tipo: l.tipo === 'receita' ? 'receita' : 'despesa', total: 0, linhas: [] })
     }
-    const grupo = gruposMap.get(chave)!
-    grupo.total += total
-    grupo.linhas.push({ categoriaId: cat.id!, nome: cat.nome, cor: cat.cor, total })
+    const linhaChave = `${grupoChave}:${cat?.id ?? 'sem'}`
+    if (!linhasMap.has(linhaChave)) {
+      linhasMap.set(linhaChave, {
+        grupoChave,
+        categoriaId: cat?.id ?? 0,
+        nome: cat?.nome ?? 'Sem categoria',
+        cor: cat?.cor ?? '#94a3b8',
+        total: 0,
+      })
+    }
+    const linha = linhasMap.get(linhaChave)!
+    linha.total = arredondarCentavos(linha.total + l.valor)
+  }
+  for (const { grupoChave, ...linha } of linhasMap.values()) {
+    const grupo = gruposMap.get(grupoChave)!
+    grupo.linhas.push(linha)
+    grupo.total = arredondarCentavos(grupo.total + linha.total)
   }
 
   const grupos = [...gruposMap.values()].sort((a, b) => b.total - a.total)
-  const totalReceitas = grupos.filter((g) => g.tipo === 'receita').reduce((a, g) => a + g.total, 0)
-  const totalDespesas = grupos.filter((g) => g.tipo === 'despesa').reduce((a, g) => a + g.total, 0)
+  const totalReceitas = arredondarCentavos(
+    grupos.filter((g) => g.tipo === 'receita').reduce((a, g) => a + g.total, 0),
+  )
+  const totalDespesas = arredondarCentavos(
+    grupos.filter((g) => g.tipo === 'despesa').reduce((a, g) => a + g.total, 0),
+  )
 
   return {
     mes: mesChave,
     grupos,
     totalReceitas,
     totalDespesas,
-    resultado: totalReceitas - totalDespesas,
+    resultado: arredondarCentavos(totalReceitas - totalDespesas),
   }
 }
 
@@ -189,16 +218,36 @@ export function calcularFluxoCaixa(
   mesesChaves: string[],
   status: StatusLancamento = 'realizado',
 ): PontoFluxoCaixa[] {
-  const saldoInicialTotal = contas.reduce((a, c) => a + c.saldoInicial, 0)
-  let acumulado = saldoInicialTotal
+  // O acumulado começa do saldo de verdade na véspera da janela: saldo inicial
+  // das contas + efeito líquido de tudo que veio antes do primeiro mês pedido.
+  // Sem isso, uma janela de 6 meses fingia que a família nasceu no mês 1.
+  // Transferência entre contas da lista se anula; pra fora da lista, sai/entra.
+  const primeiroMes = mesesChaves[0]
+  let acumulado = contas.reduce((a, c) => a + c.saldoInicial, 0)
+  if (primeiroMes) {
+    for (const l of lancamentos) {
+      if (l.status !== status || chaveMes(l.data) >= primeiroMes) continue
+      for (const c of contas) acumulado += efeitoNaConta(l, c.id!)
+    }
+  }
+  acumulado = arredondarCentavos(acumulado)
   const pontos: PontoFluxoCaixa[] = []
 
   for (const mes of mesesChaves) {
     const doMes = lancamentos.filter((l) => l.status === status && chaveMes(l.data) === mes)
-    const entradas = doMes.filter((l) => l.tipo === 'receita').reduce((a, l) => a + l.valor, 0)
-    const saidas = doMes.filter((l) => l.tipo === 'despesa').reduce((a, l) => a + l.valor, 0)
-    const resultado = entradas - saidas
-    acumulado += resultado
+    const entradas = arredondarCentavos(
+      doMes.filter((l) => l.tipo === 'receita').reduce((a, l) => a + l.valor, 0),
+    )
+    const saidas = arredondarCentavos(
+      doMes.filter((l) => l.tipo === 'despesa').reduce((a, l) => a + l.valor, 0),
+    )
+    // Transferência não é entrada nem saída; mas transferência pra conta fora
+    // da lista muda o saldo do conjunto e entra no acumulado (não no resultado).
+    const efeitoTransferencias = doMes
+      .filter((l) => l.tipo === 'transferencia')
+      .reduce((a, l) => a + contas.reduce((x, c) => x + efeitoNaConta(l, c.id!), 0), 0)
+    const resultado = arredondarCentavos(entradas - saidas)
+    acumulado = arredondarCentavos(acumulado + resultado + efeitoTransferencias)
     pontos.push({ mes, entradas, saidas, resultado, saldoAcumulado: acumulado })
   }
 
@@ -226,8 +275,8 @@ export function gastosPorCategoria(
   )
   const porCategoria = new Map<number, number>()
   for (const l of doMes) {
-    if (!l.categoriaId) continue
-    porCategoria.set(l.categoriaId, (porCategoria.get(l.categoriaId) ?? 0) + l.valor)
+    const chave = l.categoriaId ?? 0 // 0 = sem categoria, não some do total
+    porCategoria.set(chave, arredondarCentavos((porCategoria.get(chave) ?? 0) + l.valor))
   }
   return [...porCategoria.entries()]
     .map(([categoriaId, total]) => {
@@ -257,14 +306,15 @@ export function calcularProgressoMeta(
   const conta = contas.find((c) => c.id === meta.contaId)
   const guardado = conta ? saldoConta(conta, lancamentos) : 0
   const faltam = Math.max(0, meta.valorAlvo - guardado)
-  const percentual = meta.valorAlvo > 0 ? Math.min(100, (guardado / meta.valorAlvo) * 100) : 0
+  const percentual =
+    meta.valorAlvo > 0 ? Math.min(100, Math.max(0, (guardado / meta.valorAlvo) * 100)) : 0
 
   const hoje = new Date()
   const alvo = new Date(meta.dataAlvo + 'T00:00:00')
   const mesesBrutos = (alvo.getFullYear() - hoje.getFullYear()) * 12 + (alvo.getMonth() - hoje.getMonth())
-  const atrasada = mesesBrutos < 0 && faltam > 0
+  const atrasada = alvo.getTime() < new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()).getTime() && faltam > 0
   const mesesRestantes = Math.max(1, mesesBrutos)
-  const sugestaoMensal = faltam / mesesRestantes
+  const sugestaoMensal = arredondarCentavos(faltam / mesesRestantes)
 
   return { meta, conta, guardado, faltam, percentual, mesesRestantes, sugestaoMensal, atrasada }
 }
@@ -286,12 +336,12 @@ export function simularAlocacaoMensal(
   valorDisponivel: number,
 ): AlocacaoMeta[] {
   const ordenadas = [...metas].sort((a, b) => a.prioridade - b.prioridade)
-  let restante = valorDisponivel
+  let restanteCent = Math.max(0, Math.floor((Number.isFinite(valorDisponivel) ? valorDisponivel : 0) * 100))
 
   return ordenadas.map((meta) => {
     const progresso = calcularProgressoMeta(meta, contas, lancamentos)
-    const alocado = Math.max(0, Math.min(progresso.faltam, restante))
-    restante -= alocado
-    return { meta, faltam: progresso.faltam, alocado }
+    const alocadoCent = Math.max(0, Math.min(Math.round(progresso.faltam * 100), restanteCent))
+    restanteCent -= alocadoCent
+    return { meta, faltam: progresso.faltam, alocado: alocadoCent / 100 }
   })
 }

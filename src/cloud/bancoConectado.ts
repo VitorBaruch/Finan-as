@@ -22,6 +22,9 @@ export interface ConexaoBanco {
   ultimoErro: string | null
   /** true quando a conexão é de quem está logado (só o dono age). */
   ehMinha: boolean
+  /** Consentimento do Open Finance, quando a Pluggy responde (ampliado). */
+  consentimentoStatus?: string | null
+  consentimentoExpiraEm?: string | null
 }
 
 export interface ContaBanco {
@@ -34,6 +37,12 @@ export interface ContaBanco {
   moeda: string
   contaLocalId: number | null
   ehMinha: boolean
+  /** creditData do cartão, quando houver (ampliado). */
+  limiteCredito?: number | null
+  limiteDisponivel?: number | null
+  pagamentoMinimo?: number | null
+  fechamentoEm?: string | null
+  vencimentoEm?: string | null
 }
 
 export interface UltimaSincronizacaoBanco {
@@ -43,6 +52,11 @@ export interface UltimaSincronizacaoBanco {
   conciliadas: number
   erro: string | null
   iniciadaEm: string
+  /** Ampliado: aviso de endpoint opcional recusado etc. (não é erro). */
+  avisos?: string | null
+  investimentos?: number
+  faturas?: number
+  emprestimos?: number
 }
 
 export interface EstadoBancoConectado {
@@ -157,6 +171,8 @@ interface LinhaConexao {
   status: StatusConexaoBanco
   ultima_sincronizacao: string | null
   ultimo_erro: string | null
+  consentimento_status?: string | null
+  consentimento_expira_em?: string | null
 }
 
 interface LinhaContaBanco {
@@ -169,6 +185,11 @@ interface LinhaContaBanco {
   saldo: number | string | null
   moeda: string
   conta_local_id: number | string | null
+  limite_credito?: number | string | null
+  limite_disponivel?: number | string | null
+  pagamento_minimo?: number | string | null
+  fechamento_em?: string | null
+  vencimento_em?: string | null
 }
 
 /** Estado visível para quem está logado (o RLS decide o que aparece). */
@@ -181,24 +202,44 @@ export async function buscarEstadoBanco(): Promise<EstadoBancoConectado | null> 
   const [conexoesResp, contasResp, syncResp, credencialResp] = await Promise.all([
     supabase
       .from('banco_conexoes')
-      .select('id,user_id,instituicao_nome,titular_nome,status,ultima_sincronizacao,ultimo_erro')
+      .select(
+        'id,user_id,instituicao_nome,titular_nome,status,ultima_sincronizacao,ultimo_erro,consentimento_status,consentimento_expira_em',
+      )
       .order('criada_em', { ascending: true }),
     supabase
       .from('banco_contas')
-      .select('id,conexao_id,user_id,nome,tipo_pluggy,numero_mascarado,saldo,moeda,conta_local_id')
+      .select(
+        'id,conexao_id,user_id,nome,tipo_pluggy,numero_mascarado,saldo,moeda,conta_local_id,limite_credito,limite_disponivel,pagamento_minimo,fechamento_em,vencimento_em',
+      )
       .order('criada_em', { ascending: true }),
     supabase
       .from('banco_sincronizacoes')
-      .select('origem,status,novas,conciliadas,erro,iniciada_em')
+      .select('origem,status,novas,conciliadas,erro,avisos,investimentos,faturas,emprestimos,iniciada_em')
       .order('iniciada_em', { ascending: false })
       .limit(1),
     supabase.from('banco_credenciais').select('user_id').eq('user_id', usuario.id).maybeSingle(),
   ])
 
-  // Tabela ainda não liberada no servidor: trata como "sem banco conectado".
-  if (conexoesResp.error) return ESTADO_BANCO_VAZIO
+  // Servidor ainda sem as colunas ampliadas: relê no formato antigo.
+  let conexoesData = conexoesResp.data
+  let contasData = contasResp.data
+  if (conexoesResp.error || contasResp.error) {
+    const [conexoesAntigas, contasAntigas] = await Promise.all([
+      supabase
+        .from('banco_conexoes')
+        .select('id,user_id,instituicao_nome,titular_nome,status,ultima_sincronizacao,ultimo_erro')
+        .order('criada_em', { ascending: true }),
+      supabase
+        .from('banco_contas')
+        .select('id,conexao_id,user_id,nome,tipo_pluggy,numero_mascarado,saldo,moeda,conta_local_id')
+        .order('criada_em', { ascending: true }),
+    ])
+    if (conexoesAntigas.error) return ESTADO_BANCO_VAZIO
+    conexoesData = (conexoesAntigas.data ?? []).map((c) => ({ ...c, consentimento_status: null, consentimento_expira_em: null }))
+    contasData = (contasAntigas.data ?? []).map((c) => ({ ...c, limite_credito: null, limite_disponivel: null, pagamento_minimo: null, fechamento_em: null, vencimento_em: null }))
+  }
 
-  const conexoes = ((conexoesResp.data ?? []) as LinhaConexao[]).map((linha) => ({
+  const conexoes = ((conexoesData ?? []) as LinhaConexao[]).map((linha) => ({
     id: linha.id,
     userId: linha.user_id,
     instituicao: linha.instituicao_nome || 'Banco',
@@ -207,8 +248,10 @@ export async function buscarEstadoBanco(): Promise<EstadoBancoConectado | null> 
     ultimaSincronizacao: linha.ultima_sincronizacao,
     ultimoErro: linha.ultimo_erro,
     ehMinha: linha.user_id === usuario.id,
+    consentimentoStatus: linha.consentimento_status ?? null,
+    consentimentoExpiraEm: linha.consentimento_expira_em ?? null,
   }))
-  const contas = ((contasResp.data ?? []) as LinhaContaBanco[]).map((linha) => ({
+  const contas = ((contasData ?? []) as LinhaContaBanco[]).map((linha) => ({
     id: linha.id,
     conexaoId: linha.conexao_id,
     nome: linha.nome,
@@ -218,6 +261,11 @@ export async function buscarEstadoBanco(): Promise<EstadoBancoConectado | null> 
     moeda: linha.moeda,
     contaLocalId: linha.conta_local_id == null ? null : Number(linha.conta_local_id),
     ehMinha: linha.user_id === usuario.id,
+    limiteCredito: linha.limite_credito == null ? null : Number(linha.limite_credito),
+    limiteDisponivel: linha.limite_disponivel == null ? null : Number(linha.limite_disponivel),
+    pagamentoMinimo: linha.pagamento_minimo == null ? null : Number(linha.pagamento_minimo),
+    fechamentoEm: linha.fechamento_em ?? null,
+    vencimentoEm: linha.vencimento_em ?? null,
   }))
   const ultima = (syncResp.data ?? [])[0] as
     | {
@@ -226,6 +274,10 @@ export async function buscarEstadoBanco(): Promise<EstadoBancoConectado | null> 
         novas: number
         conciliadas: number
         erro: string | null
+        avisos?: string | null
+        investimentos?: number
+        faturas?: number
+        emprestimos?: number
         iniciada_em: string
       }
     | undefined
@@ -240,6 +292,10 @@ export async function buscarEstadoBanco(): Promise<EstadoBancoConectado | null> 
           novas: ultima.novas,
           conciliadas: ultima.conciliadas,
           erro: ultima.erro,
+          avisos: ultima.avisos ?? null,
+          investimentos: ultima.investimentos ?? 0,
+          faturas: ultima.faturas ?? 0,
+          emprestimos: ultima.emprestimos ?? 0,
           iniciadaEm: ultima.iniciada_em,
         }
       : null,
@@ -273,6 +329,11 @@ export interface ResultadoSyncBanco {
   atualizadas: number
   ignoradas: number
   erros: string[]
+  /** Ampliado: posições lidas e avisos de endpoint opcional. */
+  investimentos: number
+  faturas: number
+  emprestimos: number
+  avisos: string[]
 }
 
 function converterResultado(resposta: Record<string, unknown>): ResultadoSyncBanco {
@@ -283,6 +344,10 @@ function converterResultado(resposta: Record<string, unknown>): ResultadoSyncBan
     atualizadas: Number(resposta.atualizadas ?? 0),
     ignoradas: Number(resposta.ignoradas ?? 0),
     erros: Array.isArray(resposta.erros) ? resposta.erros.map(String) : [],
+    investimentos: Number(resposta.investimentos ?? 0),
+    faturas: Number(resposta.faturas ?? 0),
+    emprestimos: Number(resposta.emprestimos ?? 0),
+    avisos: Array.isArray(resposta.avisos) ? resposta.avisos.map(String) : [],
   }
 }
 
@@ -320,4 +385,271 @@ export async function desconectarBanco(): Promise<void> {
 export async function vincularContaBanco(bancoContaId: string, contaLocalId: number): Promise<number> {
   const resposta = await chamarFuncao({ acao: 'vincular-conta', bancoContaId, contaLocalId })
   return Number(resposta.movidos ?? 0)
+}
+
+// ---------------------------------------------------------------------------
+// Ampliado (2026-12-27): investimentos, faturas e empréstimos do banco.
+// É POSIÇÃO (patrimônio/dívida) lida pela Edge Function — nunca vira
+// lançamento de receita/despesa (dupla contagem proibida: a aplicação já
+// saiu da conta, a compra já é transação do cartão). A tela só mostra.
+// ---------------------------------------------------------------------------
+
+export type TipoInvestimentoBanco =
+  | 'MUTUAL_FUND'
+  | 'EQUITY'
+  | 'ETF'
+  | 'FIXED_INCOME'
+  | 'COE'
+  | 'SECURITY'
+  | 'OTHER'
+
+export interface InvestimentoBanco {
+  id: string
+  conexaoId: string
+  nome: string
+  tipoPluggy: TipoInvestimentoBanco | string
+  subtipoPluggy: string
+  codigo: string | null
+  emissor: string | null
+  /** balance da Pluggy: o que vale hoje, líquido. */
+  saldoLiquido: number | null
+  valorBruto: number | null
+  lucro: number | null
+  quantidade: number | null
+  precoUnitario: number | null
+  impostos: number | null
+  moeda: string
+  statusPluggy: string
+  dataVencimento: string | null
+  /** false = sumiu da resposta do banco (resgatado/encerrado). */
+  presente: boolean
+  atualizadaEm: string
+  ehMinha: boolean
+}
+
+export interface MovimentoInvestimentoBanco {
+  id: string
+  investimentoId: string
+  data: string
+  descricao: string
+  tipoPluggy: string
+  valor: number | null
+  quantidade: number | null
+  moeda: string
+}
+
+export interface FaturaBanco {
+  id: string
+  conexaoId: string
+  bancoContaId: string
+  vencimento: string | null
+  fechamento: string | null
+  total: number | null
+  minimo: number | null
+  encargos: number | null
+  pagamentos: number | null
+  paga: boolean
+  status: 'aberta' | 'vencida' | 'paga'
+  moeda: string
+  ehMinha: boolean
+}
+
+export interface EmprestimoBanco {
+  id: string
+  conexaoId: string
+  nome: string
+  tipoPluggy: string
+  saldoDevedor: number | null
+  valorContratado: number | null
+  cetAnual: number | null
+  taxaJuros: number | null
+  parcelasTotal: number | null
+  parcelasPagas: number | null
+  parcelasRestantes: number | null
+  valorParcela: number | null
+  proximoVencimento: string | null
+  statusPluggy: string
+  moeda: string
+  presente: boolean
+  ehMinha: boolean
+}
+
+export interface BancoAmpliado {
+  investimentos: InvestimentoBanco[]
+  movimentosInvestimento: MovimentoInvestimentoBanco[]
+  faturas: FaturaBanco[]
+  emprestimos: EmprestimoBanco[]
+}
+
+export const BANCO_AMPLIADO_VAZIO: BancoAmpliado = {
+  investimentos: [],
+  movimentosInvestimento: [],
+  faturas: [],
+  emprestimos: [],
+}
+
+/** Rótulo em português simples do tipo de investimento da Pluggy. */
+export function rotuloTipoInvestimento(tipo: string): string {
+  switch (tipo) {
+    case 'MUTUAL_FUND':
+      return 'Fundo'
+    case 'EQUITY':
+      return 'Ações'
+    case 'ETF':
+      return 'ETF'
+    case 'FIXED_INCOME':
+      return 'Renda fixa'
+    case 'COE':
+      return 'COE'
+    case 'SECURITY':
+      return 'Previdência'
+    default:
+      return 'Investimento'
+  }
+}
+
+/** Total investido hoje (saldo líquido das posições presentes). */
+export function totalInvestidoBanco(investimentos: InvestimentoBanco[]): number {
+  return investimentos
+    .filter((i) => i.presente)
+    .reduce((soma, i) => soma + (i.saldoLiquido ?? 0), 0)
+}
+
+/** Saldo devedor total dos empréstimos presentes. */
+export function totalEmprestimosBanco(emprestimos: EmprestimoBanco[]): number {
+  return emprestimos
+    .filter((e) => e.presente)
+    .reduce((soma, e) => soma + (e.saldoDevedor ?? 0), 0)
+}
+
+/** Fatura não paga com vencimento mais próximo (vencida primeiro). */
+export function faturaPendenteBanco(faturas: FaturaBanco[]): FaturaBanco | null {
+  const pendentes = faturas
+    .filter((f) => !f.paga && f.vencimento)
+    .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)))
+  return pendentes[0] ?? null
+}
+
+/** Dias até o consentimento expirar (negativo = expirado); null sem data. */
+export function diasConsentimentoBanco(
+  conexao: Pick<ConexaoBanco, 'consentimentoExpiraEm'>,
+  agora: Date = new Date(),
+): number | null {
+  if (!conexao.consentimentoExpiraEm) return null
+  const expira = new Date(conexao.consentimentoExpiraEm).getTime()
+  if (Number.isNaN(expira)) return null
+  return Math.floor((expira - agora.getTime()) / 86_400_000)
+}
+
+function numeroBanco(valor: number | string | null | undefined): number | null {
+  return valor == null ? null : Number(valor)
+}
+
+/**
+ * Posições do banco visíveis para quem está logado (RLS decide).
+ * Tabela ainda não liberada no servidor = listas vazias, sem quebrar a tela.
+ */
+export async function buscarBancoAmpliado(): Promise<BancoAmpliado> {
+  if (!supabase) return BANCO_AMPLIADO_VAZIO
+  const { data: sessao } = await supabase.auth.getSession()
+  const usuario = sessao.session?.user
+  if (!usuario) return BANCO_AMPLIADO_VAZIO
+
+  const [invResp, movResp, fatResp, empResp] = await Promise.all([
+    supabase
+      .from('banco_investimentos')
+      .select(
+        'id,conexao_id,user_id,nome,tipo_pluggy,subtipo_pluggy,codigo,emissor,saldo_liquido,valor_bruto,lucro,quantidade,preco_unitario,impostos,moeda,status_pluggy,data_vencimento,presente,atualizada_em',
+      )
+      .order('saldo_liquido', { ascending: false, nullsFirst: false }),
+    supabase
+      .from('banco_investimento_movimentos')
+      .select('id,investimento_id,data,descricao,tipo_pluggy,valor,quantidade,moeda')
+      .order('data', { ascending: false })
+      .limit(200),
+    supabase
+      .from('banco_faturas')
+      .select(
+        'id,conexao_id,banco_conta_id,user_id,vencimento,fechamento,total,minimo,encargos,pagamentos,paga,status,moeda',
+      )
+      .order('vencimento', { ascending: false, nullsFirst: false }),
+    supabase
+      .from('banco_emprestimos')
+      .select(
+        'id,conexao_id,user_id,nome,tipo_pluggy,saldo_devedor,valor_contratado,cet_anual,taxa_juros,parcelas_total,parcelas_pagas,parcelas_restantes,valor_parcela,proximo_vencimento,status_pluggy,moeda,presente',
+      )
+      .order('saldo_devedor', { ascending: false, nullsFirst: false }),
+  ])
+
+  type Linha = Record<string, unknown>
+  const linhas = (resp: { data: unknown; error: unknown }): Linha[] =>
+    resp.error ? [] : ((resp.data ?? []) as Linha[])
+
+  return {
+    investimentos: linhas(invResp).map((l) => ({
+      id: String(l.id),
+      conexaoId: String(l.conexao_id),
+      nome: String(l.nome ?? 'Investimento'),
+      tipoPluggy: String(l.tipo_pluggy ?? 'OTHER'),
+      subtipoPluggy: String(l.subtipo_pluggy ?? ''),
+      codigo: (l.codigo as string | null) ?? null,
+      emissor: (l.emissor as string | null) ?? null,
+      saldoLiquido: numeroBanco(l.saldo_liquido as number | string | null),
+      valorBruto: numeroBanco(l.valor_bruto as number | string | null),
+      lucro: numeroBanco(l.lucro as number | string | null),
+      quantidade: numeroBanco(l.quantidade as number | string | null),
+      precoUnitario: numeroBanco(l.preco_unitario as number | string | null),
+      impostos: numeroBanco(l.impostos as number | string | null),
+      moeda: String(l.moeda ?? 'BRL'),
+      statusPluggy: String(l.status_pluggy ?? ''),
+      dataVencimento: (l.data_vencimento as string | null) ?? null,
+      presente: l.presente !== false,
+      atualizadaEm: String(l.atualizada_em ?? ''),
+      ehMinha: l.user_id === usuario.id,
+    })),
+    movimentosInvestimento: linhas(movResp).map((l) => ({
+      id: String(l.id),
+      investimentoId: String(l.investimento_id),
+      data: String(l.data),
+      descricao: String(l.descricao ?? ''),
+      tipoPluggy: String(l.tipo_pluggy ?? ''),
+      valor: numeroBanco(l.valor as number | string | null),
+      quantidade: numeroBanco(l.quantidade as number | string | null),
+      moeda: String(l.moeda ?? 'BRL'),
+    })),
+    faturas: linhas(fatResp).map((l) => ({
+      id: String(l.id),
+      conexaoId: String(l.conexao_id),
+      bancoContaId: String(l.banco_conta_id),
+      vencimento: (l.vencimento as string | null) ?? null,
+      fechamento: (l.fechamento as string | null) ?? null,
+      total: numeroBanco(l.total as number | string | null),
+      minimo: numeroBanco(l.minimo as number | string | null),
+      encargos: numeroBanco(l.encargos as number | string | null),
+      pagamentos: numeroBanco(l.pagamentos as number | string | null),
+      paga: l.paga === true,
+      status: (l.status as FaturaBanco['status']) ?? 'aberta',
+      moeda: String(l.moeda ?? 'BRL'),
+      ehMinha: l.user_id === usuario.id,
+    })),
+    emprestimos: linhas(empResp).map((l) => ({
+      id: String(l.id),
+      conexaoId: String(l.conexao_id),
+      nome: String(l.nome ?? 'Empréstimo'),
+      tipoPluggy: String(l.tipo_pluggy ?? ''),
+      saldoDevedor: numeroBanco(l.saldo_devedor as number | string | null),
+      valorContratado: numeroBanco(l.valor_contratado as number | string | null),
+      cetAnual: numeroBanco(l.cet_anual as number | string | null),
+      taxaJuros: numeroBanco(l.taxa_juros as number | string | null),
+      parcelasTotal: numeroBanco(l.parcelas_total as number | string | null),
+      parcelasPagas: numeroBanco(l.parcelas_pagas as number | string | null),
+      parcelasRestantes: numeroBanco(l.parcelas_restantes as number | string | null),
+      valorParcela: numeroBanco(l.valor_parcela as number | string | null),
+      proximoVencimento: (l.proximo_vencimento as string | null) ?? null,
+      statusPluggy: String(l.status_pluggy ?? ''),
+      moeda: String(l.moeda ?? 'BRL'),
+      presente: l.presente !== false,
+      ehMinha: l.user_id === usuario.id,
+    })),
+  }
 }

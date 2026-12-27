@@ -149,13 +149,12 @@ describe('calcularMes', () => {
   it('INSS/IRRF progressivos no salário novo cheio, com dependente', () => {
     const mes = calcularMes(ajustes, [], '2027-04')
     expect(mes.base).toBeCloseTo(3260, 6)
-    expect(mes.inss).toBeCloseTo(284.61, 2)
-    expect(mes.irrf).toBeCloseTo(64.87, 2)
-    expect(mes.liquido).toBeCloseTo(2910.52, 2)
+    expect(mes.inss).toBeCloseTo(279.8, 2) // tabela INSS 2026
+    expect(mes.irrf).toBeCloseTo(0, 2) // redutor Lei 15.270/2025: até R$ 5.000 zera
+    expect(mes.liquido).toBeCloseTo(2980.2, 2)
 
     const comDependente = calcularMes({ ...ajustes, dependentesIrrf: 1 }, [], '2027-04')
-    expect(comDependente.irrf).toBeCloseTo(39.49, 2)
-    expect(comDependente.irrf).toBeLessThan(mes.irrf)
+    expect(comDependente.irrf).toBeCloseTo(0, 2)
   })
 
   it('base proporcional na troca de salário em março/2027', () => {
@@ -333,7 +332,7 @@ describe('freelance e meta', () => {
 
   it('sugestão de mês cheio usa 2h extras por dia útil', () => {
     const meta = metaDoMes(ajustes, [], [], '2027-01', '2026-12-25')
-    expect(meta.meta).toBe(2700)
+    expect(meta.meta).toBe(2750)
     expect(meta.alcancado).toBeCloseTo(calcularMes(ajustes, [], '2027-01').liquido, 6)
     expect(meta.faltam).toBeGreaterThan(0)
   })

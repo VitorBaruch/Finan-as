@@ -113,6 +113,76 @@ de outra pessoa).
   seguintes, desde a última menos 7 dias de sobreposição (o dedup
   segura a repetição e captura correções/compensações).
 
+## Ampliado em 2026-12-27: investimentos, faturas, empréstimos, consentimento
+
+A mesma sincronização (manual e diária das 09:00) também lê a **posição**
+do banco, quando o Passport liberar. Migração
+`supabase/migrations/20261227_banco_conectado_ampliado.sql` (aditiva,
+testada com rollback e aplicada em 27/12; backup prévio tirado antes) e
+Edge Function publicada na versão 3 (`verify_jwt` desligado, como antes).
+
+- **Investimentos** — `GET /v2/investments?itemId=` (fundos
+  `MUTUAL_FUND`, ações `EQUITY`, `ETF`, renda fixa `FIXED_INCOME`, `COE`,
+  previdência `SECURITY`, `OTHER`): snapshot da posição em
+  `banco_investimentos` com saldo líquido (`balance`), bruto (`amount`),
+  lucro (`amountProfit`), quantidade, preço (`value`), impostos
+  (`taxes`) e status; dedup por id Pluggy; posição que some do banco
+  vira `presente=false` (histórico fica, a soma usa só presentes).
+  Movimentos (`GET /v2/investments/{id}/transactions`) vão para
+  `banco_investimento_movimentos`, também com dedup.
+- **Faturas do cartão** — `GET /bills?accountId=` em `banco_faturas`:
+  vencimento, fechamento, total, mínimo, encargos
+  (`financeCharges`), pagamentos (`payments`) e se está paga (pagamentos
+  cobrem o total, ou o banco diz paga); status derivada
+  aberta/vencida/paga. O `creditData` da conta `CREDIT` (limite,
+  disponível, mínimo, fechamento, vencimento) fica em `banco_contas`.
+- **Empréstimos** — `GET /loans?itemId=` em `banco_emprestimos` (saldo
+  devedor, valor contratado, CET, taxa, parcelas total/pagas/restantes,
+  valor da parcela, próximo vencimento), **se o endpoint responder**: o
+  Passport pessoal gratuito promete saldos/transações/cartões/
+  investimentos/webhooks — empréstimo não está prometido. Se recusar,
+  vira **aviso** registrado em `banco_sincronizacoes.avisos` e a
+  sincronização principal segue (falha graciosa, vale para todos os
+  endpoints ampliados).
+- **Consentimento** — `GET /consents?itemId=`, se responder: status e
+  expiração em `banco_conexoes` (`consentimento_status`,
+  `consentimento_expira_em`); faltando 30 dias ou menos (ou já expirado)
+  a sincronização registra aviso pedindo renovar no Passport.
+- **Dupla contagem proibida:** investimento, fatura e empréstimo são
+  posição (patrimônio/dívida) e **nunca viram lançamento** de
+  receita/despesa — a aplicação já saiu da conta como transação, a
+  compra já é transação do cartão e o pagamento da fatura já é
+  transação da conta.
+- **RLS** igual às tabelas de 26/12: dono da conexão ou família do dono
+  dos dados lê (`familia_pode_ver`); escrita só pela Edge Function.
+- **No app** (`src/cloud/bancoConectado.ts`): `buscarBancoAmpliado()`
+  devolve investimentos/movimentos/faturas/empréstimos (tabela ausente =
+  listas vazias), com `rotuloTipoInvestimento`, `totalInvestidoBanco`,
+  `totalEmprestimosBanco`, `faturaPendenteBanco` e
+  `diasConsentimentoBanco`; `buscarEstadoBanco()` passou a trazer
+  consentimento, `creditData` e os contadores/avisos da última
+  sincronização, com leitura de reserva no formato antigo. A tela é a aba
+  **Investimentos** (menu principal, rota `/investimentos`; a antiga
+  `/avancado/investimentos` segue valendo): posições do banco agrupadas por
+  tipo/instituição/objetivo anotado à mão, total líquido/bruto/lucro,
+  alocação, vencimentos, movimentos recentes, manual como complemento com
+  aviso de possível duplicidade (fora do total até remover ou marcar como
+  diferente), faturas próximas e empréstimos como cartões-resumo ligando a
+  Vencimentos/Planejador, consentimento só-leitura visível e botão
+  "Sincronizar agora". Lógica pura em
+  `src/pages/avancado/investimentosBanco.ts` (testada); objetivo da posição
+  do banco e pares marcados como diferentes moram em
+  `avancado_estado.dados.investimentosBanco` (sem migração nova).
+- **Fora, de propósito:** identidade, categorização da Pluggy e Pix —
+  não são do Passport gratuito e não foram construídos.
+- **Limite:** as tabelas novas nascem vazias e só enchem na próxima
+  sincronização (botão "Sincronizar agora" ou o agendamento das 09:00);
+  quais endpoints o Passport dele realmente libera só se confirma nessa
+  primeira rodada — o que recusar aparece como aviso, sem quebrar nada.
+  As tabelas novas ainda **não** entraram no `TABELAS_BACKUP` do backup
+  automático (arquivo fora do escopo desta frente); incluir na próxima
+  mexida na função de backup.
+
 ## Limites honestos
 
 - **Atraso de até 1 dia:** o Passport/banco atualiza uma vez por

@@ -12,6 +12,7 @@ import { calcularLivrePorDia } from './livrePorDia'
 import { calcularFolego } from './folego'
 import { arredondarCentavos } from './dinheiro'
 import { moedaDaConta } from './moeda'
+import { saldoTotal } from './reports'
 
 /**
  * "Vale a pena quitar as parcelas antes?"
@@ -123,13 +124,15 @@ export function taxaImplicitaMensal(
   valorParcela: number,
   totalParcelas: number,
 ): number | null {
-  if (valorAVista <= 0 || valorParcela <= 0 || totalParcelas <= 0) return null
+  if (!(valorAVista > 0) || !(valorParcela > 0) || !(totalParcelas > 0)) return null
   if (valorParcela * totalParcelas <= valorAVista) return 0
   const presente = (r: number) =>
     valorParcela * ((1 - Math.pow(1 + r, -totalParcelas)) / r)
   let baixo = 0.000001
   let alto = 1
-  for (let i = 0; i < 100; i++) {
+  // Parcelamento muito caro pode passar de 100% a.m.: abre o teto até cercar a taxa.
+  while (presente(alto) > valorAVista && alto < 1024) alto *= 2
+  for (let i = 0; i < 200; i++) {
     const meio = (baixo + alto) / 2
     if (presente(meio) > valorAVista) baixo = meio
     else alto = meio
@@ -196,10 +199,15 @@ export function analisarQuitacaoAntecipada(
   opcoes: OpcoesQuitacao = {},
   hoje: Date = new Date(),
 ): AnaliseQuitacao | null {
-  if (!rec.totalParcelas) return null
+  if (!rec.totalParcelas || !(rec.valor > 0)) return null
   const hojeIso = hojeISO(hoje)
-  const descontoPercentual = Math.max(0, Math.min(100, opcoes.descontoPercentual ?? 0))
-  const rendimentoPercentual = Math.max(0, opcoes.rendimentoMensalPercentual ?? RENDIMENTO_PADRAO_PERCENTUAL)
+  const finito = (v: number | undefined, padrao: number) =>
+    v != null && Number.isFinite(v) ? v : padrao
+  const descontoPercentual = Math.max(0, Math.min(100, finito(opcoes.descontoPercentual, 0)))
+  const rendimentoPercentual = Math.max(
+    0,
+    finito(opcoes.rendimentoMensalPercentual, RENDIMENTO_PADRAO_PERCENTUAL),
+  )
 
   // Parcelas restantes de verdade: ocorrência cuja parcela já foi paga (realizado) não conta.
   const pagas = new Set(
@@ -212,7 +220,10 @@ export function analisarQuitacaoAntecipada(
   )
   if (ocorrencias.length === 0) return null
 
-  const k = Math.max(1, Math.min(ocorrencias.length, opcoes.parcelasAntecipar ?? ocorrencias.length))
+  const k = Math.max(
+    1,
+    Math.min(ocorrencias.length, Math.floor(finito(opcoes.parcelasAntecipar, ocorrencias.length)) || 1),
+  )
   const antecipadas = ocorrencias.slice(-k) // últimas primeiro, como o credor abate
   const datasAntecipadas = antecipadas.map((o) => o.data)
   const numerosAntecipados = new Set(antecipadas.map((o) => o.numeroParcela))
@@ -220,13 +231,17 @@ export function analisarQuitacaoAntecipada(
 
   // Cenários com dados reais. Parcelas futuras ainda não geradas como lançamento
   // entram sintetizadas nos dois cenários, para a projeção não "esquecer" a dívida.
-  const existentes = new Set(
-    lancamentos
-      .filter((l) => l.recorrenteId === rec.id && l.status === 'previsto')
-      .map((l) => l.numeroParcela),
+  const previstasRec = lancamentos.filter(
+    (l) => l.recorrenteId === rec.id && l.status === 'previsto',
   )
+  const existentes = new Set(previstasRec.map((l) => l.numeroParcela))
+  const datasExistentes = new Set(previstasRec.map((l) => l.data))
   const sinteticas: Lancamento[] = ocorrencias
-    .filter((o) => o.numeroParcela == null || !existentes.has(o.numeroParcela))
+    .filter(
+      (o) =>
+        !(o.numeroParcela != null && existentes.has(o.numeroParcela)) &&
+        !datasExistentes.has(o.data),
+    )
     .map((o, i) => ({
       id: -1000 - i,
       data: o.data,
@@ -278,12 +293,17 @@ export function analisarQuitacaoAntecipada(
   while (cursor <= fim) {
     const chave = chaveMes(hojeISO(cursor))
     const ultimoDia = hojeISO(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0))
-    const saldoEm = (proj: typeof projAtual) => {
+    const saldoEm = (proj: typeof projAtual, lancs: Lancamento[]) => {
       const pontos = proj.filter((p) => p.data <= ultimoDia)
-      return arredondarCentavos(pontos.length ? pontos[pontos.length - 1].saldoProjetado : 0)
+      // Mês corrente no último dia: a projeção começa amanhã, o saldo do mês é o de hoje.
+      return arredondarCentavos(
+        pontos.length
+          ? pontos[pontos.length - 1].saldoProjetado
+          : saldoTotal(contas, lancs, { status: 'realizado', ateData: hojeIso }),
+      )
     }
-    const sc = saldoEm(projAtual)
-    const sq = saldoEm(projQuit)
+    const sc = saldoEm(projAtual, lancContinuando)
+    const sq = saldoEm(projQuit, lancQuitando)
     meses.push({
       chave,
       rotulo: formatMesAno(chave),
@@ -316,7 +336,7 @@ export function analisarQuitacaoAntecipada(
       : null
   const jurosTotais =
     opcoes.valorAVistaOriginal && opcoes.valorAVistaOriginal > 0
-      ? arredondarCentavos(rec.valor * rec.totalParcelas - opcoes.valorAVistaOriginal)
+      ? arredondarCentavos(Math.max(0, rec.valor * rec.totalParcelas - opcoes.valorAVistaOriginal))
       : null
 
   const caixaLiberadoTotal = arredondarCentavos(k * rec.valor)

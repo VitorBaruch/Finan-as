@@ -45,6 +45,12 @@ export default function IrpfAvancado() {
         contas={[
           { rotulo: 'Completa: imposto', valor: formatBRL(r.completa.imposto) },
           { rotulo: 'Simplificada: imposto', valor: formatBRL(r.simplificada.imposto) },
+          {
+            rotulo: 'Redutor Lei 15.270/2025 (na melhor)',
+            valor: formatBRL(
+              r.melhor === 'completa' ? r.completa.redutorLei15270 : r.simplificada.redutorLei15270,
+            ),
+          },
           { rotulo: 'Alíquota efetiva', valor: `${r.aliquotaEfetivaPct.toLocaleString('pt-BR')}%` },
           { rotulo: 'Retido na fonte', valor: formatBRL(ir.irRetidoFonteAnual) },
         ]}
@@ -77,6 +83,20 @@ export default function IrpfAvancado() {
                 <span>Base de cálculo</span>
                 <span className="font-semibold text-ink">{formatBRL(r.completa.baseCalculo)}</span>
               </li>
+              <li className="flex justify-between gap-3">
+                <span>Imposto pela tabela</span>
+                <span className="font-medium text-ink">{formatBRL(r.completa.impostoAntesRedutor)}</span>
+              </li>
+              {r.completa.redutorLei15270 > 0 && (
+                <li className="flex justify-between gap-3">
+                  <span>(–) Redutor da Lei 15.270/2025</span>
+                  <span className="font-medium text-ink">−{formatBRL(r.completa.redutorLei15270)}</span>
+                </li>
+              )}
+              <li className="flex justify-between gap-3">
+                <span>Imposto final</span>
+                <span className="font-semibold text-ink">{formatBRL(r.completa.imposto)}</span>
+              </li>
             </ul>
           </div>
           <div className="rounded-2xl bg-surface-2/70 p-4">
@@ -89,6 +109,11 @@ export default function IrpfAvancado() {
             </p>
             <p className="mt-1 text-sm text-ink-secondary">
               Base de cálculo: <strong className="text-ink">{formatBRL(r.simplificada.baseCalculo)}</strong>
+              {' · '}imposto pela tabela de {formatBRL(r.simplificada.impostoAntesRedutor)}
+              {r.simplificada.redutorLei15270 > 0 &&
+                `, menos redutor da Lei 15.270/2025 de ${formatBRL(r.simplificada.redutorLei15270)}`}
+              {' → '}imposto final de{' '}
+              <strong className="text-ink">{formatBRL(r.simplificada.imposto)}</strong>.
             </p>
           </div>
         </div>
@@ -101,7 +126,18 @@ export default function IrpfAvancado() {
           <CampoNumero rotulo="Teto educação/pessoa (R$/ano)" valor={ir.limiteEducacaoPorPessoa} aoMudar={(limiteEducacaoPorPessoa) => set({ limiteEducacaoPorPessoa })} />
           <CampoNumero rotulo="Desconto simplificado (%)" valor={ir.descontoSimplificadoPct} aoMudar={(descontoSimplificadoPct) => set({ descontoSimplificadoPct })} />
           <CampoNumero rotulo="Teto do simplificado (R$)" valor={ir.tetoDescontoSimplificado} aoMudar={(tetoDescontoSimplificado) => set({ tetoDescontoSimplificado })} />
+          <CampoNumero rotulo="Dedução por dependente (R$/mês, carnê-leão)" valor={ir.deducaoDependenteMensal ?? 189.59} aoMudar={(deducaoDependenteMensal) => set({ deducaoDependenteMensal })} />
         </Grade>
+        <p className="text-sm text-ink-secondary">
+          Redutor da Lei 15.270/2025 (premissas): mensal — rendimentos até{' '}
+          {formatBRL((ir.redutorMensal?.limiteIsencao ?? 0))} com redução de até{' '}
+          {formatBRL((ir.redutorMensal?.reducaoMaxima ?? 0))}, parcial até{' '}
+          {formatBRL((ir.redutorMensal?.limiteFinal ?? 0))}; anual — até{' '}
+          {formatBRL((ir.redutorAnual?.limiteIsencao ?? 0))} com redução de até{' '}
+          {formatBRL((ir.redutorAnual?.reducaoMaxima ?? 0))}, parcial até{' '}
+          {formatBRL((ir.redutorAnual?.limiteFinal ?? 0))}. A redução nunca passa do imposto apurado.
+        </p>
+        <p className="text-xs font-semibold text-ink-secondary">Faixas anuais (declaração)</p>
         <ul className="space-y-1 text-sm text-ink-secondary">
           {ir.faixasAnuais.map((f, i) => (
             <li key={i} className="flex justify-between gap-3">
@@ -110,13 +146,23 @@ export default function IrpfAvancado() {
             </li>
           ))}
         </ul>
+        <p className="text-xs font-semibold text-ink-secondary">
+          Tabela mensal real (carnê-leão) — não é a anual dividida por 12
+        </p>
+        <ul className="space-y-1 text-sm text-ink-secondary">
+          {(ir.faixasMensais ?? []).map((f, i) => (
+            <li key={i} className="flex justify-between gap-3">
+              <span>{f.ateValor == null ? 'Acima disso' : `Até ${formatBRL(f.ateValor)}/mês`}</span>
+              <span className="font-medium text-ink">{(f.aliquota * 100).toLocaleString('pt-BR')}%</span>
+            </li>
+          ))}
+        </ul>
       </Secao>
 
-      <Secao titulo="Ganho de capital" apoio="Venda de bem com lucro: imposto sobre a diferença, salvo isenções específicas.">
+      <Secao titulo="Ganho de capital" apoio="Venda de bem com lucro: imposto progressivo por faixa do lucro (15% até R$ 5 milhões, 17,5% de 5 a 10, 20% de 10 a 30, 22,5% acima — Lei 8.981/1995, art. 21), salvo isenções específicas.">
         <Grade>
           <CampoNumero rotulo="Valor da venda (R$)" valor={ir.ganhoCapital.valorVenda} aoMudar={(valorVenda) => set({ ganhoCapital: { ...ir.ganhoCapital, valorVenda } })} />
           <CampoNumero rotulo="Custo de aquisição (R$)" valor={ir.ganhoCapital.custoAquisicao} aoMudar={(custoAquisicao) => set({ ganhoCapital: { ...ir.ganhoCapital, custoAquisicao } })} />
-          <CampoNumero rotulo="Alíquota (%)" valor={ir.ganhoCapital.aliquotaPct} aoMudar={(aliquotaPct) => set({ ganhoCapital: { ...ir.ganhoCapital, aliquotaPct } })} />
           <CampoSelect
             rotulo="Isento?"
             valor={ir.ganhoCapital.isento ? 'sim' : 'nao'}
@@ -127,22 +173,53 @@ export default function IrpfAvancado() {
         <p className="text-sm text-ink-secondary">
           Lucro de <strong className="text-ink">{formatBRL(gc.lucro)}</strong> → imposto estimado de{' '}
           <strong className="text-ink">{formatBRL(gc.imposto)}</strong>
-          {gc.isento ? ' (isento marcado por você)' : ''}. Alíquotas sobem para lucros maiores e há isenções
-          (ex.: único imóvel em condições específicas) — confirme antes de vender.
+          {gc.isento ? ' (isento marcado por você)' : ` (alíquota efetiva de ${gc.aliquotaEfetivaPct.toLocaleString('pt-BR')}% sobre o lucro)`}.
         </p>
+        {gc.detalhePorFaixa.length > 0 && (
+          <ul className="space-y-1 text-sm text-ink-secondary">
+            {gc.detalhePorFaixa.map((d, i) => (
+              <li key={i} className="flex justify-between gap-3">
+                <span>
+                  {formatBRL(d.valorNaFaixa)} a {d.aliquotaPct.toLocaleString('pt-BR')}%
+                  {d.ate != null ? ` (faixa até ${formatBRL(d.ate)})` : ' (faixa acima de R$ 30 milhões)'}
+                </span>
+                <span className="font-medium text-ink">{formatBRL(d.imposto)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="text-sm text-ink-secondary">
+          <p className="font-semibold text-ink">Isenções comuns (confirme as condições):</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {gc.isencoesExplicadas.map((texto) => (
+              <li key={texto}>{texto}</li>
+            ))}
+          </ul>
+        </div>
       </Secao>
 
-      <Secao titulo="Carnê-leão (freelance)" apoio="Renda de pessoa física sem retenção: imposto mensal sobre receita menos livro-caixa e INSS.">
+      <Secao titulo="Carnê-leão (freelance)" apoio="Renda de pessoa física sem retenção: tabela mensal real sobre receita menos livro-caixa, INSS e dependentes, com o redutor da Lei 15.270/2025.">
         <Grade>
           <CampoNumero rotulo="Receita freelance (R$/mês)" valor={ir.carneLeao.receitaMensalFreelance} aoMudar={(receitaMensalFreelance) => set({ carneLeao: { ...ir.carneLeao, receitaMensalFreelance } })} />
           <CampoNumero rotulo="Despesas livro-caixa (R$/mês)" valor={ir.carneLeao.despesasLivroCaixaMensal} aoMudar={(despesasLivroCaixaMensal) => set({ carneLeao: { ...ir.carneLeao, despesasLivroCaixaMensal } })} />
           <CampoNumero rotulo="INSS (R$/mês)" valor={ir.carneLeao.inssMensal} aoMudar={(inssMensal) => set({ carneLeao: { ...ir.carneLeao, inssMensal } })} />
+          <CampoNumero rotulo="Dependentes" valor={ir.carneLeao.dependentes ?? 0} passo="1" aoMudar={(dependentes) => set({ carneLeao: { ...ir.carneLeao, dependentes } })} />
         </Grade>
+        <ul className="space-y-1 text-sm text-ink-secondary">
+          {cl.contaAberta.map((linha) => (
+            <li key={linha.rotulo} className="flex justify-between gap-3">
+              <span>{linha.rotulo}</span>
+              <span className="font-medium text-ink">
+                {linha.valor < 0 ? `−${formatBRL(-linha.valor)}` : formatBRL(linha.valor)}
+              </span>
+            </li>
+          ))}
+        </ul>
         <p className="text-sm text-ink-secondary">
-          Base mensal de <strong className="text-ink">{formatBRL(cl.baseMensal)}</strong> → carnê-leão estimado de{' '}
-          <strong className="text-ink">{formatBRL(cl.impostoMensal)}/mês</strong> ({formatBRL(cl.impostoAnualEstimado)}/ano,
-          alíquota efetiva de {cl.aliquotaEfetivaPct.toLocaleString('pt-BR')}% sobre a receita). Separe esse valor
-          todo mês para não virar dívida na declaração.
+          Carnê-leão estimado de <strong className="text-ink">{formatBRL(cl.impostoMensal)}/mês</strong>{' '}
+          ({formatBRL(cl.impostoAnualEstimado)}/ano, alíquota efetiva de{' '}
+          {cl.aliquotaEfetivaPct.toLocaleString('pt-BR')}% sobre a receita). Separe esse valor todo mês
+          para não virar dívida na declaração.
         </p>
       </Secao>
 

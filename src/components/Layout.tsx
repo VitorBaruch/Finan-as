@@ -31,6 +31,7 @@ const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho: string })[] = [
   { to: '/orcamento', label: 'Orçamento', atalho: 'G O', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
   { to: '/casal', label: 'Casal e família', atalho: 'G C', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
   { to: '/fechamento', label: 'Fechamento', atalho: 'G F', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
+  { to: '/investimentos', label: 'Investimentos', atalho: 'G I', icone: 'M3 14.5l4.5-4.5 3 3L16 7.5M12.5 7.5H16V11' },
   { to: '/meu-trabalho', label: 'Meu trabalho', atalho: 'G T', icone: 'M10 3a7 7 0 107 7 7 7 0 00-7-7zM10 6v4l3 2' },
 ]
 
@@ -83,7 +84,6 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
   {
     titulo: 'Avançado',
     links: [
-      { to: '/avancado/investimentos', label: 'Investimentos' },
       { to: '/avancado/aposentadoria', label: 'Aposentadoria' },
       { to: '/avancado/irpf', label: 'Imposto de Renda' },
       { to: '/avancado/protecao', label: 'Proteção e sucessão' },

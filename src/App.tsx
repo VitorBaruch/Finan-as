@@ -52,7 +52,7 @@ const Balanco = lazy(() => import('./pages/nova/Balanco'))
 const Folego = lazy(() => import('./pages/nova/Folego'))
 const MeuTrabalho = lazy(() => import('./pages/nova/MeuTrabalho'))
 const Convite = lazy(() => import('./pages/Convite'))
-const AvInvestimentos = lazy(() => import('./pages/avancado/Investimentos'))
+const Investimentos = lazy(() => import('./pages/avancado/Investimentos'))
 const AvAposentadoria = lazy(() => import('./pages/avancado/Aposentadoria'))
 const AvIrpf = lazy(() => import('./pages/avancado/Irpf'))
 const AvProtecao = lazy(() => import('./pages/avancado/Protecao'))
@@ -130,7 +130,9 @@ export default function App() {
               <Route path="divisao-despesas" element={<DivisaoDespesas />} />
               <Route path="simulador" element={<Simulador />} />
               <Route path="planejador-dividas" element={<PlanejadorDividas />} />
-              <Route path="avancado/investimentos" element={<AvInvestimentos />} />
+              <Route path="investimentos" element={<Investimentos />} />
+              {/* Rota antiga (grupo Avançado) segue valendo. */}
+              <Route path="avancado/investimentos" element={<Investimentos />} />
               <Route path="avancado/aposentadoria" element={<AvAposentadoria />} />
               <Route path="avancado/irpf" element={<AvIrpf />} />
               <Route path="avancado/protecao" element={<AvProtecao />} />

@@ -1,16 +1,29 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   autenticarPluggy,
+  buscarConsentimentos,
+  buscarEmprestimos,
+  buscarFaturas,
+  buscarInvestimentos,
+  buscarMovimentosInvestimento,
   buscarTodasTransacoes,
   categorizar,
   dataInicialSync,
   encontrarConciliacao,
   escolherContaExistente,
+  extrairCreditData,
   mascararNumero,
+  normalizarConsentimento,
+  normalizarEmprestimo,
+  normalizarFatura,
+  normalizarInvestimento,
+  normalizarMovimentoInvestimento,
   normalizarTransacao,
   resolverContaMescladaBanco,
   resolverTitularBanco,
   saldoInicialContaNova,
+  somarCampoPluggy,
+  tentarOpcional,
   traduzirErroPluggy,
   validarConexao,
   type TransacaoPluggy,
@@ -279,5 +292,224 @@ describe('titular da conexão e conta mesclada', () => {
   it('conta mesclada resolve para a que ficou', () => {
     expect(resolverContaMescladaBanco(29, [{ de_id: 29, para_id: 12 }])).toBe(12)
     expect(resolverContaMescladaBanco(12, [{ de_id: 29, para_id: 12 }])).toBe(12)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Ampliado (2026-12-27): investimentos, faturas, empréstimos, consentimento.
+// Fixtures no formato documentado: GET /v2/investments?itemId=,
+// GET /v2/investments/{id}/transactions, GET /bills?accountId=,
+// GET /loans?itemId=, GET /consents?itemId=.
+// ---------------------------------------------------------------------------
+
+describe('normalizarInvestimento (posição, nunca lançamento)', () => {
+  it('fundo: líquido/bruto/lucro/quantidade/preço/impostos/status', () => {
+    const inv = normalizarInvestimento({
+      id: 'inv-1',
+      name: 'Fundo DI',
+      type: 'MUTUAL_FUND',
+      subtype: 'FIXED_INCOME',
+      balance: 1050.25,
+      amount: 1080,
+      amountProfit: 80,
+      quantity: 10.5,
+      value: 100,
+      taxes: 29.75,
+      status: 'ACTIVE',
+      currencyCode: 'BRL',
+      date: '2026-01-15T03:00:00.000Z',
+      dueDate: null,
+    })
+    expect(inv.saldoLiquido).toBe(1050.25)
+    expect(inv.valorBruto).toBe(1080)
+    expect(inv.lucro).toBe(80)
+    expect(inv.quantidade).toBe(10.5)
+    expect(inv.impostos).toBe(29.75)
+    expect(inv.tipoPluggy).toBe('MUTUAL_FUND')
+    expect(inv.dataContratacao).toBe('2026-01-15')
+  })
+
+  it('previdência é SECURITY; tipo desconhecido vira OTHER, sem inventar valor', () => {
+    expect(normalizarInvestimento({ id: 'i', type: 'SECURITY' }).tipoPluggy).toBe('SECURITY')
+    const outro = normalizarInvestimento({ id: 'i', type: 'CRYPTO_X' })
+    expect(outro.tipoPluggy).toBe('OTHER')
+    expect(outro.saldoLiquido).toBeNull()
+    expect(outro.nome).toBe('Investimento')
+  })
+
+  it('movimento normaliza e sem data/id é descartado', () => {
+    const mov = normalizarMovimentoInvestimento({
+      id: 'mov-1',
+      date: '2026-12-01T12:00:00.000Z',
+      description: 'Aplicação',
+      type: 'BUY',
+      amount: 500,
+      quantity: 5,
+      value: 100,
+    })
+    expect(mov?.valor).toBe(500)
+    expect(mov?.data).toBe('2026-12-01')
+    expect(normalizarMovimentoInvestimento({ id: 'x' })).toBeNull()
+  })
+})
+
+describe('normalizarFatura', () => {
+  const hoje = '2026-12-27'
+
+  it('fatura aberta: vencimento/total/mínimo/encargos somados', () => {
+    const fatura = normalizarFatura(
+      {
+        id: 'bill-1',
+        dueDate: '2027-01-10T03:00:00.000Z',
+        totalAmount: 1234.56,
+        minimumPaymentAmount: 185.18,
+        financeCharges: [
+          { type: 'INTEREST', amount: 10 },
+          { type: 'FEE', amount: 5.5 },
+        ],
+        payments: [],
+      },
+      CONTA_ID,
+      hoje,
+    )
+    expect(fatura.vencimento).toBe('2027-01-10')
+    expect(fatura.total).toBe(1234.56)
+    expect(fatura.minimo).toBe(185.18)
+    expect(fatura.encargos).toBe(15.5)
+    expect(fatura.paga).toBe(false)
+    expect(fatura.status).toBe('aberta')
+  })
+
+  it('pagamentos cobrindo o total = paga; parcial vencida = vencida', () => {
+    const paga = normalizarFatura(
+      { id: 'b2', dueDate: '2026-12-10', totalAmount: 500, payments: [{ amount: 500 }] },
+      CONTA_ID,
+      hoje,
+    )
+    expect(paga.paga).toBe(true)
+    expect(paga.status).toBe('paga')
+    const vencida = normalizarFatura(
+      { id: 'b3', dueDate: '2026-12-10', totalAmount: 500, payments: [{ amount: 100 }] },
+      CONTA_ID,
+      hoje,
+    )
+    expect(vencida.paga).toBe(false)
+    expect(vencida.status).toBe('vencida')
+    expect(vencida.pagamentos).toBe(100)
+  })
+
+  it('sem id da Pluggy, dedup é conta+vencimento', () => {
+    const fatura = normalizarFatura({ dueDate: '2027-01-10', totalAmount: 10 }, CONTA_ID, hoje)
+    expect(fatura.pluggyId).toBe(`${CONTA_ID}:2027-01-10`)
+  })
+
+  it('somarCampoPluggy aceita número, lista e objeto; vazio é null', () => {
+    expect(somarCampoPluggy(42)).toBe(42)
+    expect(somarCampoPluggy([{ amount: 1.1 }, { amount: 2.2 }])).toBe(3.3)
+    expect(somarCampoPluggy({ totalAmount: 7 })).toBe(7)
+    expect(somarCampoPluggy([])).toBeNull()
+    expect(somarCampoPluggy(undefined)).toBeNull()
+  })
+})
+
+describe('normalizarEmprestimo e consentimento', () => {
+  it('saldo devedor, CET, parcelas restantes derivadas', () => {
+    const emp = normalizarEmprestimo({
+      id: 'loan-1',
+      name: 'Financiamento veículo',
+      type: 'LOAN',
+      outstandingBalance: 18000,
+      contractedAmount: 30000,
+      annualCet: 0.21,
+      totalInstallments: 36,
+      paidInstallments: 12,
+      installmentAmount: 950,
+      nextDueDate: '2027-01-05',
+      status: 'ACTIVE',
+    })
+    expect(emp.saldoDevedor).toBe(18000)
+    expect(emp.cetAnual).toBe(0.21)
+    expect(emp.parcelasRestantes).toBe(24)
+    expect(emp.proximoVencimento).toBe('2027-01-05')
+  })
+
+  it('consentimento autorizado mais recente, dias para expirar', () => {
+    const consentimento = normalizarConsentimento(
+      [
+        { status: 'REVOKED', createdAt: '2025-01-01', expiresAt: '2026-01-01T00:00:00Z' },
+        { status: 'AUTHORIZED', createdAt: '2026-12-01', expiresAt: '2027-12-01T00:00:00Z' },
+      ],
+      new Date('2026-12-27T12:00:00Z'),
+    )
+    expect(consentimento?.status).toBe('AUTHORIZED')
+    expect(consentimento?.diasParaExpirar).toBeGreaterThan(300)
+    expect(normalizarConsentimento([])).toBeNull()
+  })
+
+  it('creditData: limite/disponível/mínimo/fechamento/vencimento', () => {
+    const cd = extrairCreditData({
+      id: CONTA_ID,
+      type: 'CREDIT',
+      creditData: {
+        limit: 5000,
+        availableCreditLimit: 3200,
+        minimumPayment: 270,
+        balanceCloseDate: '2026-12-28',
+        balanceDueDate: '2027-01-05',
+      },
+    })
+    expect(cd.limiteCredito).toBe(5000)
+    expect(cd.limiteDisponivel).toBe(3200)
+    expect(cd.pagamentoMinimo).toBe(270)
+    expect(cd.fechamentoEm).toBe('2026-12-28')
+    expect(cd.vencimentoEm).toBe('2027-01-05')
+    expect(extrairCreditData({ id: CONTA_ID, type: 'BANK' }).limiteCredito).toBeNull()
+  })
+})
+
+describe('endpoints ampliados e falha graciosa', () => {
+  it('chama os caminhos certos da Pluggy', async () => {
+    const urls: string[] = []
+    const buscar = vi.fn(async (url: string) => {
+      urls.push(url)
+      return respostaJson({ results: [{ id: 'x' }], next: null })
+    })
+    await buscarInvestimentos(buscar, 'chave', ITEM_ID)
+    await buscarMovimentosInvestimento(buscar, 'chave', 'inv-1')
+    await buscarFaturas(buscar, 'chave', CONTA_ID)
+    await buscarEmprestimos(buscar, 'chave', ITEM_ID)
+    await buscarConsentimentos(buscar, 'chave', ITEM_ID)
+    expect(urls).toEqual([
+      `https://api.pluggy.ai/v2/investments?itemId=${ITEM_ID}`,
+      'https://api.pluggy.ai/v2/investments/inv-1/transactions',
+      `https://api.pluggy.ai/bills?accountId=${CONTA_ID}`,
+      `https://api.pluggy.ai/loans?itemId=${ITEM_ID}`,
+      `https://api.pluggy.ai/consents?itemId=${ITEM_ID}`,
+    ])
+  })
+
+  it('lista paginada por page/totalPages é seguida até o fim', async () => {
+    let chamada = 0
+    const buscar = vi.fn(async () => {
+      chamada++
+      return respostaJson(
+        chamada === 1
+          ? { results: [{ id: 'a' }], page: 1, totalPages: 2 }
+          : { results: [{ id: 'b' }], page: 2, totalPages: 2 },
+      )
+    })
+    const itens = await buscarInvestimentos(buscar, 'chave', ITEM_ID)
+    expect(itens.map((i) => i.id)).toEqual(['a', 'b'])
+  })
+
+  it('endpoint opcional recusado vira aviso, nunca exceção (sync segue)', async () => {
+    const buscar = vi.fn(async () => respostaJson({ codeDescription: 'FORBIDDEN' }, 403))
+    const resultado = await tentarOpcional('Banco empréstimos', () =>
+      buscarEmprestimos(buscar, 'chave', ITEM_ID),
+    )
+    expect(resultado.ok).toBe(false)
+    if (!resultado.ok) expect(resultado.aviso).toMatch(/empréstimos/)
+    const ok = await tentarOpcional('x', async () => 42)
+    expect(ok).toEqual({ ok: true, dados: 42 })
   })
 })

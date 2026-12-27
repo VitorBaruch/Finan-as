@@ -1,4 +1,4 @@
-import { dividirProporcional } from './dinheiro'
+import { arredondarCentavos, dividirProporcional } from './dinheiro'
 
 export interface AcertoCasal {
   /** Quem pagou a menos e deve transferir. Null quando está tudo acertado (diferença < 1 centavo). */
@@ -30,9 +30,17 @@ export function calcularAcerto(
     gastoCasal,
     titulares.map((t) => percentualDe(t)),
   )
-  const diferencas = titulares.map((t, i) => (pagoPorTitular.get(t) ?? 0) + partesCasal[i] - ideais[i])
+  const diferencas = titulares.map((t, i) =>
+    arredondarCentavos((pagoPorTitular.get(t) ?? 0) + partesCasal[i] - ideais[i]),
+  )
   const [a, b] = titulares
-  const valor = Math.round(Math.abs(diferencas[0]) * 100) / 100
+  // A transferência que iguala os dois é metade da distância entre as diferenças.
+  // Com dados consistentes diferencas[1] = -diferencas[0] e isso é só |diferencas[0]|;
+  // se os pagos não somam o total (lançamento faltando), a média não cobra de um
+  // lado só o erro inteiro. Arredondado ao centavo: pode restar no máximo 1 centavo
+  // de diferença entre os dois depois do acerto, que é o limite do dinheiro físico.
+  const transferencia = arredondarCentavos((diferencas[0] - diferencas[1]) / 2)
+  const valor = Math.abs(transferencia)
   if (valor < 0.01) return { devedor: null, credor: null, valor: 0 }
-  return diferencas[0] < 0 ? { devedor: a, credor: b, valor } : { devedor: b, credor: a, valor }
+  return transferencia < 0 ? { devedor: a, credor: b, valor } : { devedor: b, credor: a, valor }
 }

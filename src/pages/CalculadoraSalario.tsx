@@ -1,9 +1,14 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../db/db'
-import type { ConfiguracaoImpostos, FaixaImposto } from '../domain/types'
-import { CONFIGURACAO_IMPOSTOS_PADRAO, calcularSalarioLiquido } from '../domain/clt'
+import type { FaixaImposto } from '../domain/types'
+import {
+  CONFIGURACAO_IMPOSTOS_PADRAO,
+  calcularSalarioLiquido,
+  migrarConfiguracaoImpostosPadrao2025,
+  type ConfiguracaoImpostosCompleta,
+} from '../domain/clt'
 import { formatBRL } from '../domain/format'
 import { Button, Card, FormError, Input, Label, PageHeader } from '../components/ui'
 
@@ -87,7 +92,7 @@ export default function CalculadoraSalario() {
   const navigate = useNavigate()
   const configDb = useLiveQuery(() => db.configuracoesImpostos.toCollection().first(), [])
 
-  const [draft, setDraft] = useState<ConfiguracaoImpostos | null>(null)
+  const [draft, setDraft] = useState<ConfiguracaoImpostosCompleta | null>(null)
   const [mostrarConfig, setMostrarConfig] = useState(false)
   const [bruto, setBruto] = useState(0)
   const [dependentes, setDependentes] = useState(0)
@@ -95,7 +100,15 @@ export default function CalculadoraSalario() {
   const [salvo, setSalvo] = useState(false)
 
   useEffect(() => {
-    if (configDb && !draft) setDraft(configDb)
+    if (configDb && !draft) {
+      // Migração: padrão 2025 nunca editado vira padrão 2026 (e persiste);
+      // tabela editada à mão é preservada.
+      const migrada = migrarConfiguracaoImpostosPadrao2025(configDb)
+      setDraft(migrada)
+      if (migrada !== configDb && migrada.id) {
+        void db.configuracoesImpostos.put(migrada)
+      }
+    }
   }, [configDb, draft])
 
   const resultado = draft && bruto > 0 ? calcularSalarioLiquido(bruto, dependentes, draft) : null
@@ -135,10 +148,11 @@ export default function CalculadoraSalario() {
 
       <div className="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
         <strong>As tabelas abaixo são um ponto de partida (referência {draft?.anoReferencia ?? '—'}), não uma fonte oficial.</strong>{' '}
-        O governo revisa os valores de INSS e IRRF todo ano — e pode haver mudanças a partir de 2026, como uma
-        eventual isenção de Imposto de Renda até R$ 5.000, que ainda não está refletida aqui. Confira sempre os
-        valores atuais na Receita Federal e no INSS antes de tomar decisões importantes. Você pode editar as
-        tabelas abaixo quando tiver os valores certos.
+        Os padrões de 2026 já incluem o desconto simplificado mensal de R$ 607,20 (vale o mais vantajoso entre
+        ele e INSS + dependentes) e o redutor da Lei 15.270/2025, que zera o IRRF de rendimentos tributáveis
+        até R$ 5.000,00 e reduz parcialmente até R$ 7.350,00. O governo revisa os valores todo ano — confira
+        sempre os valores atuais na Receita Federal e no INSS antes de tomar decisões importantes. Você pode
+        editar as tabelas e premissas abaixo quando tiver os valores certos.
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -179,18 +193,43 @@ export default function CalculadoraSalario() {
                 <span className="text-ink-secondary">(–) INSS</span>
                 <span className="font-medium tabular-nums text-[#d03b3b]">{formatBRL(resultado.inss)}</span>
               </div>
-              {resultado.deducaoDependentes > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-ink-secondary">(–) Dedução por dependentes (base do IR)</span>
-                  <span className="font-medium tabular-nums text-ink-secondary">{formatBRL(resultado.deducaoDependentes)}</span>
-                </div>
-              )}
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">
+                  {resultado.metodoDeducao === 'simplificado'
+                    ? '(–) Desconto simplificado mensal (mais vantajoso)'
+                    : '(–) Deduções legais: INSS + dependentes (mais vantajoso)'}
+                </span>
+                <span className="font-medium tabular-nums text-ink-secondary">
+                  {formatBRL(resultado.deducaoAplicada)}
+                </span>
+              </div>
+              <p className="text-xs text-ink-muted">
+                Comparação da base do IR: deduções legais {formatBRL(resultado.deducoesLegais)}
+                {resultado.deducaoDependentes > 0 &&
+                  ` (inclui ${formatBRL(resultado.deducaoDependentes)} de dependentes)`}{' '}
+                × desconto simplificado {formatBRL(resultado.descontoSimplificadoMensal)} — vale o
+                maior.
+              </p>
               <div className="flex justify-between">
                 <span className="text-ink-secondary">Base de cálculo do IRRF</span>
                 <span className="tabular-nums text-ink-secondary">{formatBRL(resultado.baseIRRF)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-secondary">(–) IRRF</span>
+                <span className="text-ink-secondary">IRRF pela tabela, antes do redutor</span>
+                <span className="tabular-nums text-ink-secondary">
+                  {formatBRL(resultado.irrfAntesRedutor)}
+                </span>
+              </div>
+              {resultado.redutorLei15270 > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-ink-secondary">(–) Redutor da Lei 15.270/2025</span>
+                  <span className="font-medium tabular-nums text-[#0ca30c]">
+                    {formatBRL(resultado.redutorLei15270)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">(–) IRRF final</span>
                 <span className="font-medium tabular-nums text-[#d03b3b]">{formatBRL(resultado.irrf)}</span>
               </div>
               <div className="flex justify-between border-t border-hairline pt-2 text-base">
@@ -241,6 +280,66 @@ export default function CalculadoraSalario() {
                   onChange={(e) => setDraft({ ...draft, deducaoPorDependenteIRRF: Number(e.target.value) })}
                   className="w-32"
                 />
+              </div>
+
+              <div>
+                <Label>Desconto simplificado mensal (IRRF)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={draft.descontoSimplificadoMensalIRRF ?? ''}
+                  placeholder="Ex: 607,20"
+                  onChange={(e) =>
+                    setDraft({ ...draft, descontoSimplificadoMensalIRRF: Number(e.target.value) })
+                  }
+                  className="w-32"
+                />
+                <p className="mt-1 text-xs text-ink-muted">
+                  Substitui INSS + dependentes na base do IR quando for maior.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-ink-secondary">
+                  Redutor da Lei 15.270/2025 (mensal)
+                </p>
+                {(
+                  [
+                    ['limiteIsencao', 'Rendimento até (isenção)'],
+                    ['reducaoMaxima', 'Redução máxima'],
+                    ['limiteFinal', 'Rendimento até (redução parcial)'],
+                    ['constante', 'Constante da fórmula'],
+                    ['coeficiente', 'Coeficiente da fórmula'],
+                  ] as const
+                ).map(([campo, rotulo]) => (
+                  <div key={campo} className="flex items-center gap-2">
+                    <Label>{rotulo}</Label>
+                    <Input
+                      type="number"
+                      step="any"
+                      value={draft.redutorMensal?.[campo] ?? ''}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          redutorMensal: {
+                            limiteIsencao: 5000,
+                            reducaoMaxima: 312.89,
+                            limiteFinal: 7350,
+                            constante: 978.62,
+                            coeficiente: 0.133145,
+                            ...draft.redutorMensal,
+                            [campo]: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-32"
+                    />
+                  </div>
+                ))}
+                <p className="text-xs text-ink-muted">
+                  Entre os dois limites: redução = constante − coeficiente × rendimento,
+                  limitada ao imposto apurado.
+                </p>
               </div>
 
               <FormError>{erro}</FormError>
