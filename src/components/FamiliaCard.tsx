@@ -23,7 +23,8 @@ import {
 } from '../cloud/sync'
 import { linkConvite, textoConviteFamilia } from '../cloud/conviteLink'
 import { BotoesConvite } from './BotoesConvite'
-import { Button, Card, Input, Label, Select } from './ui'
+import { Button, Input, Label, Select } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 
 /**
  * "Minha família": convidar por link (o código vai dentro dele e é
@@ -134,8 +135,7 @@ export default function FamiliaCard() {
     })
 
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-ink">Minha família</h3>
+    <CardRecolhivel id="familia">
       <p className="mb-3 text-sm text-ink-secondary">
         Convide sua esposa, sua mãe, seu filho ou quem você quiser: cada pessoa entra com o login dela e todo
         mundo vê e lança nos mesmos dados da família, ao mesmo tempo. A exceção é a conta marcada como privada:
@@ -335,6 +335,6 @@ export default function FamiliaCard() {
           )}
         </div>
       )}
-    </Card>
+    </CardRecolhivel>
   )
 }

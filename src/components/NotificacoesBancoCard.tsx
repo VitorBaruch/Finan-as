@@ -25,6 +25,7 @@ import {
   type ConfigLembretesNativos,
 } from '../nativo/pushNativo'
 import { Button, Card } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 
 /**
  * Controles nativos do Android:
@@ -92,7 +93,7 @@ export default function NotificacoesBancoCard() {
     // pessoa saber que o complemento existe no app Android instalado, em
     // vez de simplesmente sumir.
     return (
-      <Card id="notificacoes-banco">
+      <CardRecolhivel id="notificacoes-banco">
         <h3 className="mb-2 text-sm font-semibold text-ink">
           Complemento do Pluggy: leitura de notificações do banco (Android)
         </h3>
@@ -112,7 +113,7 @@ export default function NotificacoesBancoCard() {
           Instale o aplicativo no Android e volte em Configurações para ligar — o Pluggy continua
           funcionando normalmente nos dois.
         </p>
-      </Card>
+      </CardRecolhivel>
     )
   }
 
@@ -205,6 +206,7 @@ export default function NotificacoesBancoCard() {
   }
 
   return (
+    <CardRecolhivel id="notificacoes-banco" sinalAbrir={pendentes.length}>
     <div className="space-y-6" id="notificacoes-banco">
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-ink">Lembretes no aparelho</h3>
@@ -379,5 +381,6 @@ export default function NotificacoesBancoCard() {
         {aviso && <p className="mt-3 text-xs text-ink-secondary">{aviso}</p>}
       </Card>
     </div>
+    </CardRecolhivel>
   )
 }

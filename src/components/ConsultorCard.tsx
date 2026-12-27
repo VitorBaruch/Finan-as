@@ -8,7 +8,8 @@ import {
   type AcessoConsultor,
   type MeuConsultor,
 } from '../cloud/consultor'
-import { Button, Card, Input, Label, Select } from './ui'
+import { Button, Input, Label, Select } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 
 /**
  * "Meu consultor": a família aceita o convite do consultor financeiro
@@ -63,8 +64,7 @@ export default function ConsultorCard() {
   const temConsultor = (dados?.vinculos.length ?? 0) > 0
 
   return (
-    <Card>
-      <h3 className="mb-1 text-sm font-semibold text-ink">Meu consultor</h3>
+    <CardRecolhivel id="consultor">
       <p className="mb-3 text-sm text-ink-secondary">
         Se você tem um consultor financeiro, ele pode acompanhar os gastos, contas e orçamento da
         família para ajudar vocês. Você escolhe se ele só vê ou também pode lançar, e pode cortar o
@@ -195,6 +195,6 @@ export default function ConsultorCard() {
       >
         Aceitar consultor
       </Button>
-    </Card>
+    </CardRecolhivel>
   )
 }

@@ -8,7 +8,8 @@ import {
   marcarTitularPrincipal,
   renomearTitular,
 } from '../cloud/titulares'
-import { Button, Card, Input, Label, Select } from './ui'
+import { Button, Input, Label, Select } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 
 /**
  * Titulares (Configurações): quem são as pessoas da casa nos
@@ -63,8 +64,7 @@ export default function TitularesCard() {
   }
 
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-ink">Titulares</h3>
+    <CardRecolhivel id="titulares">
       <p className="mb-3 text-sm text-ink-secondary">
         As pessoas da casa nos lançamentos e no acerto do casal. Renomear ou excluir alguém{' '}
         <strong>não apaga nada</strong>: contas, lançamentos e recorrências passam para o nome novo
@@ -247,6 +247,6 @@ export default function TitularesCard() {
 
       {erro && <p className="mt-3 text-xs font-medium text-[#d03b3b]">{erro}</p>}
       {aviso && <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">{aviso}</p>}
-    </Card>
+    </CardRecolhivel>
   )
 }

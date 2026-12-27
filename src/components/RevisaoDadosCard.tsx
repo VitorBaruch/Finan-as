@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { Button, Card } from './ui'
+import { Button } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 import { formatBRL, formatDataCurta } from '../domain/format'
 import {
   revisarDados,
@@ -45,12 +46,11 @@ export default function RevisaoDadosCard() {
   if (!contas || !categorias || !lancamentos) return null
   if (revisao.totalAchados === 0 && saldos.length === 0) {
     return (
-      <Card>
-        <h3 className="mb-1 text-sm font-semibold text-ink">Revisão de dados</h3>
+      <CardRecolhivel id="revisao-dados">
         <p className="text-sm text-ink-secondary">
           Nenhuma duplicidade provável nem Pix vai-e-vem sem classificar. Seus dados estão limpos.
         </p>
-      </Card>
+      </CardRecolhivel>
     )
   }
 
@@ -124,8 +124,7 @@ export default function RevisaoDadosCard() {
   }
 
   return (
-    <Card>
-      <h3 className="mb-1 text-sm font-semibold text-ink">Revisão de dados</h3>
+    <CardRecolhivel id="revisao-dados">
       <p className="mb-3 text-sm text-ink-secondary">
         Prováveis duplicidades e Pix entre pessoas que distorcem saldo, orçamento e acerto do casal.
         O app só detecta: cada limpeza pede sua confirmação e nada sai sem você mandar.
@@ -275,6 +274,6 @@ export default function RevisaoDadosCard() {
           </ul>
         </div>
       )}
-    </Card>
+    </CardRecolhivel>
   )
 }

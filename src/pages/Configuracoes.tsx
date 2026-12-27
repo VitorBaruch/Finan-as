@@ -29,6 +29,14 @@ import { atualizarEstadoApresentacao, useEstadoApresentacao } from '../cloud/pre
 import { progressoPassos, resolverPassos } from '../domain/apresentacao'
 import { useFatosPassos } from '../components/Apresentacao'
 import { DetalhesTecnicos } from '../components/DetalhesTecnicos'
+import { CardRecolhivel, ProvedorCardsRecolhiveis } from '../components/CardRecolhivel'
+import {
+  abrirCardRecolhivel,
+  alternarCardRecolhivel,
+  chaveCardRecolhivel,
+  estadoInicialCards,
+  valorEstadoCard,
+} from '../domain/cardsRecolhiveis'
 import { useModoSimples } from '../components/useModoSimples'
 import {
   buscarItensConfiguracoes,
@@ -90,8 +98,7 @@ function CotacoesCard() {
   }
 
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-ink">Moedas e Cotações</h3>
+    <CardRecolhivel id="cotacoes">
       <p className="mb-3 text-sm text-ink-secondary">
         Quanto vale 1 unidade dessa moeda em Reais — usado pra converter contas em moeda estrangeira nos totais
         consolidados (Dashboard, Indicadores, Patrimônio). "Atualizar" busca a cotação do dia numa fonte pública
@@ -124,7 +131,7 @@ function CotacoesCard() {
           )
         })}
       </div>
-    </Card>
+    </CardRecolhivel>
   )
 }
 
@@ -135,8 +142,7 @@ function ApresentacaoCard() {
   const progresso = progressoPassos(passos)
   const pendentes = passos.filter((p) => p.situacao === 'pendente').length
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-ink">Apresentação e primeiros passos</h3>
+    <CardRecolhivel id="apresentacao">
       <p className="mb-3 text-sm text-ink-secondary">
         O passeio de boas-vindas pelo app inteiro — as quatro perguntas, casal e família,
         dívidas, relatórios, trabalho e Academia, na ordem do seu perfil — a configuração
@@ -163,7 +169,7 @@ function ApresentacaoCard() {
           </Button>
         )}
       </div>
-    </Card>
+    </CardRecolhivel>
   )
 }
 
@@ -414,6 +420,44 @@ export default function Configuracoes() {
   const [gruposAbertos, setGruposAbertos] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(GRUPOS_CONFIGURACOES.map((g) => [g.id, g.abertoPorPadrao])),
   )
+  // Cards extensos e ocasionais: fechados por padrão, escolha salva
+  // neste aparelho; busca/índice/link direto abrem o card encontrado.
+  const [cardsAbertos, setCardsAbertos] = useState<Record<string, boolean>>(() =>
+    estadoInicialCards(
+      ITENS_CONFIGURACOES.filter((i) => i.recolhivel).map((i) => i.id),
+      (chave) => {
+        try {
+          return localStorage.getItem(chave)
+        } catch {
+          return null
+        }
+      },
+    ),
+  )
+  function salvarCard(id: string, aberto: boolean) {
+    try {
+      localStorage.setItem(chaveCardRecolhivel(id), valorEstadoCard(aberto))
+    } catch {
+      // vale só nesta visita
+    }
+  }
+  const controleCards = useMemo(
+    () => ({
+      abertos: cardsAbertos,
+      alternar: (id: string) =>
+        setCardsAbertos((atual) => {
+          const proximo = alternarCardRecolhivel(atual, id)
+          salvarCard(id, !!proximo[id])
+          return proximo
+        }),
+      abrir: (id: string) =>
+        setCardsAbertos((atual) => {
+          salvarCard(id, true)
+          return abrirCardRecolhivel(atual, id)
+        }),
+    }),
+    [cardsAbertos],
+  )
   const [busca, setBusca] = useState('')
   const [indiceCompleto, setIndiceCompleto] = useState(false)
   const [destacado, setDestacado] = useState<string | null>(null)
@@ -436,12 +480,17 @@ export default function Configuracoes() {
         ancestral = ancestral.parentElement
       }
       elemento.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      elemento.focus({ preventScroll: true })
+      // Card recolhível: o foco cai no botão de abrir/fechar, que é
+      // onde a pessoa (e o leitor de tela) entende onde chegou.
+      const botao = elemento.querySelector<HTMLElement>('[data-card-recolhivel-botao]')
+      ;(botao ?? elemento).focus({ preventScroll: true })
     }, 60)
   }
 
   function irParaItem(item: ItemConfiguracoes) {
     setGruposAbertos((atual) => ({ ...atual, [item.grupoId]: true }))
+    // Quem procurou quer ver o conteúdo: card recolhível abre sozinho.
+    if (item.recolhivel) controleCards.abrir(item.id)
     setDestacado(item.id)
     rolarParaAncora(`config-${item.id}`)
   }
@@ -515,6 +564,7 @@ export default function Configuracoes() {
     setGruposAbertos((atual) => ({ ...atual, [id]: !atual[id] }))
 
   return (
+    <ProvedorCardsRecolhiveis valor={controleCards}>
     <div>
       <PageHeader
         title="Configurações"
@@ -610,8 +660,7 @@ export default function Configuracoes() {
           aoAlternar={() => alternarGrupo('dados-backup')}
         >
           <ItemConfig id="onde-ficam" destacado={destacado === 'onde-ficam'}>
-            <Card>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Onde ficam seus dados</h3>
+            <CardRecolhivel id="onde-ficam">
               {simples ? (
                 <p className="mb-3 text-sm text-ink-secondary">
                   Neste aparelho e, quando você está logado, também na sua conta — assim a família vê os
@@ -658,7 +707,7 @@ export default function Configuracoes() {
                   </div>
                 </dl>
               </DetalhesTecnicos>
-            </Card>
+            </CardRecolhivel>
           </ItemConfig>
 
           <ItemConfig id="backup" destacado={destacado === 'backup'}>
@@ -800,5 +849,6 @@ export default function Configuracoes() {
         </div>
       )}
     </div>
+    </ProvedorCardsRecolhiveis>
   )
 }

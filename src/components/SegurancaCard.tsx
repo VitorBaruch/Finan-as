@@ -3,7 +3,8 @@ import { supabase } from '../cloud/supabaseClient'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { traduzirErroAuth } from '../cloud/errosAuth'
 import { avaliarSenha, DESCRICAO_REQUISITOS } from '../domain/senhaForte'
-import { Button, Card, Label } from './ui'
+import { Button, Label } from './ui'
+import { CardRecolhivel } from './CardRecolhivel'
 import { CampoSenha } from './CampoSenha'
 import { hojeISO } from '../domain/format'
 import { checklistProtecao } from '../domain/segurancaDicas'
@@ -72,24 +73,22 @@ export default function SegurancaCard() {
 
   if (!configurada) {
     return (
-      <Card>
-        <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+      <CardRecolhivel id="seguranca">
         <p className="text-sm text-ink-secondary">
           A nuvem não está configurada neste build, então não há conta nem senha para trocar aqui. Os dados ficam só
           neste aparelho.
         </p>
-      </Card>
+      </CardRecolhivel>
     )
   }
 
   if (!usuario) {
     return (
-      <Card>
-        <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+      <CardRecolhivel id="seguranca">
         <p className="text-sm text-ink-secondary">
           Entre na sua conta para trocar a senha e encerrar sessões em outros aparelhos.
         </p>
-      </Card>
+      </CardRecolhivel>
     )
   }
 
@@ -148,8 +147,7 @@ export default function SegurancaCard() {
   }
 
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-ink">Segurança</h3>
+    <CardRecolhivel id="seguranca">
       <p className="mb-3 text-sm text-ink-secondary">
         Conta: <strong>{usuario.email}</strong>
         {usuario.last_sign_in_at && (
@@ -310,6 +308,6 @@ export default function SegurancaCard() {
 
       {erro && <p className="mt-3 text-sm font-medium text-[#d03b3b]">{erro}</p>}
       {aviso && <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">{aviso}</p>}
-    </Card>
+    </CardRecolhivel>
   )
 }

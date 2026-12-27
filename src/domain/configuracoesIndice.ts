@@ -35,6 +35,14 @@ export interface ItemConfiguracoes {
   palavrasChave: string
   /** Quando o cartão só aparece em certas situações. */
   nota?: string
+  /**
+   * Cartão extenso e de uso ocasional: nasce fechado, com título,
+   * resumo e ícone de abrir (CardRecolhivel). Ação do dia a dia
+   * (sincronizar banco, avisos, backup) não recolhe.
+   */
+  recolhivel?: boolean
+  /** Resumo curto mostrado com o cartão fechado. */
+  resumo?: string
 }
 
 export const GRUPOS_CONFIGURACOES: GrupoConfiguracoes[] = [
@@ -83,6 +91,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'conta-seguranca',
     titulo: 'Segurança e senha',
     palavrasChave: 'conta e-mail email trocar senha sair de todos os aparelhos sessões login proteção checklist',
+    recolhivel: true,
+    resumo: 'Senha, authenticator, checklist de proteção e aparelhos conectados.',
   },
   {
     id: 'biometria',
@@ -97,18 +107,24 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'familia-pessoas',
     titulo: 'Minha família',
     palavrasChave: 'convidar convite esposa marido casal membro acesso remover pessoa compartilhar link código família',
+    recolhivel: true,
+    resumo: 'Convidar pessoas, ver quem entrou e ajustar o acesso de cada um.',
   },
   {
     id: 'titulares',
     grupoId: 'familia-pessoas',
     titulo: 'Titulares',
     palavrasChave: 'titular quem paga dono da conta casal divisão acerto',
+    recolhivel: true,
+    resumo: 'Pessoas da casa nos lançamentos e no acerto do casal.',
   },
   {
     id: 'consultor',
     grupoId: 'familia-pessoas',
     titulo: 'Meu consultor',
     palavrasChave: 'consultor ajuda profissional código vínculo revogar acesso reunião',
+    recolhivel: true,
+    resumo: 'Aceitar, acompanhar ou cortar o acesso do consultor financeiro.',
     nota: 'aparece quando você está logado',
   },
   // Banco e avisos
@@ -123,6 +139,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'banco-avisos',
     titulo: 'Lembretes e notificações do banco',
     palavrasChave: 'notificação lembrete android aviso reunião ponto push leitura do banco',
+    recolhivel: true,
+    resumo: 'Lembretes no aparelho e leitura opcional das notificações do banco.',
   },
   {
     id: 'avisos-vencimento',
@@ -148,6 +166,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'aparencia-ajuda',
     titulo: 'Apresentação e primeiros passos',
     palavrasChave: 'apresentação tour passeio guiado ajuda primeiros passos checklist boas-vindas como usar',
+    recolhivel: true,
+    resumo: 'Passeio de boas-vindas, primeiros passos e tour pelas telas.',
   },
   // Seus dados e backup
   {
@@ -155,6 +175,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'dados-backup',
     titulo: 'Onde ficam seus dados',
     palavrasChave: 'dados nuvem aparelho sincronização quantos lançamentos contas categorias',
+    recolhivel: true,
+    resumo: 'Neste aparelho e, logado, na sua conta — com a contagem dos dados.',
   },
   {
     id: 'backup',
@@ -173,6 +195,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'dados-backup',
     titulo: 'Revisão de dados',
     palavrasChave: 'revisão duplicidade duplicado pix vai-e-vem conferir limpar erro categorizar',
+    recolhivel: true,
+    resumo: 'Duplicidades prováveis e Pix entre pessoas para conferir e limpar.',
   },
   // Avançado e administração
   {
@@ -180,6 +204,8 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     grupoId: 'avancado-admin',
     titulo: 'Moedas e cotações',
     palavrasChave: 'moeda dólar euro cotação câmbio estrangeira converter',
+    recolhivel: true,
+    resumo: 'Valor das moedas estrangeiras usadas nas suas contas.',
     nota: 'aparece quando há conta em moeda estrangeira',
   },
   {

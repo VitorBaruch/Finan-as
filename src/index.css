@@ -133,6 +133,17 @@ body {
   outline-offset: 2px;
 }
 
+/* Card recolhível (Configurações): o conteúdo completo abre dentro do
+   mesmo cartão. Cartão interno (ex.: lembretes + leitura do banco)
+   perde borda/fundo/sombra para não virar cartão dentro de cartão. */
+.card-recolhivel .card-recolhivel-conteudo .cartao {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  backdrop-filter: none;
+}
+
 /* ===== Aparência COLORIDO (padrão) — o protótipo aprovado, literal =====
    Fundo com personalidade, primária violeta, lima de folga, coral de atenção.
    A aparência ESSENCIAL não redefine nada: é exatamente o visual anterior. */
