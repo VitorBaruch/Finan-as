@@ -129,7 +129,7 @@ const ATALHOS_AJUDA: { teclas: string; descricao: string }[] = [
   { teclas: 'G depois H', descricao: 'Ir para Hoje' },
   { teclas: 'G depois V', descricao: 'Ir para Vencimentos' },
   { teclas: 'G depois O', descricao: 'Ir para Orçamento' },
-  { teclas: 'G depois C', descricao: 'Ir para Casal' },
+  { teclas: 'G depois C', descricao: 'Ir para Casal e família' },
   { teclas: 'G depois F', descricao: 'Ir para Fechamento' },
   { teclas: 'G depois T', descricao: 'Ir para Meu trabalho (ponto)' },
   { teclas: 'G depois D / B / L', descricao: 'DRE · Balanço · Lançamentos' },

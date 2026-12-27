@@ -1,0 +1,58 @@
+# Casal e família
+
+A antiga tela "Casal" virou **"Casal e família"** (menu, barra inferior,
+busca Ctrl+K, ajuda de atalhos `G C` e apresentação). A rota continua
+`/casal` para não quebrar link antigo, com `/casal-e-familia` como
+apelido. O titular especial **"Casal"** nos dados não mudou: continua
+sendo o gasto compartilhado, não uma pessoa.
+
+## O que a tela mostra
+
+1. **O combinado de vocês (modo de gestão)** — três jeitos, em linguagem
+   simples, com a privacidade de cada um explicada na tela:
+   - **Tudo junto**: um dinheiro só; o acerto vira conferência.
+   - **Cada um com o seu, com acerto**: contas separadas, despesas da
+     casa divididas e acerto no fim do mês.
+   - **Híbrido, com conta da casa**: cada um coloca sua parte na conta
+     comum; o resto continua individual.
+   Escolher o modo ajusta o escopo do acerto (tudo × só compartilhado);
+   o seletor de escopo continua livre depois.
+2. **Acerto do mês** — o de sempre (`src/domain/divisaoCasal.ts`):
+   quem transfere quanto, percentuais combinados, WhatsApp/copiar.
+3. **O mês de cada um** — entrou, pagou no total, contas da casa que
+   pagou, gasto só dela/dele e quanto colocou/tirou da conta da casa
+   por transferência. Só realizado em conta de real.
+4. **As contas da família** — agrupadas por titular, compartilhadas por
+   último, com saldo (cartão negativo = fatura). Moeda estrangeira fica
+   listada com o código, fora da soma em real.
+5. **Quem é da família** — titulares (nome nos lançamentos) separados
+   de membros (login que vê a família), com o card de convite/acesso
+   reaproveitado das Configurações (`FamiliaCard`): relação livre,
+   pode lançar ou só vê, convidar por código.
+
+## Privacidade, sem promessa falsa
+
+Quem está na família vê os gastos, contas e orçamento lançados no app,
+inclusive o gasto marcado como individual — a marca organiza, não
+esconde. Privado de verdade é o que não entra no app, ou não convidar.
+O nível "só vê" barra escrita no banco, não a leitura.
+
+## Onde o modo fica salvo
+
+Dexie + `preferencias_usuario`, chave `casal-familia`
+(`src/cloud/preferenciasCasalFamilia.ts`), sincronizando como as
+outras preferências; modo local funciona. Como o combinado é da
+família, a migração `20261226_casal_familia_modo.sql` abre **só esta
+chave** para membros verem e quem pode lançar alterar (as chaves
+pessoais seguem só do dono). Ela ainda precisa ser aplicada, com
+backup antes, junto da publicação; sem ela, o dono salva e sincroniza
+normalmente e o membro vê o padrão (híbrido) no aparelho dele.
+
+## Código
+
+- `src/domain/casalFamilia.ts` — modos, contas por titular e resumo do
+  mês por pessoa (puro, testado em `__tests__/casal-familia.test.ts`).
+- `src/pages/nova/Casal.tsx` — a tela (nome do arquivo mantido).
+- Quem pagou uma despesa é o dono da conta de onde saiu; sem dono na
+  conta, o titular do lançamento; sem os dois, a conta da casa.
+  Despesa da casa é a sem titular pessoa ou com divisão personalizada.

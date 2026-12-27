@@ -27,7 +27,7 @@ const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho: string })[] = [
   { to: '/', label: 'Hoje', end: true, atalho: 'G H', icone: 'M3 10.5L10 4l7 6.5M5.5 9v7h9V9' },
   { to: '/vencimentos', label: 'Vencimentos', atalho: 'G V', icone: 'M4 5.5h12M4 5.5v10h12v-10M4 8.5h12M7 3.5v3M13 3.5v3' },
   { to: '/orcamento', label: 'Orçamento', atalho: 'G O', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
-  { to: '/casal', label: 'Casal', atalho: 'G C', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
+  { to: '/casal', label: 'Casal e família', atalho: 'G C', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
   { to: '/fechamento', label: 'Fechamento', atalho: 'G F', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
   { to: '/meu-trabalho', label: 'Meu trabalho', atalho: 'G T', icone: 'M10 3a7 7 0 107 7 7 7 0 00-7-7zM10 6v4l3 2' },
 ]
@@ -349,7 +349,7 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
           <svg width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          {link.label}
+          <span className="flex min-h-6 items-start text-center leading-tight">{link.label}</span>
         </NavLink>
       ))}
       <button
@@ -367,14 +367,14 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
           <svg width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          {link.label}
+          <span className="flex min-h-6 items-start text-center leading-tight">{link.label}</span>
         </NavLink>
       ))}
       <button type="button" onClick={abrirMenu} className="flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[11px] font-semibold text-ink-muted transition hover:text-ink" aria-label="Mais ferramentas">
         <svg width="21" height="21" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
         </svg>
-        Mais
+        <span className="flex min-h-6 items-start text-center leading-tight">Mais</span>
       </button>
     </nav>
   )

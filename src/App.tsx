@@ -75,6 +75,7 @@ export default function App() {
               <Route path="vencimentos" element={<Vencimentos />} />
               <Route path="orcamento" element={<OrcamentoVivo />} />
               <Route path="casal" element={<Casal />} />
+              <Route path="casal-e-familia" element={<Casal />} />
               <Route path="fechamento" element={<Fechamento />} />
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="lancamentos" element={<Lancamentos />} />

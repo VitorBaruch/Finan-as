@@ -137,7 +137,7 @@ export default function DivisaoDespesas() {
             ))}
             {gastoCasal > 0 && (
               <Card>
-                <p className="text-sm font-medium text-ink-secondary">Despesas do casal (contas compartilhadas)</p>
+                <p className="text-sm font-medium text-ink-secondary">Despesas da casa (contas compartilhadas)</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{formatBRL(gastoCasal)}</p>
               </Card>
             )}

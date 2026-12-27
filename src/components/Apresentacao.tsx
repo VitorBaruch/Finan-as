@@ -243,10 +243,10 @@ function telasApresentacao(): Tela[] {
             <p className="mt-1.5 text-sm text-ink-secondary">Quanto já foi e quanto ainda cabe, por área da casa.</p>
           </Exemplo>
           <Exemplo>
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Casal</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Casal e família</p>
             <p className="mt-1 text-base font-semibold text-ink">Está tudo acertado este mês.</p>
             <p className="mt-1 text-sm text-ink-secondary">
-              Quem pagou o quê e, se precisar, quem transfere quanto para quem.
+              O combinado da casa, as contas de cada um e as compartilhadas, quem pagou o quê e, se precisar, quem transfere quanto para quem.
             </p>
           </Exemplo>
         </div>
