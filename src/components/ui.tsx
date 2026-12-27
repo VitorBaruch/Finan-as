@@ -1,5 +1,6 @@
 import type { PropsWithChildren, ReactNode } from 'react'
 import clsx from 'clsx'
+import { BotaoAjudaTela } from './AjudaContextual'
 
 export function Card({ children, className, ...props }: PropsWithChildren<{ className?: string }> & React.HTMLAttributes<HTMLDivElement>) {
   return (
@@ -13,7 +14,10 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   return (
     <div data-tour="titulo-tela" className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight text-ink">{title}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">{title}</h2>
+          <BotaoAjudaTela />
+        </div>
         {subtitle && <p className="text-sm text-ink-secondary">{subtitle}</p>}
       </div>
       {action}

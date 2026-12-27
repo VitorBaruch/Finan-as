@@ -181,11 +181,25 @@ export function ajudaVisivel(
   estado: EstadoApresentacao | undefined,
   ajudaId: string,
 ): boolean {
-  // Quem já usa e nunca passou pela apresentação não recebe ajuda
-  // nova sozinha: só quem está chegando (viu/pulou) ou pediu.
+  return pulsoAjudaVisivel(estado, ajudaId)
+}
+
+/**
+ * Pulso único no botão "?" da tela, na primeira visita de quem está
+ * chegando. A ajuda em si mora no botão, sem faixa no topo: o card
+ * de destaque de cada aba é a primeira coisa ao abrir. Quem já usa
+ * e nunca passou pela apresentação não recebe pulso nenhum.
+ */
+export function pulsoAjudaVisivel(
+  estado: EstadoApresentacao | undefined,
+  ajudaId: string,
+): boolean {
   if (!estado || estado.situacao === 'nova') return false
   return !(estado.ajudasDispensadas ?? []).includes(ajudaId)
 }
+
+/** Marca a ajuda da tela como vista: o pulso não volta. */
+export const marcarAjudaVista = dispensarAjuda
 
 export interface FatosApresentacao {
   /** Estado já carregado do aparelho/nuvem (undefined = ainda lendo). */

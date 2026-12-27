@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Card } from './ui'
@@ -15,15 +15,35 @@ import {
   resolverPassos,
 } from '../domain/apresentacao'
 
+const CHAVE_RECOLHIDO = 'financas-familiares:primeiros-passos-recolhido'
+
 /**
- * Checklist de primeiros passos na tela Hoje. Só aparece para quem
- * passou pela apresentação e ainda tem passo pendente; some quando
- * tudo resolve ou quando a pessoa dispensa. Quem já usava o app não
- * vê nada disto.
+ * Checklist de primeiros passos, só na tela Hoje e depois do hero,
+ * recolhível e recolhido por padrão: progresso e próximo passo numa
+ * linha, sem empurrar o destaque da aba. Só aparece para quem passou
+ * pela apresentação e ainda tem passo pendente; some quando tudo
+ * resolve ou quando a pessoa dispensa. Quem já usava o app não vê.
  */
 export function PrimeirosPassosCard() {
   const estado = useEstadoApresentacao()
   const { fatos, carregando } = useFatosPassos()
+  const [recolhido, setRecolhido] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_RECOLHIDO) !== 'aberto'
+    } catch {
+      return true
+    }
+  })
+  function alternar() {
+    setRecolhido((atual) => {
+      try {
+        localStorage.setItem(CHAVE_RECOLHIDO, atual ? 'aberto' : 'recolhido')
+      } catch {
+        // vale só nesta visita
+      }
+      return !atual
+    })
+  }
   const passos = useMemo(
     () => (estado ? resolverPassos(estado, fatos) : []),
     [estado, fatos],
@@ -32,19 +52,38 @@ export function PrimeirosPassosCard() {
   const progresso = progressoPassos(passos)
   const pendentes = passos.filter((p) => p.situacao === 'pendente')
 
+  const proximo = pendentes[0]
+
   return (
     <Card className="animar-subir animar-subir-1 mt-4" aria-label="Primeiros passos">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <button
+        type="button"
+        onClick={alternar}
+        aria-expanded={!recolhido}
+        className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
+      >
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
             Primeiros passos
           </p>
           <h3 className="mt-1 font-display text-lg font-semibold text-ink">
             Deixando a casa pronta: {progresso.resolvidos} de {progresso.total}
           </h3>
+          {recolhido && proximo && (
+            <p className="mt-0.5 truncate text-sm text-ink-secondary">
+              Próximo: {proximo.titulo}
+            </p>
+          )}
         </div>
-        <span className="font-display text-lg font-bold text-accent">{progresso.percentual}%</span>
-      </div>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="font-display text-lg font-bold text-accent">{progresso.percentual}%</span>
+          <span aria-hidden="true" className="text-ink-muted">
+            {recolhido ? '▾' : '▴'}
+          </span>
+        </span>
+      </button>
+      {!recolhido && (
+        <>
       <div
         className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface-2"
         role="progressbar"
@@ -138,6 +177,8 @@ export function PrimeirosPassosCard() {
           </button>
         )}
       </div>
+        </>
+      )}
     </Card>
   )
 }

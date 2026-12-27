@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   ajudaDaRota,
   ajudaVisivel,
+  marcarAjudaVista,
+  pulsoAjudaVisivel,
   concluirApresentacao,
   dispensarAjuda,
   escolherPerfil,
@@ -236,5 +238,14 @@ describe('tour e ajuda contextual', () => {
     expect(ajudaVisivel(dispensarAjuda(pulada, 'hoje'), 'hoje')).toBe(false)
     expect(ajudaDaRota('/casal')?.id).toBe('casal')
     expect(ajudaDaRota('/planejador-dividas')?.primeiroPasso).toContain('veredito')
+  })
+
+  it('pulso do botão ? aparece uma única vez por tela', () => {
+    const pulada = pularApresentacao(ESTADO_APRESENTACAO_PADRAO, 0)
+    expect(pulsoAjudaVisivel(pulada, 'hoje')).toBe(true)
+    const vista = marcarAjudaVista(pulada, 'hoje')
+    expect(pulsoAjudaVisivel(vista, 'hoje')).toBe(false)
+    expect(pulsoAjudaVisivel(vista, 'vencimentos')).toBe(true)
+    expect(pulsoAjudaVisivel(ESTADO_APRESENTACAO_PADRAO, 'hoje')).toBe(false)
   })
 })

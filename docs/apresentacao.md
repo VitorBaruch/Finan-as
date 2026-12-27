@@ -26,16 +26,20 @@ casal), destaca o elemento (`data-tour`), cartão embaixo no celular,
 próximo/voltar, sair quando quiser e retomar de onde parou. Estado
 no mesmo `preferencias_usuario` chave `apresentacao`.
 
-## Ajuda contextual discreta
+## Ajuda da tela sem poluir
 
-Nas telas principais, uma linha: o que a tela é + primeiro passo +
-link para o tour, dispensável para sempre por tela ("Entendi"). Só
-aparece para quem passou pela apresentação; quem já usava o app não
-recebe ajuda nova sozinha.
+Nada de faixa no topo: o card de destaque (hero) de cada aba é a
+primeira coisa ao abrir. A ajuda mora num botão "?" discreto ao lado
+do título da tela; tocar abre uma folha (embaixo no celular) com o
+que a tela é, o primeiro passo e o link do passeio guiado. Quem está
+chegando vê um pulso único no "?" na primeira visita a cada tela;
+quem já usava o app não recebe pulso, mas o "?" está sempre lá.
 
 ## Primeiros passos e aprender fazendo
 
-Checklist filtrado por perfil, agora com tour, dívidas/simulação,
+Checklist só na tela Hoje, depois do hero, recolhível e recolhido
+por padrão (progresso e próximo passo numa linha). Filtrado por
+perfil, agora com tour, dívidas/simulação,
 combinado do casal, primeira missão da Academia e onde ficam os
 dados (exportar/excluir), além dos seis originais. Passo feito de
 verdade se marca sozinho (inclusive tour, plano de dívidas,

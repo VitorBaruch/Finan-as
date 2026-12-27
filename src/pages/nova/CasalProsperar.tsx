@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Card } from '../../components/ui'
 import { db } from '../../db/db'
 import { salvarEstadoCasalProsperar, useEstadoCasalProsperar } from '../../cloud/casalProsperar'
 import { useEstadoPlanoDividas } from '../../cloud/planoDividas'
@@ -181,15 +180,15 @@ export default function CasalProsperar({ titulares, rendas, despesasComuns, mes 
   return (
     <div className="mt-4 space-y-4">
       {mostrarSugestao && (
-        <Card className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-xl text-sm text-ink-secondary">
-            <span className="font-semibold text-ink">Uma aula para o momento de vocês:</span> {sugestao.texto}{' '}
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-l-2 border-accent/40 pl-3 text-sm text-ink-secondary">
+          <span>
+            <span className="font-semibold text-ink">Aula para o momento de vocês:</span> {sugestao.texto}{' '}
             <Link to="/academia" className="font-semibold text-accent hover:underline">{TITULO_AULA[sugestao.slugAula] ?? 'Ver na Academia CFO'} →</Link>
-          </p>
-          <button type="button" className={btn2} onClick={() => salvar({ ...estado, sugestaoDispensadaAte: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) })}>
+          </span>
+          <button type="button" className="shrink-0 text-ink-muted underline-offset-2 hover:underline" onClick={() => salvar({ ...estado, sugestaoDispensadaAte: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) })}>
             Agora não
           </button>
-        </Card>
+        </p>
       )}
 
       <div>

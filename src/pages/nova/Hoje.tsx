@@ -138,9 +138,8 @@ export default function Hoje() {
         }
       />
 
-      <PrimeirosPassosCard />
-
       {semContas ? (
+        <>
         <EstadoVazio
           titulo="Ainda não há contas aqui"
           texto="Cadastre sua conta principal e lance o saldo de hoje. A partir daí esta tela passa a responder quanto dá para gastar por dia, com seus números de verdade."
@@ -150,6 +149,8 @@ export default function Hoje() {
             </Link>
           }
         />
+        <PrimeirosPassosCard />
+        </>
       ) : (
         <>
           <div data-tour="livre-por-dia"><Card className="hero-relatorio animar-subir animar-subir-1" data-tom={tomLivre}>
@@ -198,6 +199,8 @@ export default function Hoje() {
               livre. Cartão não é dinheiro grátis: a fatura já desconta daqui.
             </p>
           </Card></div>
+
+          <PrimeirosPassosCard />
 
           <CardDadosVelhos lancamentos={lancamentos} />
 

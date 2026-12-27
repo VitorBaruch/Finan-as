@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import clsx from 'clsx'
 import { db } from '../../db/db'
+import { BotaoAjudaTela } from '../../components/AjudaContextual'
 
 /** Dados reais do aparelho (Dexie, sincronizados com a nuvem quando logado). */
 export function useDados() {
@@ -23,7 +24,12 @@ export function useDados() {
 export function TituloPergunta({ pergunta, apoio }: { pergunta: string; apoio?: string }) {
   return (
     <header data-tour="titulo-tela" className="titulo-pergunta animar-subir mb-5">
-      <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">{pergunta}</h2>
+      <div className="flex items-start gap-2">
+        <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">{pergunta}</h2>
+        <span className="mt-1.5 sm:mt-2">
+          <BotaoAjudaTela />
+        </span>
+      </div>
       {apoio && <p className="mt-1 max-w-xl text-sm text-ink-secondary">{apoio}</p>}
     </header>
   )
