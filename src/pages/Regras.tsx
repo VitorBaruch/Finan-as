@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import type { RegraCategorizacao } from '../domain/types'
 import { Button, Card, FormError, Input, Label, PageHeader, Select } from '../components/ui'
 import clsx from 'clsx'
+import FilaCategorizacao from '../components/FilaCategorizacao'
 
 const vazio: Omit<RegraCategorizacao, 'id'> = { palavraChave: '', categoriaId: 0, ativa: true }
 
@@ -52,8 +53,11 @@ export default function Regras() {
     <div>
       <PageHeader
         title="Regras de Categorização"
-        subtitle='Ao importar um extrato, se a descrição contiver a palavra-chave (ex: "uber"), a categoria é aplicada automaticamente.'
+        subtitle='Compra que entra do banco ou do extrato é categorizada sozinha: pela sua regra, pela memória da loja (mesmo nome ou mesmo CNPJ que você já classificou) e pelo nome conhecido (supermercado, posto, farmácia). Corrigiu uma vez, eu aprendo a regra para as próximas.'
       />
+      <div className="mb-6">
+        <FilaCategorizacao />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">

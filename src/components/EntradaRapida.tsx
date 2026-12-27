@@ -8,6 +8,7 @@ import { atalhosFrequentes, descricoesRecentes, padroesMaisUsados, ultimoLancame
 import { formatBRL, hojeISO } from '../domain/format'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { Button, Input, Select } from './ui'
+import { LancamentoVoz } from './LancamentoVoz'
 
 type TipoEntrada = 'despesa' | 'receita'
 
@@ -39,6 +40,7 @@ export function EntradaRapida({
   const [dica, setDica] = useState<string | null>(null)
   const [padroesAplicados, setPadroesAplicados] = useState(false)
   const [ultimaSugestao, setUltimaSugestao] = useState<{ contaId: number; categoriaId: number } | null>(null)
+  const [vozAberta, setVozAberta] = useState(false)
 
   const titulares = useMemo(
     () => titularesDisponiveis(contas ?? [], lancamentos ?? [], titularesCadastrados ?? []),
@@ -157,6 +159,23 @@ export function EntradaRapida({
 
   return (
     <div>
+      <button
+        type="button"
+        onClick={() => setVozAberta((aberta) => !aberta)}
+        aria-expanded={vozAberta}
+        className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-accent to-accent-hover px-4 py-3 text-base font-semibold text-white shadow-md shadow-blue-500/25 transition hover:opacity-90 active:scale-[0.99]"
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeLinecap="round" />
+        </svg>
+        {vozAberta ? 'Fechar o microfone' : 'Falar lançamento: "Uber vinte reais"'}
+      </button>
+      {vozAberta && (
+        <div className="mb-4 rounded-2xl border border-hairline p-3">
+          <LancamentoVoz onConcluir={() => setVozAberta(false)} />
+        </div>
+      )}
       <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Tipo de lançamento">
         {(['despesa', 'receita'] as TipoEntrada[]).map((t) => (
           <button

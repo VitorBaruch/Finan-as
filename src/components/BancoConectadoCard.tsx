@@ -21,6 +21,7 @@ import { Button, Card, Input, Label, Select } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { registrarAceite } from '../cloud/aceites'
 import { erroFormatoPluggy } from '../domain/juridico'
+import FilaCategorizacao from './FilaCategorizacao'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -247,6 +248,15 @@ export default function BancoConectadoCard() {
         <strong>uma transação pode levar até 1 dia para aparecer</strong> aqui. O botão “Sincronizar
         agora” relê o que já chegou; não força o banco.
       </p>
+      <p className="mb-3 text-sm text-ink-secondary">
+        <strong>E a notificação do banco no celular?</strong> Este app não lê a notificação de
+        outros aplicativos — o navegador não permite, e a gente não promete o que não dá. O
+        caminho automático de verdade é este banco conectado: a compra no supermercado entra
+        sozinha e já categorizada (pelo nome da loja, pelo CNPJ e pelo que você já classificou
+        antes). Para o que precisa entrar na hora, use a foto do comprovante ou o lançamento por
+        texto/voz no botão +.
+      </p>
+      <FilaCategorizacao />
 
       {carregando && !estado ? (
         <p className="text-sm text-ink-muted">Consultando suas conexões…</p>

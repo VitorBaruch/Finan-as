@@ -12,7 +12,11 @@ import {
   type MapeamentoCSV,
   type TransacaoImportada,
 } from '../domain/importacao'
-import { sugerirCategoriaComConfianca, type SugestaoCategoria } from '../domain/categorizacao'
+import {
+  extrairPalavraChaveAprendizado,
+  sugerirCategoriaComConfianca,
+  type SugestaoCategoria,
+} from '../domain/categorizacao'
 import { encontrarDuplicata, encontrarLancamentoPrevisto } from '../domain/conciliacao'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { formatDataCurta } from '../domain/format'
@@ -228,8 +232,9 @@ export default function Importar() {
 
   async function lembrarDescricao(linha: LinhaPreview) {
     if (!linha.categoriaId) return
-    const palavraChave = linha.descricao.replace(/\d+/g, '').replace(/\s+/g, ' ').trim()
-    if (palavraChave.length < 3) return
+    // Aprende a identidade da loja (CNPJ ou nome limpo), não a descrição inteira.
+    const palavraChave = extrairPalavraChaveAprendizado(linha.descricao)
+    if (!palavraChave) return
     await db.regrasCategorizacao.add({ palavraChave, categoriaId: linha.categoriaId, ativa: true })
     atualizarLinha(linha.chave, { regraSalva: true })
   }

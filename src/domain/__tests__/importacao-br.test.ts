@@ -216,7 +216,9 @@ describe('sugerirCategoriaComConfianca', () => {
       historico,
       categorias: CATEGORIAS,
     })
-    expect(sugestao).toMatchObject({ categoriaId: 20, nivel: 'certa', origem: 'historico' })
+    // Mesma loja já classificada: memória do estabelecimento, com explicação.
+    expect(sugestao).toMatchObject({ categoriaId: 20, nivel: 'certa', origem: 'memoria' })
+    expect(sugestao.motivo).toContain('você já classificou "Posto Ipiranga" assim')
   })
 
   it('histórico dividido ou descrição nova vira dúvida, sem inventar categoria', () => {

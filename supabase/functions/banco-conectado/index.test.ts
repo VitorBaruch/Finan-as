@@ -193,6 +193,38 @@ describe('categorizar pelas regras do usuário', () => {
   it('regra inativa é ignorada', () => {
     expect(categorizar('inativa loja', 'despesa', regras, categorias)).toBe(3)
   })
+
+  it('regra mais específica vence a genérica, independente da ordem', () => {
+    const comEspecifica = [
+      { palavra_chave: 'posto', categoria_id: 1, ativa: true },
+      { palavra_chave: 'posto ipiranga', categoria_id: 2, ativa: true },
+    ]
+    expect(categorizar('POSTO IPIRANGA CENTRO', 'despesa', comEspecifica, categorias)).toBe(2)
+  })
+
+  it('supermercado pelo nome, sem regra nem histórico', () => {
+    expect(categorizar('COMPRA CARTAO SUPERMERCADO XYZ LTDA 123', 'despesa', [], categorias)).toBe(1)
+    expect(categorizar('SHIBATA LOJA 3', 'despesa', [], categorias)).toBe(1)
+    expect(categorizar('DROGASIL 0456', 'despesa', [], categorias)).toBe(3) // sem categoria de saúde no plano: reserva
+    expect(categorizar('MERCADO LIVRE', 'despesa', [], categorias)).toBe(3)
+  })
+
+  it('mesmo CNPJ já classificado categoriza igual, mesmo com nome diferente', () => {
+    const historico = [{ descricao: 'SUPERMERCADO XYZ 11222333000181', categoria_id: 1, tipo: 'despesa' }]
+    expect(categorizar('XYZ ALIMENTOS 11.222.333/0001-81', 'despesa', [], categorias, historico)).toBe(1)
+  })
+
+  it('mesma loja com variação de nome usa a memória; reserva antiga não ensina', () => {
+    const historico = [{ descricao: 'SUPERMERCADO XYZ', categoria_id: 1, tipo: 'despesa' }]
+    expect(categorizar('COMPRA CARTAO XYZ LTDA 777', 'despesa', [], categorias, historico)).toBe(1)
+    const soReserva = [{ descricao: 'LOJA XYZ', categoria_id: 3, tipo: 'despesa' }]
+    expect(categorizar('LOJA XYZ', 'despesa', [], categorias, soReserva)).toBe(3)
+  })
+
+  it('categoria da Pluggy é dica quando nome e memória não resolvem', () => {
+    expect(categorizar('XYZ COMERCIO', 'despesa', [], categorias, [], 'Groceries')).toBe(1)
+    expect(categorizar('XYZ COMERCIO', 'despesa', [], categorias, [], 'Shopping')).toBe(3)
+  })
 })
 
 describe('encontrarConciliacao (sem duplicar o que já foi lançado)', () => {

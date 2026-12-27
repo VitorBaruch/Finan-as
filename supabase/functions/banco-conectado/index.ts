@@ -500,28 +500,252 @@ export interface CategoriaLinha {
 }
 
 /**
- * Categoria do lançamento: primeiro as regras que a própria pessoa
- * cadastrou (regras_categorizacao, mesma regra da importação OFX/CSV);
- * sem regra, "Outras Despesas"/"Outras Receitas"; sem elas, a primeira
- * categoria do tipo. Regra apontando para categoria de tipo trocado
- * (receita numa despesa) é ignorada.
+ * Categorização automática no servidor — mesmo motor do cliente
+ * (src/domain/categorizacao.ts), para a compra que entra sozinha pelo
+ * banco já cair na categoria certa:
+ * 1) regra da pessoa (a mais específica vence; regra de CNPJ casa
+ *    formatado ou corrido);
+ * 2) memória da loja: mesmo CNPJ ou mesmo estabelecimento normalizado
+ *    que a pessoa já classificou — categoriza igual sozinho;
+ * 3) dicionário brasileiro: segmento ("supermercado", "posto",
+ *    "farmácia") e rede conhecida pelo nome;
+ * 4) categoria que a Pluggy mandou na transação, quando vier (dica,
+ *    não promessa do Passport gratuito);
+ * 5) reserva "Outras Despesas/Receitas" — que NÃO ensina nada: lançamento
+ *    na reserva não vota na memória, senão o erro se reforça. O que cai
+ *    na reserva aparece na fila "precisam de você" do app, agrupado por
+ *    loja; uma correção ensina a regra para as próximas.
  */
+
+function digitoVerificadorCnpj(base: string, pesos: number[]): number {
+  const soma = base.split('').reduce((total, digito, i) => total + Number(digito) * pesos[i], 0)
+  const resto = soma % 11
+  return resto < 2 ? 0 : 11 - resto
+}
+
+export function extrairCnpj(descricao: string): string | null {
+  const candidatos = descricao.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{14}/g) ?? []
+  for (const candidato of candidatos) {
+    const digitos = candidato.replace(/\D/g, '')
+    if (/^(\d)\1{13}$/.test(digitos)) continue
+    const primeiro = digitoVerificadorCnpj(digitos.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
+    const segundo = digitoVerificadorCnpj(digitos.slice(0, 13), [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
+    if (primeiro === Number(digitos[12]) && segundo === Number(digitos[13])) return digitos
+  }
+  return null
+}
+
+const PREFIXOS_BANCO = [
+  'compra cartao credito', 'compra cartao debito', 'compra cartao', 'cartao credito',
+  'cartao debito', 'compra no credito', 'compra no debito', 'compra credito',
+  'compra debito', 'debito automatico', 'pix enviado para', 'pix enviado',
+  'pix recebido de', 'pix recebido', 'transferencia enviada para', 'transferencia enviada',
+  'transferencia recebida de', 'transferencia recebida', 'pagamento boleto', 'compra',
+  'pagamento', 'debito', 'credito', 'pix', 'ted', 'doc', 'pag', 'mp',
+]
+const TOKENS_SOCIETARIOS = new Set(['ltda', 'eireli', 'epp', 'mei', 'filial', 'matriz', 'loja', 'unidade'])
+const UFS = new Set([
+  'ac', 'al', 'ap', 'am', 'ba', 'ce', 'df', 'es', 'go', 'ma', 'mt', 'ms', 'mg', 'pa', 'pb',
+  'pr', 'pe', 'pi', 'rj', 'rn', 'rs', 'ro', 'rr', 'sc', 'sp', 'se', 'to',
+])
+const TOKENS_GENERICOS_LOJA = new Set([
+  'supermercado', 'hipermercado', 'minimercado', 'mercado', 'atacadao', 'atacadista',
+  'posto', 'farmacia', 'drogaria', 'padaria', 'restaurante', 'lanchonete', 'loja',
+  'auto', 'center', 'centro', 'comercio', 'distribuidora', 'servico', 'empresa',
+])
+
+export function normalizarEstabelecimento(descricao: string): string {
+  let texto = normalizarTexto(descricao)
+    .replace(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  for (const prefixo of PREFIXOS_BANCO) {
+    if (texto === prefixo) return ''
+    if (texto.startsWith(`${prefixo} `)) {
+      texto = texto.slice(prefixo.length + 1)
+      break
+    }
+  }
+  const tokens = texto
+    .split(' ')
+    .filter((token) => token && !/^\d+$/.test(token) && !TOKENS_SOCIETARIOS.has(token))
+    .map((token) => (token.length > 4 && token.endsWith('s') ? token.slice(0, -1) : token))
+  while (tokens.length > 1 && UFS.has(tokens[tokens.length - 1])) tokens.pop()
+  return tokens.join(' ')
+}
+
+export function mesmoEstabelecimento(a: string, b: string): boolean {
+  const chaveA = normalizarEstabelecimento(a)
+  const chaveB = normalizarEstabelecimento(b)
+  if (!chaveA || !chaveB) return false
+  if (chaveA === chaveB) return true
+  const tokensA = new Set(chaveA.split(' '))
+  const tokensB = new Set(chaveB.split(' '))
+  const [menor, maior] = tokensA.size <= tokensB.size ? [tokensA, tokensB] : [tokensB, tokensA]
+  if (![...menor].every((token) => maior.has(token))) return false
+  return [...menor].some((token) => token.length >= 3 && !TOKENS_GENERICOS_LOJA.has(token))
+}
+
+interface EntradaDicionario {
+  termos: string[]
+  categoriaNomes: string[]
+  tipo?: 'despesa' | 'receita'
+}
+
+const ALIMENTACAO = ['alimentacao', 'mercado', 'supermercado', 'comida']
+const TRANSPORTE = ['transporte', 'combustivel', 'veiculo', 'carro']
+const SAUDE = ['saude', 'farmacia', 'medico']
+const ASSINATURAS = ['assinatura', 'streaming']
+const CONTAS = ['contas', 'utilidade', 'moradia']
+const EDUCACAO = ['educacao', 'escola', 'faculdade', 'curso']
+const LAZER = ['lazer', 'entretenimento', 'viagem']
+
+/** Espelho do DICIONARIO_BR do cliente: só segmento e rede distintiva. */
+const DICIONARIO_BR: EntradaDicionario[] = [
+  { termos: ['supermercado', 'hipermercado', 'minimercado', 'mercadinho', 'atacadao', 'atacadista'], categoriaNomes: ALIMENTACAO },
+  { termos: ['carrefour', 'assai', 'pao de acucar', 'zaffari', 'muffato', 'angeloni', 'savegnago', 'covabra', 'prezunic', 'guanabara', 'sams club', 'makro', 'roldao', 'fort atacadista', 'bompreco', 'gbarbosa', 'mix mateus', 'super nosso', 'verdemar', 'st marche', 'hirota', 'shibata', 'nagumo', 'tauste', 'tenda atacado', 'semar supermercado'], categoriaNomes: ALIMENTACAO },
+  { termos: ['mercado'], categoriaNomes: ALIMENTACAO },
+  { termos: ['padaria', 'panificadora', 'confeitaria'], categoriaNomes: ALIMENTACAO },
+  { termos: ['restaurante', 'lanchonete', 'pizzaria', 'hamburgueria', 'churrascaria', 'marmita', 'ifood', 'rappi'], categoriaNomes: ALIMENTACAO },
+  { termos: ['auto posto', 'posto', 'combustivel', 'gasolina', 'etanol', 'diesel'], categoriaNomes: TRANSPORTE },
+  { termos: ['ipiranga', 'shell', 'vibra energia', 'petrobras distribuidora'], categoriaNomes: TRANSPORTE },
+  { termos: ['uber', '99app', '99 taxi', '99 pop', 'cabify', 'indriver', 'estacionamento', 'pedagio', 'sem parar', 'conectcar', 'veloe'], categoriaNomes: TRANSPORTE },
+  { termos: ['farmacia', 'drogaria'], categoriaNomes: SAUDE },
+  { termos: ['drogasil', 'droga raia', 'pague menos', 'ultrafarma', 'panvel', 'nissei', 'farmacia catarinense', 'drogaria sao paulo'], categoriaNomes: SAUDE },
+  { termos: ['smart fit', 'bluefit', 'gympass', 'wellhub', 'academia'], categoriaNomes: SAUDE },
+  { termos: ['netflix', 'spotify', 'globoplay', 'disney plus', 'hbo max', 'amazon prime', 'prime video', 'youtube premium', 'icloud', 'deezer'], categoriaNomes: ASSINATURAS },
+  { termos: ['enel', 'cemig', 'copel', 'cpfl', 'equatorial energia', 'neoenergia', 'sabesp', 'sanepar', 'cedae', 'corsan', 'comgas'], categoriaNomes: CONTAS },
+  { termos: ['claro', 'vivo', 'tim', 'oi fibra', 'algar telecom'], categoriaNomes: CONTAS },
+  { termos: ['escola', 'colegio', 'faculdade', 'universidade', 'udemy', 'alura'], categoriaNomes: EDUCACAO },
+  { termos: ['cinemark', 'kinoplex', 'cinema', 'sympla', 'eventim', 'airbnb', 'booking', 'decolar'], categoriaNomes: LAZER },
+  { termos: ['salario', 'folha de pagamento', 'proventos'], categoriaNomes: ['salario'], tipo: 'receita' },
+]
+
+const EXCECOES_DICIONARIO = ['mercado livre', 'mercado pago', 'mercado financeiro']
+
+/** Categoria da Pluggy (inglês) como dica, só as sem ambiguidade. */
+const CATEGORIA_PLUGGY: Record<string, string[]> = {
+  groceries: ALIMENTACAO,
+  'food and drink': ALIMENTACAO,
+  restaurants: ALIMENTACAO,
+  transportation: TRANSPORTE,
+  'gas stations': TRANSPORTE,
+  healthcare: SAUDE,
+  pharmacy: SAUDE,
+  subscriptions: ASSINATURAS,
+  utilities: CONTAS,
+  education: EDUCACAO,
+  entertainment: LAZER,
+  travel: LAZER,
+  salary: ['salario'],
+}
+
+export interface HistoricoCategorizacao {
+  descricao: string
+  categoria_id: number | null
+  tipo: string
+}
+
+function ehCategoriaReserva(nome: string | undefined): boolean {
+  if (!nome) return false
+  const norm = normalizarTexto(nome)
+  return norm === 'outras despesas' || norm === 'outras receitas' || norm === 'a classificar'
+}
+
 export function categorizar(
   descricao: string,
   tipo: 'receita' | 'despesa',
   regras: RegraCategorizacaoLinha[],
   categorias: CategoriaLinha[],
+  historico: HistoricoCategorizacao[] = [],
+  categoriaPluggy: string | null = null,
 ): number | null {
   const texto = normalizarTexto(descricao)
+  const digitosDescricao = descricao.replace(/\D/g, '')
   const tipoDaCategoria = new Map(categorias.map((c) => [Number(c.id), c.tipo]))
-  const regra = regras.find(
-    (r) =>
-      r.ativa &&
-      r.palavra_chave.trim() &&
-      texto.includes(normalizarTexto(r.palavra_chave)) &&
-      tipoDaCategoria.get(Number(r.categoria_id)) === tipo,
-  )
+  const nomeDaCategoria = new Map(categorias.map((c) => [Number(c.id), c.nome]))
+  const compativel = (categoriaId: number) => tipoDaCategoria.get(categoriaId) === tipo
+  const categoriaPorNomes = (nomes: string[]): number | null => {
+    for (const nome of nomes) {
+      const achada = categorias.find(
+        (c) => c.tipo === tipo && normalizarTexto(c.nome).includes(nome),
+      )
+      if (achada) return Number(achada.id)
+    }
+    return null
+  }
+
+  // 1) Regra da pessoa, a mais específica primeiro.
+  const regra = regras
+    .filter((r) => {
+      if (!r.ativa || !r.palavra_chave.trim() || !compativel(Number(r.categoria_id))) return false
+      if (texto.includes(normalizarTexto(r.palavra_chave))) return true
+      const digitosRegra = r.palavra_chave.replace(/\D/g, '')
+      return (
+        digitosRegra.length === 14 &&
+        r.palavra_chave.replace(/[\d.\-/ ]/g, '') === '' &&
+        digitosDescricao.includes(digitosRegra)
+      )
+    })
+    .sort((a, b) => normalizarTexto(b.palavra_chave).length - normalizarTexto(a.palavra_chave).length)[0]
   if (regra) return Number(regra.categoria_id)
+
+  // 2) Memória da loja (CNPJ, depois estabelecimento). Reserva não vota;
+  // loja classificada de jeitos diferentes não decide sozinha.
+  const historicoUtil = historico.filter(
+    (l) =>
+      l.categoria_id != null &&
+      l.tipo === tipo &&
+      compativel(Number(l.categoria_id)) &&
+      !ehCategoriaReserva(nomeDaCategoria.get(Number(l.categoria_id))),
+  )
+  const memoria = (casam: HistoricoCategorizacao[]): number | null => {
+    if (casam.length === 0) return null
+    const votos = new Map<number, number>()
+    for (const l of casam) votos.set(Number(l.categoria_id), (votos.get(Number(l.categoria_id)) ?? 0) + 1)
+    const [melhorId, vezes] = [...votos.entries()].sort((a, b) => b[1] - a[1])[0]
+    return vezes / casam.length >= 0.65 ? melhorId : null
+  }
+  const cnpj = extrairCnpj(descricao)
+  if (cnpj) {
+    const porCnpj = memoria(historicoUtil.filter((l) => extrairCnpj(l.descricao) === cnpj))
+    if (porCnpj != null) return porCnpj
+  }
+  const porLoja = memoria(historicoUtil.filter((l) => mesmoEstabelecimento(descricao, l.descricao)))
+  if (porLoja != null) return porLoja
+
+  // 3) Dicionário brasileiro pelo nome.
+  const chave = ` ${normalizarEstabelecimento(descricao)} `
+  if (chave.trim() !== '') {
+    const excecao = EXCECOES_DICIONARIO.some((termo) => chave.includes(` ${termo} `))
+    const candidatas = DICIONARIO_BR.flatMap((entrada) =>
+      entrada.termos
+        .filter((termo) => chave.includes(` ${termo} `))
+        .map((termo) => ({ entrada, termo })),
+    )
+      .filter(({ entrada, termo }) => {
+        if (entrada.tipo && entrada.tipo !== tipo) return false
+        if (excecao && (termo === 'mercado' || termo === 'supermercado')) return false
+        return true
+      })
+      .sort((a, b) => b.termo.length - a.termo.length)
+    for (const { entrada } of candidatas) {
+      const categoriaId = categoriaPorNomes(entrada.categoriaNomes)
+      if (categoriaId != null) return categoriaId
+    }
+  }
+
+  // 4) Categoria que veio da Pluggy, quando vier.
+  if (categoriaPluggy) {
+    const nomes = CATEGORIA_PLUGGY[normalizarTexto(categoriaPluggy)]
+    if (nomes) {
+      const categoriaId = categoriaPorNomes(nomes)
+      if (categoriaId != null) return categoriaId
+    }
+  }
+
+  // 5) Reserva: a fila do app pede a decisão uma vez por loja.
   const padrao = categorias.find(
     (c) => c.tipo === tipo && normalizarTexto(c.nome) === (tipo === 'despesa' ? 'outras despesas' : 'outras receitas'),
   )
@@ -1228,11 +1452,16 @@ if (deno?.serve) {
         const apiKey = await autenticarPluggy(fetch, credencial.clientId, credencial.clientSecret)
 
         // Dados do app no espaço do dono, para categorizar/conciliar/vincular.
-        const [categorias, regras, contasApp] = await Promise.all([
+        // O histórico recente alimenta a memória da loja (mesmo CNPJ/loja já
+        // classificada categoriza igual sozinho).
+        const [categorias, regras, historicoCategorizacao, contasApp] = await Promise.all([
           rest<CategoriaLinha[]>(`categorias?user_id=eq.${donoDados}&select=id,nome,tipo&order=id.asc`),
           rest<RegraCategorizacaoLinha[]>(
             `regras_categorizacao?user_id=eq.${donoDados}&select=palavra_chave,categoria_id,ativa&order=id.asc`,
           ),
+          rest<HistoricoCategorizacao[]>(
+            `lancamentos?user_id=eq.${donoDados}&select=descricao,categoria_id,tipo&order=data.desc&limit=2000`,
+          ).catch(() => [] as HistoricoCategorizacao[]),
           rest<ContaAppExistente[]>(
             `contas?user_id=eq.${donoDados}&select=id,nome,tipo,arquivada&order=id.asc`,
           ),
@@ -1242,8 +1471,12 @@ if (deno?.serve) {
         let proximaCategoriaId = await proximoId('categorias', donoDados)
 
         // Categoria reserva, criada uma vez se o plano de contas estiver vazio.
-        async function categoriaPara(descricao: string, tipo: 'receita' | 'despesa'): Promise<number> {
-          const existente = categorizar(descricao, tipo, regras, categorias)
+        async function categoriaPara(
+          descricao: string,
+          tipo: 'receita' | 'despesa',
+          categoriaPluggy: string | null = null,
+        ): Promise<number> {
+          const existente = categorizar(descricao, tipo, regras, categorias, historicoCategorizacao, categoriaPluggy)
           if (existente != null) return existente
           const nome = tipo === 'despesa' ? 'Outras Despesas' : 'Outras Receitas'
           const id = proximaCategoriaId++
@@ -1477,7 +1710,7 @@ if (deno?.serve) {
                   contadores.conciliadas++
                 } else {
                   lancamentoId = proximoLancamentoId++
-                  const categoriaId = await categoriaPara(tx.descricao, tx.tipo)
+                  const categoriaId = await categoriaPara(tx.descricao, tx.tipo, tx.categoriaPluggy)
                   await rest('lancamentos', {
                     method: 'POST',
                     body: JSON.stringify({
@@ -1496,6 +1729,11 @@ if (deno?.serve) {
                     }),
                   })
                   lancamentosUsados.add(lancamentoId)
+                  historicoCategorizacao.unshift({
+                    descricao: tx.descricao,
+                    categoria_id: categoriaId,
+                    tipo: tx.tipo,
+                  })
                   if (tx.status === 'realizado') somaImportadaRealizada += tx.valor
                   contadores.novas++
                 }

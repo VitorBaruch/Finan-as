@@ -7,6 +7,7 @@ import { LoginNuvem } from './LoginNuvem'
 import { TelaLogin, CHAVE_MODO_LOCAL } from './TelaLogin'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { EntradaRapida } from './EntradaRapida'
+import { LancamentoVoz } from './LancamentoVoz'
 import { BoletoRapido } from './BoletoRapido'
 import { FotoCaderno } from './FotoCaderno'
 import { SeletorVisao } from './SeletorVisao'
@@ -290,7 +291,7 @@ function MarcaApp({ comSubtitulo = true, soSimbolo = false }: { comSubtitulo?: b
 }
 
 function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fechar: () => void; tipoInicial?: 'despesa' | 'receita' }) {
-  const [aba, setAba] = useState<'texto' | 'boleto' | 'foto'>('texto')
+  const [aba, setAba] = useState<'voz' | 'texto' | 'boleto' | 'foto'>('voz')
   if (!aberto) return null
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8 sm:items-center" role="dialog" aria-modal="true" aria-label="Novo lançamento">
@@ -303,8 +304,8 @@ function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fec
             </svg>
           </button>
         </div>
-        <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Forma de lançar">
-          {([['texto', 'Escrevendo'], ['boleto', 'Boleto'], ['foto', 'Foto']] as const).map(([valor, rotulo]) => (
+        <div className="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Forma de lançar">
+          {([['voz', 'Falando'], ['texto', 'Escrevendo'], ['boleto', 'Boleto'], ['foto', 'Foto']] as const).map(([valor, rotulo]) => (
             <button
               key={valor}
               type="button"
@@ -320,7 +321,7 @@ function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fec
             </button>
           ))}
         </div>
-        {aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : aba === 'boleto' ? <BoletoRapido onSucesso={fechar} /> : <FotoCaderno />}
+        {aba === 'voz' ? <LancamentoVoz onConcluir={fechar} /> : aba === 'texto' ? <EntradaRapida onSucesso={fechar} tipoInicial={tipoInicial} /> : aba === 'boleto' ? <BoletoRapido onSucesso={fechar} /> : <FotoCaderno />}
         <button onClick={fechar} className="mt-4 w-full rounded-2xl bg-surface-2 py-3 text-sm font-semibold text-ink-secondary hover:text-ink sm:hidden">
           Fechar
         </button>

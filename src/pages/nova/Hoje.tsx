@@ -358,7 +358,7 @@ export default function Hoje() {
           <Card className="animar-subir animar-subir-3 mt-4">
             <h3 className="font-display text-lg font-semibold text-ink">Lançar em um toque</h3>
             <p className="mb-3 text-sm text-ink-secondary">
-              Escreve do seu jeito: "Uber 25,90", "+Salário 3260", "Mercado 180 Nicole".
+              Fala ou escreve do seu jeito: "Uber vinte reais", "Mercado 180 Nicole", "+Salário 3260".
             </p>
             <EntradaRapida />
           </Card>
