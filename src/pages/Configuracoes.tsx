@@ -19,6 +19,7 @@ import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import MeusDadosCard from '../components/MeusDadosCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
 import { abrirApresentacao } from '../components/Apresentacao'
+import { abrirTour } from '../components/TourGuiado'
 import { atualizarEstadoApresentacao, useEstadoApresentacao } from '../cloud/preferenciasApresentacao'
 import { progressoPassos, resolverPassos } from '../domain/apresentacao'
 import { useFatosPassos } from '../components/Apresentacao'
@@ -121,14 +122,16 @@ function ApresentacaoCard() {
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Apresentação e primeiros passos</h3>
       <p className="mb-3 text-sm text-ink-secondary">
-        O passeio de boas-vindas pelo app inteiro — as quatro perguntas, família, relatórios,
-        trabalho, Academia e consultor — e a configuração guiada de quem está chegando.
+        O passeio de boas-vindas pelo app inteiro — as quatro perguntas, casal e família,
+        dívidas, relatórios, trabalho e Academia, na ordem do seu perfil — a configuração
+        guiada de quem está chegando e o tour nas telas de verdade.
         {estado && estado.situacao !== 'nova'
           ? ` Primeiros passos: ${progresso.resolvidos} de ${progresso.total} resolvidos.`
           : ''}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={abrirApresentacao}>Ver apresentação</Button>
+        <Button variant="secondary" onClick={abrirTour}>Passeio guiado pelas telas</Button>
         {estado?.checklistDispensado && pendentes > 0 && (
           <Button
             variant="secondary"

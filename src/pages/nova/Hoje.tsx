@@ -152,7 +152,7 @@ export default function Hoje() {
         />
       ) : (
         <>
-          <Card className="hero-relatorio animar-subir animar-subir-1" data-tom={tomLivre}>
+          <div data-tour="livre-por-dia"><Card className="hero-relatorio animar-subir animar-subir-1" data-tom={tomLivre}>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-sm font-medium text-ink-secondary">Livre por dia, pelos próximos {resumo.dias} dia(s)</p>
@@ -197,7 +197,7 @@ export default function Hoje() {
               Conta aberta: saldo de hoje + receitas previstas − contas previstas − fatura que vence no caminho =
               livre. Cartão não é dinheiro grátis: a fatura já desconta daqui.
             </p>
-          </Card>
+          </Card></div>
 
           <CardDadosVelhos lancamentos={lancamentos} />
 

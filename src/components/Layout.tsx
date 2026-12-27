@@ -14,6 +14,8 @@ import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
 import { useTema } from '../contexts/ThemeContext'
 import { AjudaAtalhos, BuscaRapida, type ItemBusca } from './BuscaRapida'
 import { ApresentacaoAutomatica, abrirApresentacao } from './Apresentacao'
+import { TourGuiado, abrirTour } from './TourGuiado'
+import { AjudaContextual } from './AjudaContextual'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -322,7 +324,7 @@ function BotaoFlutuanteEntradaRapida({ abrir }: { abrir: () => void }) {
       onClick={abrir}
       aria-label="Novo lançamento"
       title="Novo lançamento (N)"
-      className="botao-mais fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
+      data-tour="botao-lancar" className="botao-mais fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 hidden h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/30 transition hover:scale-105 hover:opacity-90 lg:flex"
     >
       <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
         <path d="M10 3v14M3 10h14" strokeLinecap="round" />
@@ -356,7 +358,7 @@ function BarraInferior({ abrirLancamento, abrirMenu }: { abrirLancamento: () => 
         type="button"
         onClick={abrirLancamento}
         aria-label="Novo lançamento"
-        className="botao-mais -mt-7 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/40 ring-4 ring-[var(--c-page)] transition active:scale-95"
+        data-tour="botao-lancar" className="botao-mais -mt-7 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-accent to-accent-hover text-white shadow-lg shadow-blue-500/40 ring-4 ring-[var(--c-page)] transition active:scale-95"
       >
         <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9">
           <path d="M10 3v14M3 10h14" strokeLinecap="round" />
@@ -471,6 +473,7 @@ export function Layout() {
       },
       { id: 'acao-ajuda', label: 'Teclado e gestos', grupo: 'Ação', atalho: '?', executar: () => { guardarFoco(); setAjudaAberta(true) } },
       { id: 'acao-apresentacao', label: 'Ver apresentação e primeiros passos', grupo: 'Ação', executar: abrirApresentacao },
+      { id: 'acao-tour', label: 'Passeio guiado pelas telas', grupo: 'Ação', executar: abrirTour },
     ]
     return [...acoes, ...telas]
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -702,6 +705,7 @@ export function Layout() {
 
       <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
         <div className="mx-auto max-w-6xl min-w-0">
+          <AjudaContextual />
           <Outlet />
         </div>
       </main>
@@ -718,6 +722,7 @@ export function Layout() {
       )}
       {ajudaAberta && <AjudaAtalhos fechar={() => { setAjudaAberta(false); devolverFoco() }} />}
       <ApresentacaoAutomatica modoLocal={modoLocal} />
+      <TourGuiado />
     </div>
   )
 }

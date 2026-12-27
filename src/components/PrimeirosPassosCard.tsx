@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Card } from './ui'
 import { abrirApresentacao, useFatosPassos } from './Apresentacao'
+import { abrirTour } from './TourGuiado'
 import {
   atualizarEstadoApresentacao,
   useEstadoApresentacao,
@@ -84,12 +85,22 @@ export function PrimeirosPassosCard() {
             </span>
             {passo.situacao === 'pendente' && (
               <>
-                <Link
-                  to={passo.rota}
-                  className="shrink-0 font-semibold text-accent underline-offset-2 hover:underline"
-                >
-                  {passo.rotuloAcao}
-                </Link>
+                {passo.id === 'tour' ? (
+                  <button
+                    type="button"
+                    onClick={abrirTour}
+                    className="shrink-0 font-semibold text-accent underline-offset-2 hover:underline"
+                  >
+                    {passo.rotuloAcao}
+                  </button>
+                ) : (
+                  <Link
+                    to={passo.rota}
+                    className="shrink-0 font-semibold text-accent underline-offset-2 hover:underline"
+                  >
+                    {passo.rotuloAcao}
+                  </Link>
+                )}
                 <button
                   type="button"
                   className="shrink-0 text-ink-muted underline-offset-2 hover:underline"
@@ -108,6 +119,9 @@ export function PrimeirosPassosCard() {
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="secondary" onClick={abrirApresentacao}>
           Ver apresentação
+        </Button>
+        <Button variant="secondary" onClick={abrirTour}>
+          Passeio guiado
         </Button>
         {pendentes.length > 0 && (
           <button

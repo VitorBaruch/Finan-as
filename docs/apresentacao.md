@@ -1,63 +1,47 @@
-# Apresentação e primeiros passos (onboarding)
+# Apresentação, tour e primeiros passos (onboarding v2)
 
-Apresentação de boas-vindas completa, na identidade Colorido com a
-logo casa-coração, linguagem simples. Antes disto não havia
-onboarding de tela: só a tabela antiga `perfil_onboarding` no banco
-(sem uso no cliente, preservada como histórico).
+Visual aprovado mantido (Colorido, logo casa-coração, barrinhas,
+pular sempre visível, botões embaixo). O que mudou: quem entra
+aprende a mexer, sem maratona e sem interromper quem já usa.
 
-## Roteiro (9 telas, pulável)
+## Roteiro por perfil (8–10 telas)
 
-1. Boas-vindas — a casa cuidada como empresa boa, sem complicar.
-2. As quatro perguntas (Hoje, Vencimentos, Orçamento, Casal) com
-   mini-exemplos visuais rotulados "Exemplo".
-3. Como os dados entram: banco conectado só leitura, importar
-   extrato, foto do caderno, lançamento por texto — com segurança.
-4. Família junta em tempo real e divisão do casal.
-5. Relatórios em linguagem simples (resultado do mês, fluxo,
-   balanço, fôlego inclusive com contas +25%).
-6. Meu trabalho: ponto, extras, holerite, freelance, salário.
-7. Academia CFO nos dois modos (seus números / aprender do zero).
-8. Painel do consultor para quem presta serviço.
-9. Configuração inicial guiada e opcional (abaixo).
+Tela 2 pergunta quem vai usar: **sozinho** (8 telas, sem família nem
+consultor), **casal/família** (9) ou **consultor** (10). Agrupado:
+boas-vindas, perfil, quatro perguntas, dados que entram sozinhos
+(banco só leitura, extrato, foto do caderno/ponto, texto,
+categorização que aprende, exportar/excluir), casal e família +
+Casal que prospera, dívidas e simulador de quitação,
+relatórios + Meu trabalho, Academia, consultor (só perfil
+consultor) e configuração guiada. Pular sempre visível, retoma de
+onde parou, arrastar/setas/Esc como antes.
 
-Progresso em barrinhas clicáveis, voltar/avançar com botões embaixo
-(safe-area), arrastar no celular, setas/Esc no teclado, "Pular
-apresentação" sempre visível. Quem pula retoma da tela em que parou.
+## Tour guiado nas telas reais
 
-## Quem vê, quem não vê
+Opcional, nunca abre sozinho: convite na tela final da apresentação,
+no checklist, em Configurações e na busca rápida (Ctrl+K). Navega de
+verdade (Hoje, botão +, Vencimentos, Orçamento, Casal e família,
+Planejador de Dívidas, Academia, Configurações — sozinho pula o
+casal), destaca o elemento (`data-tour`), cartão embaixo no celular,
+próximo/voltar, sair quando quiser e retomar de onde parou. Estado
+no mesmo `preferencias_usuario` chave `apresentacao`.
 
-- **Conta nova/sem dados:** aparece sozinha, mas só depois do sync
-  inicial concluir com sucesso (logado) — antes disso não dá para
-  saber se a conta é nova. Modo local avalia no aparelho.
-- **Quem já usa (dados reais): nunca é interrompido**, mesmo sem
-  nunca ter visto. Seed (contas/categorias padrão) não conta como
-  dado real; lançamento, meta, ponto ou freelance contam.
-- **Rever quando quiser:** Configurações → "Ver apresentação",
-  checklist da tela Hoje, ou busca rápida (Ctrl+K).
+## Ajuda contextual discreta
 
-## Primeiros passos (checklist)
+Nas telas principais, uma linha: o que a tela é + primeiro passo +
+link para o tour, dispensável para sempre por tela ("Entendi"). Só
+aparece para quem passou pela apresentação; quem já usava o app não
+recebe ajuda nova sozinha.
 
-Seis passos, todos puláveis um a um: nome/titular principal,
-convidar família, trazer movimentos (banco/importar), ativar
-avisos, primeira conta a pagar, uma meta. Titular, conta a pagar e
-meta têm formulário rápido dentro da própria apresentação; família
-e banco levam para Configurações; avisos ativam no aparelho.
+## Primeiros passos e aprender fazendo
 
-O checklist fica na tela Hoje até tudo resolver ou a pessoa
-dispensar — e só aparece para quem passou pela apresentação. Passo
-feito de verdade (titular principal existe, meta existe, push
-ativo…) se marca sozinho; marca manual cobre o que o app não
-enxerga (ex.: avisos ativados em outro aparelho).
+Checklist filtrado por perfil, agora com tour, dívidas/simulação,
+combinado do casal, primeira missão da Academia e onde ficam os
+dados (exportar/excluir), além dos seis originais. Passo feito de
+verdade se marca sozinho (inclusive tour, plano de dívidas,
+combinado e Academia começada). A tela final traz missões curtas
+(2–5 min) ligadas às telas e à Academia.
 
-## Estado
-
-`preferencias_usuario`, chave `apresentacao` (mesma tabela dos
-avisos de segurança, RLS só do dono): situação nova/vista/pulada,
-tela atual, passos marcados/pulados, checklist dispensado.
-Sincroniza por usuário — ver/pular num aparelho vale nos outros.
-Modo local guarda no Dexie e sobe no login. Sem migração nova.
-
-Lógica pura e testada em `src/domain/apresentacao.ts`
-(`__tests__/apresentacao.test.ts`); tela em
-`src/components/Apresentacao.tsx`, checklist em
-`src/components/PrimeirosPassosCard.tsx`.
+Lógica pura em `src/domain/apresentacao.ts` (testada); telas em
+`Apresentacao.tsx`, `TourGuiado.tsx`, `AjudaContextual.tsx`,
+`PrimeirosPassosCard.tsx`. Sem migração nova.

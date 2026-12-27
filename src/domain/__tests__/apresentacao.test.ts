@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ajudaDaRota,
+  ajudaVisivel,
   concluirApresentacao,
+  dispensarAjuda,
+  escolherPerfil,
+  passosTourParaPerfil,
+  telasParaPerfil,
   deveMostrarApresentacao,
   deveMostrarChecklist,
   direcaoDoArrasto,
@@ -85,7 +91,7 @@ describe('estado da apresentação', () => {
       checklistDispensado: 'sim',
     })
     expect(estado.situacao).toBe('nova')
-    expect(estado.telaAtual).toBe(8)
+    expect(estado.telaAtual).toBe(9)
     expect(estado.passos).toEqual({ titular: 'feito' })
     expect(estado.checklistDispensado).toBe(false)
   })
@@ -125,7 +131,7 @@ describe('primeiros passos', () => {
     let estado = marcarPasso(ESTADO_APRESENTACAO_PADRAO, 'avisos', 'feito')
     estado = marcarPasso(estado, 'familia', 'pulado')
     const passos = resolverPassos(estado, FATOS_VAZIOS)
-    expect(progressoPassos(passos)).toEqual({ resolvidos: 2, total: 6, percentual: 33 })
+    expect(progressoPassos(passos)).toEqual({ resolvidos: 2, total: 11, percentual: 18 })
   })
 
   it('desmarcar volta para pendente', () => {
@@ -143,14 +149,21 @@ describe('primeiros passos', () => {
     expect(
       deveMostrarChecklist({ ...pulada, checklistDispensado: true }, pendentes),
     ).toBe(false)
-    const tudoFeito = resolverPassos(pulada, {
-      temTitularPrincipal: true,
-      familiaJunta: true,
-      temMovimentos: true,
-      avisosAtivos: true,
-      temContaAPagar: true,
-      temMeta: true,
-    })
+    const tudoFeito = resolverPassos(
+      { ...pulada, passos: { 'meus-dados': 'feito' } },
+      {
+        temTitularPrincipal: true,
+        familiaJunta: true,
+        temMovimentos: true,
+        avisosAtivos: true,
+        temContaAPagar: true,
+        temMeta: true,
+        tourFeito: true,
+        temPlanoDividas: true,
+        temCombinadoCasal: true,
+        academiaComecou: true,
+      },
+    )
     expect(deveMostrarChecklist(pulada, tudoFeito)).toBe(false)
   })
 })
@@ -164,5 +177,64 @@ describe('gesto entre telas', () => {
   it('toque curto ou rolagem vertical não troca de tela', () => {
     expect(direcaoDoArrasto(-30, 0)).toBeNull()
     expect(direcaoDoArrasto(-70, 90)).toBeNull()
+  })
+})
+
+
+describe('caminho por perfil', () => {
+  it('sozinho não passa por família nem consultor; família não passa por consultor', () => {
+    expect(telasParaPerfil('sozinho')).not.toContain('casal-familia')
+    expect(telasParaPerfil('sozinho')).not.toContain('consultor')
+    expect(telasParaPerfil('familia')).toContain('casal-familia')
+    expect(telasParaPerfil('familia')).not.toContain('consultor')
+    expect(telasParaPerfil('consultor')).toContain('consultor')
+    // Sem maratona: maior roteiro tem 10 telas, menor tem 8.
+    expect(telasParaPerfil('consultor')).toHaveLength(10)
+    expect(telasParaPerfil('sozinho')).toHaveLength(8)
+    for (const perfil of ['sozinho', 'familia', 'consultor'] as const) {
+      expect(telasParaPerfil(perfil)).toContain('dividas')
+      expect(telasParaPerfil(perfil).at(-1)).toBe('configuracao')
+    }
+  })
+
+  it('checklist filtra passos do perfil e tour feito se marca sozinho', () => {
+    const sozinho = escolherPerfil(ESTADO_APRESENTACAO_PADRAO, 'sozinho')
+    const passos = resolverPassos(sozinho, FATOS_VAZIOS)
+    expect(passos.map((p) => p.id)).not.toContain('familia')
+    expect(passos.map((p) => p.id)).not.toContain('casal-prosperar')
+    expect(passos.map((p) => p.id)).toContain('tour')
+    const comTour = resolverPassos(
+      { ...sozinho, tour: { situacao: 'feito', passoAtual: 7 } },
+      FATOS_VAZIOS,
+    )
+    expect(comTour.find((p) => p.id === 'tour')?.situacao).toBe('feito')
+  })
+
+  it('perfil e tour sobrevivem à normalização; lixo cai no padrão', () => {
+    const estado = normalizarEstadoApresentacao({
+      perfil: 'consultor',
+      tour: { situacao: 'em-andamento', passoAtual: 3 },
+      ajudasDispensadas: ['hoje', 42],
+    })
+    expect(estado.perfil).toBe('consultor')
+    expect(estado.tour).toEqual({ situacao: 'em-andamento', passoAtual: 3 })
+    expect(estado.ajudasDispensadas).toEqual(['hoje'])
+    expect(normalizarEstadoApresentacao({ perfil: 'x', tour: 'y' }).perfil).toBeNull()
+  })
+})
+
+describe('tour e ajuda contextual', () => {
+  it('tour do sozinho pula a tela do casal', () => {
+    expect(passosTourParaPerfil('sozinho').map((p) => p.id)).not.toContain('casal')
+    expect(passosTourParaPerfil('familia').map((p) => p.id)).toContain('casal')
+  })
+
+  it('ajuda só para quem passou pela apresentação e some ao dispensar', () => {
+    expect(ajudaVisivel(ESTADO_APRESENTACAO_PADRAO, 'hoje')).toBe(false)
+    const pulada = pularApresentacao(ESTADO_APRESENTACAO_PADRAO, 0)
+    expect(ajudaVisivel(pulada, 'hoje')).toBe(true)
+    expect(ajudaVisivel(dispensarAjuda(pulada, 'hoje'), 'hoje')).toBe(false)
+    expect(ajudaDaRota('/casal')?.id).toBe('casal')
+    expect(ajudaDaRota('/planejador-dividas')?.primeiroPasso).toContain('veredito')
   })
 })

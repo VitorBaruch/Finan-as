@@ -22,7 +22,7 @@ export function useDados() {
 
 export function TituloPergunta({ pergunta, apoio }: { pergunta: string; apoio?: string }) {
   return (
-    <header className="titulo-pergunta animar-subir mb-5">
+    <header data-tour="titulo-tela" className="titulo-pergunta animar-subir mb-5">
       <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">{pergunta}</h2>
       {apoio && <p className="mt-1 max-w-xl text-sm text-ink-secondary">{apoio}</p>}
     </header>

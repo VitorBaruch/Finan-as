@@ -14,8 +14,12 @@ import {
 import { adicionarTitular, marcarTitularPrincipal } from '../cloud/titulares'
 import { ativarAvisosNesteAparelho, verificarEstadoAvisos } from '../pwa/avisosPush'
 import { hojeISO } from '../domain/format'
+import { abrirTour } from './TourGuiado'
 import {
   concluirApresentacao,
+  escolherPerfil,
+  MISSOES_APRENDER,
+  telasParaPerfil,
   deveMostrarApresentacao,
   direcaoDoArrasto,
   marcarPasso,
@@ -23,11 +27,12 @@ import {
   pularApresentacao,
   registrarTela,
   resolverPassos,
-  TOTAL_TELAS_APRESENTACAO,
   type EstadoApresentacao,
   type FatosPassos,
   type PassoInicialId,
   type PassoResolvido,
+  type PerfilUso,
+  type TelaApresentacaoId,
 } from '../domain/apresentacao'
 
 /**
@@ -50,7 +55,7 @@ export function abrirApresentacao() {
 export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; carregando: boolean } {
   const { usuario } = useAuthNuvem()
   const contagens = useLiveQuery(async () => {
-    const [lancamentos, metas, titulares, ponto, freelances, contaPagar] = await Promise.all([
+    const [lancamentos, metas, titulares, ponto, freelances, contaPagar, academia, planoDividas, casal] = await Promise.all([
       db.lancamentos.count(),
       db.metas.count(),
       db.titulares.toArray(),
@@ -59,8 +64,11 @@ export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; 
       db.lancamentos
         .filter((l) => l.tipo === 'despesa' && l.status === 'previsto')
         .count(),
+      db.academiaProgresso.count(),
+      db.planoDividas.count(),
+      db.casalProsperar.count(),
     ])
-    return { lancamentos, metas, titulares, ponto, freelances, contaPagar }
+    return { lancamentos, metas, titulares, ponto, freelances, contaPagar, academia, planoDividas, casal }
   }, [])
   const [avisosAtivos, setAvisosAtivos] = useState(false)
   const [familiaJunta, setFamiliaJunta] = useState(false)
@@ -106,6 +114,9 @@ export function useFatosPassos(): { fatos: FatosPassos; temDadosReais: boolean; 
       avisosAtivos,
       temContaAPagar: contagens.contaPagar > 0,
       temMeta: contagens.metas > 0,
+      temPlanoDividas: contagens.planoDividas > 0,
+      temCombinadoCasal: contagens.casal > 0,
+      academiaComecou: contagens.academia > 0,
     },
     // Seed (contas/categorias padrão) não conta: movimento de verdade é
     // lançamento, meta, ponto ou freelance.
@@ -199,12 +210,32 @@ interface Tela {
   conteudo: React.ReactNode
 }
 
-function telasApresentacao(): Tela[] {
-  return [
+function telasApresentacao(
+  perfil: PerfilUso | null | undefined,
+  aoEscolherPerfil: (perfil: PerfilUso) => void,
+): Record<TelaApresentacaoId, Tela> {
+  const opcoesPerfil: { id: PerfilUso; titulo: string; texto: string }[] = [
     {
+      id: 'sozinho',
+      titulo: 'Só eu, por enquanto',
+      texto: 'Minhas contas, meu orçamento, minhas dívidas e metas. Direto ao ponto.',
+    },
+    {
+      id: 'familia',
+      titulo: 'Casal ou família',
+      texto: 'A casa junta: combinado, contas compartilhadas, acerto e prosperar a dois.',
+    },
+    {
+      id: 'consultor',
+      titulo: 'Cuido do dinheiro de clientes',
+      texto: 'Tudo da família, mais o painel para acompanhar várias casas com consentimento.',
+    },
+  ]
+  return {
+    'boas-vindas': {
       titulo: 'Sua casa, cuidada como uma empresa boa',
       texto:
-        'Sem complicar e sem nome difícil. O Finanças da Família junta o dinheiro da casa num lugar só e responde, em português claro, quanto dá para gastar, o que vence e para onde o dinheiro foi.',
+        'Sem complicar e sem nome difícil. O Finanças da Família junta o dinheiro da casa num lugar só e responde, em português claro, quanto dá para gastar, o que vence e para onde o dinheiro foi. O app é completo, então este passeio ensina a mexer, sem maratona: pule quando quiser.',
       conteudo: (
         <div className="flex flex-col items-center gap-4 py-2 text-center">
           <Logo className="h-28 w-28 drop-shadow-[0_18px_30px_rgba(109,40,217,0.45)]" />
@@ -215,7 +246,50 @@ function telasApresentacao(): Tela[] {
         </div>
       ),
     },
-    {
+    perfil: {
+      titulo: 'Quem vai usar com você?',
+      texto:
+        'Isso só muda a ordem do passeio e dos primeiros passos: você vê primeiro o que é relevante para o seu momento. Dá para mudar depois, e nada fica escondido.',
+      conteudo: (
+        <div className="grid gap-3" role="radiogroup" aria-label="Quem vai usar o app">
+          {opcoesPerfil.map((opcao) => {
+            const escolhido = perfil === opcao.id
+            return (
+              <button
+                key={opcao.id}
+                type="button"
+                role="radio"
+                aria-checked={escolhido}
+                onClick={() => aoEscolherPerfil(opcao.id)}
+                className={clsx(
+                  'rounded-3xl border p-4 text-left transition',
+                  escolhido
+                    ? 'border-accent bg-accent-soft shadow-sm'
+                    : 'border-hairline bg-surface/80 hover:border-accent/50',
+                )}
+              >
+                <span className="flex items-center justify-between gap-3">
+                  <span className="font-display text-lg font-semibold text-ink">{opcao.titulo}</span>
+                  <span
+                    aria-hidden="true"
+                    className={clsx(
+                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                      escolhido ? 'bg-accent text-white' : 'bg-surface-2 text-ink-muted',
+                    )}
+                  >
+                    {escolhido ? '✓' : ''}
+                  </span>
+                </span>
+                <span className="mt-1 block text-sm leading-relaxed text-ink-secondary">
+                  {opcao.texto}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      ),
+    },
+    perguntas: {
       titulo: 'Quatro perguntas, quatro telas',
       texto:
         'Você não precisa caçar número em menu. O app abre respondendo o que importa no dia a dia:',
@@ -252,17 +326,18 @@ function telasApresentacao(): Tela[] {
         </div>
       ),
     },
-    {
+    dados: {
       titulo: 'Os dados entram sem você digitar tudo',
       texto:
-        'Do jeito que for mais fácil para você. E com segurança: a conexão com o banco é só leitura — o app enxerga os movimentos, mas não move um real.',
+        'Do jeito que for mais fácil para você. E com segurança: a conexão com o banco é só leitura — o app enxerga os movimentos, mas não move um real. Seus dados são seus: exportar uma cópia e excluir a conta ficam em Configurações.',
       conteudo: (
         <ul className="grid gap-3 sm:grid-cols-2">
           {[
             ['Banco conectado', 'Os movimentos chegam sozinhos, todo dia. Só leitura, e você revoga quando quiser, no app do banco.'],
             ['Importar extrato', 'Arquivo do banco (OFX ou CSV) entra com as categorias já sugeridas e sem duplicar o que já existe.'],
-            ['Foto do caderno', 'Fotografe a lista ou o comprovante: o app lê, monta tudo e só entra depois que você aprovar.'],
+            ['Foto do caderno', 'Fotografe a lista, o comprovante ou o cartão de ponto: o app lê, monta tudo e só entra depois que você aprovar.'],
             ['Escrevendo rapidinho', '“Mercado 180” ou “+Salário 3260” no botão + vira lançamento na hora.'],
+            ['Ele aprende com você', 'Corrigiu a categoria de um lançamento, o app aprende a regra e aplica nos semelhantes, sempre perguntando antes.'],
           ].map(([titulo, texto]) => (
             <li key={titulo} className="rounded-3xl border border-hairline bg-surface/80 p-4">
               <p className="font-display font-semibold text-ink">{titulo}</p>
@@ -272,62 +347,76 @@ function telasApresentacao(): Tela[] {
         </ul>
       ),
     },
-    {
-      titulo: 'A família junto, ao mesmo tempo',
+    'casal-familia': {
+      titulo: 'A família junto, e prosperando junta',
       texto:
-        'Convide quem divide a casa — esposa, marido, mãe, filho, quem for. Cada um entra com a própria conta, vê os mesmos números na hora e pode lançar ou só acompanhar, você escolhe. A divisão das contas fica clara, sem planilha de acerto no fim do mês.',
+        'Convide quem divide a casa — esposa, marido, mãe, filho, quem for. Cada um entra com a própria conta, vê os mesmos números na hora e pode lançar ou só acompanhar, você escolhe. E o Casal que prospera transforma o combinado em plano: rateio justo pela renda, dinheiro livre de cada um sem prestação de contas e para onde vai o próximo real que sobrar.',
       conteudo: (
-        <Exemplo>
-          <div className="flex items-center gap-3">
-            <span className="avatar-titular" data-cor="0">V</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">Mercado da semana</p>
-              <p className="text-xs text-ink-muted">lançado agora há pouco · dividido meio a meio</p>
+        <div className="grid gap-3">
+          <Exemplo>
+            <div className="flex items-center gap-3">
+              <span className="avatar-titular" data-cor="0">V</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink">Mercado da semana</p>
+                <p className="text-xs text-ink-muted">lançado agora há pouco · dividido meio a meio</p>
+              </div>
+              <span className="font-semibold tabular-nums text-ink">R$ 312</span>
             </div>
-            <span className="font-semibold tabular-nums text-ink">R$ 312</span>
-          </div>
-          <div className="mt-3 flex items-center gap-3 border-t border-hairline pt-3">
-            <span className="avatar-titular" data-cor="1">N</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">Conta de luz paga</p>
-              <p className="text-xs text-ink-muted">apareceu no seu celular na mesma hora</p>
+            <div className="mt-3 flex items-center gap-3 border-t border-hairline pt-3">
+              <span className="avatar-titular" data-cor="1">N</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink">Conta de luz paga</p>
+                <p className="text-xs text-ink-muted">apareceu no seu celular na mesma hora</p>
+              </div>
+              <span className="font-semibold tabular-nums text-ink">R$ 148</span>
             </div>
-            <span className="font-semibold tabular-nums text-ink">R$ 148</span>
-          </div>
-        </Exemplo>
+          </Exemplo>
+          <Exemplo>
+            <LinhaExemplo esquerda="Rateio proporcional à renda" direita="60% · 40%" />
+            <LinhaExemplo esquerda="Dinheiro livre de cada um" direita="R$ 300" />
+            <LinhaExemplo esquerda="Próximo real que sobrar vai para" direita="quitar o cartão" forte />
+          </Exemplo>
+        </div>
       ),
     },
-    {
-      titulo: 'Relatórios que falam a sua língua',
+    dividas: {
+      titulo: 'Dívida tem plano, não só preocupação',
       texto:
-        'Por trás tem a contabilidade da casa inteira, mas na tela é conversa: a casa deu lucro esse mês? Quando o dinheiro entra e sai? O que a gente tem e o que a gente deve? E o fôlego: quanto guardar para passar o mês sem faltar, inclusive se as contas subirem 25%.',
+        'O Planejador de Dívidas junta cartão, parceladas, empréstimos e contas vencidas num inventário só, compara a ordem de ataque e monta o plano mês a mês sem sufocar a casa. E o Simulador responde a dúvida clássica: vale quitar as parcelas antes ou guardar o dinheiro rendendo? Com o caixa liberado na conta.',
       conteudo: (
         <Exemplo>
-          <LinhaExemplo esquerda="Entrou no mês" direita="R$ 4.800" />
-          <LinhaExemplo esquerda="Saiu no mês" direita="R$ 3.395" />
-          <LinhaExemplo esquerda="Sobrou" direita="R$ 1.405" forte />
+          <LinhaExemplo esquerda="Livre de dívidas em" direita="março de 2027" forte />
+          <LinhaExemplo esquerda="Juros no caminho" direita="R$ 412" />
+          <LinhaExemplo esquerda="Caixa que libera no fim" direita="R$ 500/mês" />
           <div className="mt-2 border-t border-hairline pt-2">
-            <LinhaExemplo esquerda="Se as contas subirem 25%, guarde" direita="R$ 4.244" forte />
+            <LinhaExemplo esquerda="Quitar o carro antes?" direita="só com 2% de desconto" forte />
           </div>
         </Exemplo>
       ),
     },
-    {
-      titulo: 'Seu trabalho também mora aqui',
+    'relatorios-trabalho': {
+      titulo: 'Relatórios na sua língua, trabalho junto',
       texto:
-        'Bata o ponto, veja horas extras, DSR e descontos com a conta aberta, confira o holerite quando cair e saiba quanto vai receber e quando. Freelance fica separado do salário, e o próximo pagamento já entra no livre por dia.',
+        'Por trás tem a contabilidade da casa inteira, mas na tela é conversa: a casa deu lucro esse mês? O que a gente tem e o que a gente deve? Quanto guardar se as contas subirem 25%? E o Meu trabalho mora aqui também: ponto, extras, holerite conferido e o próximo pagamento já entrando no livre por dia.',
       conteudo: (
-        <Exemplo>
-          <LinhaExemplo esquerda="Você já ganhou este mês" direita="R$ 946" forte />
-          <LinhaExemplo esquerda="Horas extras" direita="12 h · R$ 185" />
-          <LinhaExemplo esquerda="Próximo pagamento" direita="dia 15 · estimativa" />
-        </Exemplo>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Exemplo>
+            <LinhaExemplo esquerda="Entrou no mês" direita="R$ 4.800" />
+            <LinhaExemplo esquerda="Saiu no mês" direita="R$ 3.395" />
+            <LinhaExemplo esquerda="Sobrou" direita="R$ 1.405" forte />
+          </Exemplo>
+          <Exemplo>
+            <LinhaExemplo esquerda="Você já ganhou este mês" direita="R$ 946" forte />
+            <LinhaExemplo esquerda="Horas extras" direita="12 h · R$ 185" />
+            <LinhaExemplo esquerda="Próximo pagamento" direita="dia 15 · estimativa" />
+          </Exemplo>
+        </div>
       ),
     },
-    {
-      titulo: 'Aprender com os seus números',
+    academia: {
+      titulo: 'Aprender fazendo, com os seus números',
       texto:
-        'A Academia CFO tem dois caminhos: um usa os números da sua casa para ensinar na prática, com missões curtas; o outro ensina do zero, passo a passo, para quem nunca mexeu com isso. Sem prova chata e sem nome técnico assustando.',
+        'App completo se aprende usando. A Academia CFO tem aulas curtas a partir dos números da sua casa, com missões práticas, e uma trilha do zero para quem nunca mexeu com isso. No fim deste passeio, um tour guiado mostra cada tela de verdade, e o checklist da tela Hoje guarda o caminho.',
       conteudo: (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-3xl border border-hairline bg-surface/80 p-4">
@@ -339,16 +428,16 @@ function telasApresentacao(): Tela[] {
           <div className="rounded-3xl border border-hairline bg-surface/80 p-4">
             <p className="font-display font-semibold text-ink">Aprender do zero</p>
             <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
-              Do orçamento à reserva, em linguagem simples, com exemplos e certificado no fim.
+              Do orçamento à reserva e à vida a dois, em linguagem simples, com certificado no fim.
             </p>
           </div>
         </div>
       ),
     },
-    {
+    consultor: {
       titulo: 'Para quem cuida do dinheiro dos outros',
       texto:
-        'Se você presta serviço de gestão financeira, o painel do consultor acompanha várias famílias com consentimento de cada uma: semáforo de saúde, fila de trabalho, plano de ação, reuniões, honorários e relatório com a sua marca. A família pode cortar o acesso quando quiser.',
+        'O painel do consultor acompanha várias famílias com consentimento de cada uma: semáforo de saúde, fila de trabalho, plano de ação, reuniões, honorários e relatório com a sua marca. Você lança direto na ficha de quem autorizou, e a família pode cortar o acesso quando quiser.',
       conteudo: (
         <Exemplo>
           <LinhaExemplo esquerda="Família Silva" direita="● saudável" forte />
@@ -357,7 +446,12 @@ function telasApresentacao(): Tela[] {
         </Exemplo>
       ),
     },
-  ]
+    configuracao: {
+      titulo: 'Vamos deixar a casa pronta?',
+      texto: '',
+      conteudo: null,
+    },
+  }
 }
 
 function numeroDoTexto(texto: string): number {
@@ -369,7 +463,7 @@ function ConfiguracaoGuiada({
   sairPara,
 }: {
   estado: EstadoApresentacao
-  sairPara: (rota: string) => void
+  sairPara: (rota: string) => Promise<void>
 }) {
   const { usuario } = useAuthNuvem()
   const { fatos } = useFatosPassos()
@@ -530,8 +624,17 @@ function ConfiguracaoGuiada({
                 <p className="mt-0.5 text-sm leading-relaxed text-ink-secondary">{passo.texto}</p>
                 {passo.situacao === 'pendente' && (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {passo.id === 'familia' || passo.id === 'dados' ? (
-                      <Button variant="secondary" onClick={() => sairPara(passo.rota)}>
+                    {passo.id !== 'titular' && passo.id !== 'conta-pagar' && passo.id !== 'meta' && passo.id !== 'avisos' ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          if (passo.id === 'tour') {
+                            sairPara(passo.rota).then(() => abrirTour())
+                          } else {
+                            sairPara(passo.rota)
+                          }
+                        }}
+                      >
                         {passo.rotuloAcao}
                       </Button>
                     ) : passo.id === 'avisos' ? (
@@ -675,22 +778,31 @@ export function Apresentacao({
     retomando ? estadoInicial.telaAtual : 0,
   )
   const toqueInicio = useRef<{ x: number; y: number } | null>(null)
-  const telas = useMemo(() => telasApresentacao(), [])
-  const ultima = tela === TOTAL_TELAS_APRESENTACAO - 1
+  const roteiro = telasParaPerfil(estado.perfil)
+  const totalTelas = roteiro.length
+  const telaSegura = Math.min(tela, totalTelas - 1)
+  const telas = useMemo(
+    () =>
+      telasApresentacao(estado.perfil, (perfil) => {
+        void atualizarEstadoApresentacao((atual) => escolherPerfil(atual, perfil))
+      }),
+    [estado.perfil],
+  )
+  const ultima = telaSegura === totalTelas - 1
 
   const irPara = useCallback(
     (nova: number) => {
-      const limitada = Math.min(TOTAL_TELAS_APRESENTACAO - 1, Math.max(0, nova))
+      const limitada = Math.min(totalTelas - 1, Math.max(0, nova))
       setTela(limitada)
       void atualizarEstadoApresentacao((atual) => registrarTela(atual, limitada))
     },
-    [],
+    [totalTelas],
   )
 
   const fecharPulando = useCallback(async () => {
-    await atualizarEstadoApresentacao((atual) => pularApresentacao(atual, tela))
+    await atualizarEstadoApresentacao((atual) => pularApresentacao(atual, telaSegura))
     fechar()
-  }, [fechar, tela])
+  }, [fechar, telaSegura])
 
   const concluir = useCallback(async () => {
     await atualizarEstadoApresentacao((atual) => concluirApresentacao(atual, hojeISO()))
@@ -700,12 +812,12 @@ export function Apresentacao({
   const sairPara = useCallback(
     async (rota: string) => {
       await atualizarEstadoApresentacao((atual) =>
-        atual.situacao === 'vista' ? atual : pularApresentacao(atual, tela),
+        atual.situacao === 'vista' ? atual : pularApresentacao(atual, telaSegura),
       )
       fechar()
       navegar(rota)
     },
-    [fechar, navegar, tela],
+    [fechar, navegar, telaSegura],
   )
 
   useEffect(() => {
@@ -718,14 +830,14 @@ export function Apresentacao({
         alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable)
       if (e.key === 'Escape') void fecharPulando()
       else if (digitando) return
-      else if (e.key === 'ArrowRight' && !ultima) irPara(tela + 1)
-      else if (e.key === 'ArrowLeft' && tela > 0) irPara(tela - 1)
+      else if (e.key === 'ArrowRight' && !ultima) irPara(telaSegura + 1)
+      else if (e.key === 'ArrowLeft' && telaSegura > 0) irPara(telaSegura - 1)
     }
     window.addEventListener('keydown', aoTeclar, true)
     return () => window.removeEventListener('keydown', aoTeclar, true)
-  }, [fecharPulando, irPara, tela, ultima])
+  }, [fecharPulando, irPara, telaSegura, ultima])
 
-  const atual = telas[tela]
+  const atual = telas[roteiro[telaSegura]]
 
   return (
     <div
@@ -743,8 +855,8 @@ export function Apresentacao({
         const t = e.changedTouches[0]
         if (!inicio || !t) return
         const direcao = direcaoDoArrasto(t.clientX - inicio.x, t.clientY - inicio.y)
-        if (direcao === 'avancar' && !ultima) irPara(tela + 1)
-        if (direcao === 'voltar' && tela > 0) irPara(tela - 1)
+        if (direcao === 'avancar' && !ultima) irPara(telaSegura + 1)
+        if (direcao === 'voltar' && telaSegura > 0) irPara(telaSegura - 1)
       }}
     >
       <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-3 px-4 pt-4 sm:px-6">
@@ -752,7 +864,7 @@ export function Apresentacao({
         <div className="min-w-0 flex-1">
           <p className="truncate font-display font-bold text-ink">Finanças da Família</p>
           <p className="text-xs text-ink-muted">
-            Tela {tela + 1} de {TOTAL_TELAS_APRESENTACAO}
+            Tela {telaSegura + 1} de {totalTelas}
           </p>
         </div>
         <button
@@ -767,13 +879,13 @@ export function Apresentacao({
       <div
         className="mx-auto mt-3 w-full max-w-3xl shrink-0 px-4 sm:px-6"
         role="progressbar"
-        aria-valuenow={tela + 1}
+        aria-valuenow={telaSegura + 1}
         aria-valuemin={1}
-        aria-valuemax={TOTAL_TELAS_APRESENTACAO}
+        aria-valuemax={totalTelas}
         aria-label="Progresso da apresentação"
       >
         <div className="flex gap-1.5">
-          {Array.from({ length: TOTAL_TELAS_APRESENTACAO }, (_, i) => (
+          {Array.from({ length: totalTelas }, (_, i) => (
             <button
               key={i}
               type="button"
@@ -781,7 +893,7 @@ export function Apresentacao({
               onClick={() => irPara(i)}
               className={clsx(
                 'h-2 flex-1 rounded-full transition-all',
-                i <= tela
+                i <= telaSegura
                   ? 'bg-gradient-to-r from-[#6d28d9] to-[#db2777]'
                   : 'bg-surface-2',
               )}
@@ -791,18 +903,56 @@ export function Apresentacao({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div key={tela} className="animar-subir mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+        <div key={roteiro[telaSegura]} className="animar-subir mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
           {ultima ? (
             <>
               <h2 className="font-display text-3xl font-extrabold leading-tight text-ink sm:text-4xl">
                 Vamos deixar a casa pronta?
               </h2>
               <p className="mt-3 max-w-2xl text-base leading-relaxed text-ink-secondary">
-                Seis passos curtos, todos opcionais e puláveis. Faça agora o que fizer sentido e
-                retome o resto pelo checklist da tela Hoje.
+                Passos curtos, todos opcionais e puláveis, já na ordem do seu perfil. Faça agora
+                o que fizer sentido e retome o resto pelo checklist da tela Hoje.
               </p>
               <div className="mt-5">
                 <ConfiguracaoGuiada estado={estado} sairPara={sairPara} />
+              </div>
+              <div className="mt-6 rounded-3xl border border-hairline bg-surface/80 p-4">
+                <p className="font-display text-lg font-semibold text-ink">
+                  Aprender mexendo, nas telas de verdade
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                  Um passeio guiado de dois minutos destaca cada parte do app. Você sai quando
+                  quiser e retoma de onde parou.
+                </p>
+                <div className="mt-3">
+                  <Button
+                    onClick={async () => {
+                      await concluir()
+                      abrirTour()
+                    }}
+                  >
+                    Fazer o passeio guiado
+                  </Button>
+                </div>
+                <ul className="mt-4 grid gap-2">
+                  {MISSOES_APRENDER.map((missao) => (
+                    <li key={missao.id}>
+                      <button
+                        type="button"
+                        onClick={() => sairPara(missao.rota)}
+                        className="flex w-full items-center gap-3 rounded-2xl bg-surface-2/70 px-3 py-2.5 text-left transition hover:bg-surface-2"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-ink">{missao.titulo}</span>
+                          <span className="block text-sm text-ink-secondary">{missao.texto}</span>
+                        </span>
+                        <span className="shrink-0 text-xs font-semibold text-ink-muted">
+                          {missao.minutos} min
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </>
           ) : (
@@ -826,8 +976,8 @@ export function Apresentacao({
         >
           <Button
             variant="secondary"
-            disabled={tela === 0}
-            onClick={() => irPara(tela - 1)}
+            disabled={telaSegura === 0}
+            onClick={() => irPara(telaSegura - 1)}
             className="min-h-12 flex-1 sm:flex-none sm:px-6"
           >
             Voltar
@@ -837,8 +987,8 @@ export function Apresentacao({
               Começar a usar
             </Button>
           ) : (
-            <Button onClick={() => irPara(tela + 1)} className="min-h-12 flex-[2] text-base sm:px-8">
-              {tela === 0 ? 'Conhecer o app' : 'Continuar'}
+            <Button onClick={() => irPara(telaSegura + 1)} className="min-h-12 flex-[2] text-base sm:px-8">
+              {telaSegura === 0 ? 'Conhecer o app' : 'Continuar'}
             </Button>
           )}
         </div>

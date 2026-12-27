@@ -12,6 +12,8 @@
  * Quem quiser rever encontra em Configurações → "Ver apresentação".
  */
 
+export type PerfilUso = 'sozinho' | 'familia' | 'consultor'
+
 export type PassoInicialId =
   | 'titular'
   | 'familia'
@@ -19,6 +21,11 @@ export type PassoInicialId =
   | 'avisos'
   | 'conta-pagar'
   | 'meta'
+  | 'tour'
+  | 'dividas'
+  | 'casal-prosperar'
+  | 'academia'
+  | 'meus-dados'
 
 export type SituacaoPasso = 'pendente' | 'feito' | 'pulado'
 
@@ -34,10 +41,46 @@ export interface EstadoApresentacao {
   passos: Partial<Record<PassoInicialId, SituacaoPasso>>
   /** Checklist dispensado na tela Hoje (não volta sozinho). */
   checklistDispensado?: boolean
+  /** Caminho escolhido: mostra primeiro só o relevante para a pessoa. */
+  perfil?: PerfilUso | null
+  /** Tour guiado nas telas reais (opcional, retomável). */
+  tour?: { situacao: 'novo' | 'em-andamento' | 'feito' | 'pulado'; passoAtual: number }
+  /** Ajudas contextuais já dispensadas, por id de tela. */
+  ajudasDispensadas?: string[]
 }
 
-export const VERSAO_APRESENTACAO = 1
-export const TOTAL_TELAS_APRESENTACAO = 9
+export const VERSAO_APRESENTACAO = 2
+/** Maior roteiro possível (consultor); os outros perfis veem menos. */
+export const TOTAL_TELAS_APRESENTACAO = 10
+
+export type TelaApresentacaoId =
+  | 'boas-vindas'
+  | 'perfil'
+  | 'perguntas'
+  | 'dados'
+  | 'casal-familia'
+  | 'dividas'
+  | 'relatorios-trabalho'
+  | 'academia'
+  | 'consultor'
+  | 'configuracao'
+
+/**
+ * Roteiro por perfil, agrupado para não virar maratona: quem está
+ * sozinho não passa por família nem consultor; família não passa
+ * pelo painel do consultor. Sem perfil escolhido, caminho da
+ * família (o nome do app) até a pessoa escolher na tela 2.
+ */
+export function telasParaPerfil(perfil: PerfilUso | null | undefined): TelaApresentacaoId[] {
+  const base: TelaApresentacaoId[] = ['boas-vindas', 'perfil', 'perguntas', 'dados']
+  if (perfil === 'sozinho') {
+    return [...base, 'dividas', 'relatorios-trabalho', 'academia', 'configuracao']
+  }
+  if (perfil === 'consultor') {
+    return [...base, 'casal-familia', 'dividas', 'relatorios-trabalho', 'academia', 'consultor', 'configuracao']
+  }
+  return [...base, 'casal-familia', 'dividas', 'relatorios-trabalho', 'academia', 'configuracao']
+}
 
 export const ESTADO_APRESENTACAO_PADRAO: EstadoApresentacao = {
   versao: VERSAO_APRESENTACAO,
@@ -46,6 +89,9 @@ export const ESTADO_APRESENTACAO_PADRAO: EstadoApresentacao = {
   vistaEm: null,
   passos: {},
   checklistDispensado: false,
+  perfil: null,
+  tour: { situacao: 'novo', passoAtual: 0 },
+  ajudasDispensadas: [],
 }
 
 const PASSOS_VALIDOS: PassoInicialId[] = [
@@ -55,6 +101,11 @@ const PASSOS_VALIDOS: PassoInicialId[] = [
   'avisos',
   'conta-pagar',
   'meta',
+  'tour',
+  'dividas',
+  'casal-prosperar',
+  'academia',
+  'meus-dados',
 ]
 
 /** Aceita qualquer coisa vinda da nuvem/aparelho e devolve estado são. */
@@ -77,6 +128,19 @@ export function normalizarEstadoApresentacao(
     const situacaoPasso = passosBrutos[id]
     if (situacaoPasso === 'feito' || situacaoPasso === 'pulado') passos[id] = situacaoPasso
   }
+  const perfil =
+    valor.perfil === 'sozinho' || valor.perfil === 'familia' || valor.perfil === 'consultor'
+      ? valor.perfil
+      : null
+  const tourBruto =
+    valor.tour && typeof valor.tour === 'object' ? (valor.tour as Record<string, unknown>) : {}
+  const tourSituacao =
+    tourBruto.situacao === 'em-andamento' ||
+    tourBruto.situacao === 'feito' ||
+    tourBruto.situacao === 'pulado'
+      ? tourBruto.situacao
+      : 'novo'
+  const tourPasso = Number(tourBruto.passoAtual)
   return {
     versao: Number(valor.versao) || VERSAO_APRESENTACAO,
     situacao,
@@ -84,7 +148,43 @@ export function normalizarEstadoApresentacao(
     vistaEm: typeof valor.vistaEm === 'string' ? valor.vistaEm : null,
     passos,
     checklistDispensado: valor.checklistDispensado === true,
+    perfil,
+    tour: {
+      situacao: tourSituacao,
+      passoAtual: Number.isFinite(tourPasso)
+        ? Math.min(PASSOS_TOUR.length - 1, Math.max(0, Math.floor(tourPasso)))
+        : 0,
+    },
+    ajudasDispensadas: Array.isArray(valor.ajudasDispensadas)
+      ? valor.ajudasDispensadas.filter((a): a is string => typeof a === 'string').slice(0, 60)
+      : [],
   }
+}
+
+export function escolherPerfil(
+  estado: EstadoApresentacao,
+  perfil: PerfilUso,
+): EstadoApresentacao {
+  return { ...estado, perfil }
+}
+
+export function dispensarAjuda(
+  estado: EstadoApresentacao,
+  ajudaId: string,
+): EstadoApresentacao {
+  const atuais = estado.ajudasDispensadas ?? []
+  if (atuais.includes(ajudaId)) return estado
+  return { ...estado, ajudasDispensadas: [...atuais, ajudaId] }
+}
+
+export function ajudaVisivel(
+  estado: EstadoApresentacao | undefined,
+  ajudaId: string,
+): boolean {
+  // Quem já usa e nunca passou pela apresentação não recebe ajuda
+  // nova sozinha: só quem está chegando (viu/pulou) ou pediu.
+  if (!estado || estado.situacao === 'nova') return false
+  return !(estado.ajudasDispensadas ?? []).includes(ajudaId)
 }
 
 export interface FatosApresentacao {
@@ -132,7 +232,7 @@ export function concluirApresentacao(
     ...estado,
     versao: VERSAO_APRESENTACAO,
     situacao: 'vista',
-    telaAtual: TOTAL_TELAS_APRESENTACAO - 1,
+    telaAtual: telasParaPerfil(estado.perfil).length - 1,
     vistaEm: hoje,
   }
 }
@@ -175,6 +275,8 @@ export interface PassoInicial {
   /** Rota para resolver o passo fora da apresentação. */
   rota: string
   rotuloAcao: string
+  /** Perfis para quem o passo faz sentido (ausente = todos). */
+  perfis?: PerfilUso[]
 }
 
 export const PASSOS_INICIAIS: PassoInicial[] = [
@@ -189,8 +291,9 @@ export const PASSOS_INICIAIS: PassoInicial[] = [
     id: 'familia',
     titulo: 'Trazer a família para junto',
     texto: 'Convide quem divide a casa para ver e lançar nos mesmos números, ao mesmo tempo.',
-    rota: '/configuracoes',
+    rota: '/casal-e-familia',
     rotuloAcao: 'Convidar',
+    perfis: ['familia', 'consultor'],
   },
   {
     id: 'dados',
@@ -220,6 +323,42 @@ export const PASSOS_INICIAIS: PassoInicial[] = [
     rota: '/metas',
     rotuloAcao: 'Criar meta',
   },
+  {
+    id: 'tour',
+    titulo: 'Passeio guiado pelas telas',
+    texto: 'Dois minutos nas telas de verdade, com destaque em cada parte. Saia quando quiser.',
+    rota: '/',
+    rotuloAcao: 'Fazer o passeio',
+  },
+  {
+    id: 'dividas',
+    titulo: 'Olhar dívidas e quitação',
+    texto: 'O planejador mostra a ordem de ataque e o simulador diz se vale quitar antes ou guardar rendendo.',
+    rota: '/planejador-dividas',
+    rotuloAcao: 'Ver o plano',
+  },
+  {
+    id: 'casal-prosperar',
+    titulo: 'O combinado do casal',
+    texto: 'Rateio justo, dinheiro livre de cada um e para onde vai o próximo real que sobrar.',
+    rota: '/casal-e-familia',
+    rotuloAcao: 'Montar o combinado',
+    perfis: ['familia', 'consultor'],
+  },
+  {
+    id: 'academia',
+    titulo: 'Primeira missão da Academia',
+    texto: 'Aprender fazendo: uma aula curta com os seus números e uma missão prática.',
+    rota: '/academia',
+    rotuloAcao: 'Começar a aula',
+  },
+  {
+    id: 'meus-dados',
+    titulo: 'Saber onde ficam seus dados',
+    texto: 'Exportar uma cópia e excluir a conta ficam em Configurações, sem letra miúda.',
+    rota: '/configuracoes',
+    rotuloAcao: 'Ver meus dados',
+  },
 ]
 
 /** O que o app consegue enxergar sozinho sobre cada passo. */
@@ -230,6 +369,10 @@ export interface FatosPassos {
   avisosAtivos: boolean
   temContaAPagar: boolean
   temMeta: boolean
+  tourFeito?: boolean
+  temPlanoDividas?: boolean
+  temCombinadoCasal?: boolean
+  academiaComecou?: boolean
 }
 
 export interface PassoResolvido extends PassoInicial {
@@ -252,6 +395,16 @@ function percebidoNosFatos(id: PassoInicialId, fatos: FatosPassos): boolean {
       return fatos.temContaAPagar
     case 'meta':
       return fatos.temMeta
+    case 'tour':
+      return fatos.tourFeito === true
+    case 'dividas':
+      return fatos.temPlanoDividas === true
+    case 'casal-prosperar':
+      return fatos.temCombinadoCasal === true
+    case 'academia':
+      return fatos.academiaComecou === true
+    case 'meus-dados':
+      return false
   }
 }
 
@@ -264,8 +417,12 @@ export function resolverPassos(
   estado: EstadoApresentacao,
   fatos: FatosPassos,
 ): PassoResolvido[] {
-  return PASSOS_INICIAIS.map((passo) => {
-    const percebido = percebidoNosFatos(passo.id, fatos)
+  return PASSOS_INICIAIS.filter(
+    (passo) => !passo.perfis || !estado.perfil || passo.perfis.includes(estado.perfil),
+  ).map((passo) => {
+    const percebido =
+      percebidoNosFatos(passo.id, fatos) ||
+      (passo.id === 'tour' && estado.tour?.situacao === 'feito')
     const manual = estado.passos[passo.id]
     const situacao: SituacaoPasso = percebido ? 'feito' : (manual ?? 'pendente')
     return { ...passo, situacao, percebido }
@@ -291,3 +448,72 @@ export function direcaoDoArrasto(dx: number, dy: number): 'avancar' | 'voltar' |
   if (Math.abs(dx) < Math.abs(dy) * 1.4) return null
   return dx < 0 ? 'avancar' : 'voltar'
 }
+
+/** Tour guiado opcional nas telas reais, na ordem de uso do dia a dia. */
+export interface PassoTour {
+  id: string
+  rota: string
+  /** Elemento destacado na tela (data-tour); sem ele, cartão central. */
+  seletor: string
+  titulo: string
+  texto: string
+  perfis?: PerfilUso[]
+}
+
+export const PASSOS_TOUR: PassoTour[] = [
+  { id: 'hoje', rota: '/', seletor: '[data-tour="livre-por-dia"]', titulo: 'Aqui é o seu dia', texto: 'O número grande é quanto dá para gastar por dia sem quebrar o mês. Embaixo, a conta aberta mostra de onde ele sai.' },
+  { id: 'lancar', rota: '/', seletor: '[data-tour="botao-lancar"]', titulo: 'Lançar é um toque', texto: 'No botão + você escreve “Mercado 180”, fotografa o caderno ou lê o boleto. Nada entra sem você aprovar.' },
+  { id: 'vencimentos', rota: '/vencimentos', seletor: '[data-tour="titulo-tela"]', titulo: 'O que vence, na ordem', texto: 'Vencidas primeiro, depois hoje e o que vem. Pagou, toca em “paguei” e o livre por dia recalcula.' },
+  { id: 'orcamento', rota: '/orcamento', seletor: '[data-tour="titulo-tela"]', titulo: 'Quanto cabe em cada área', texto: 'A barra mostra o ritmo: se o gasto passar da marca do dia do mês, é hora de segurar aquela área.' },
+  { id: 'casal', rota: '/casal-e-familia', seletor: '[data-tour="titulo-tela"]', titulo: 'Casal e família', texto: 'O combinado da casa, contas de cada um e compartilhadas, acerto e o Casal que prospera: rateio justo e próximo real.', perfis: ['familia', 'consultor'] },
+  { id: 'dividas', rota: '/planejador-dividas', seletor: '[data-tour="titulo-tela"]', titulo: 'Dívida tem plano', texto: 'Aqui fica a ordem de ataque mês a mês. No Simulador, você compara quitar antes ou guardar o dinheiro rendendo.' },
+  { id: 'academia', rota: '/academia', seletor: '[data-tour="titulo-tela"]', titulo: 'Aprender fazendo', texto: 'Aulas curtas com os seus números e missões práticas. É o jeito mais rápido de dominar o app.' },
+  { id: 'configuracoes', rota: '/configuracoes', seletor: '[data-tour="titulo-tela"]', titulo: 'Tudo que é ajuste mora aqui', texto: 'Família, banco conectado, avisos, segurança, exportar seus dados e excluir a conta. Sem letra miúda.' },
+]
+
+export function passosTourParaPerfil(perfil: PerfilUso | null | undefined): PassoTour[] {
+  return PASSOS_TOUR.filter((p) => !p.perfis || !perfil || p.perfis.includes(perfil))
+}
+
+/** Ajuda contextual discreta: o que é a tela e o que fazer primeiro. */
+export interface AjudaTela {
+  id: string
+  rota: string
+  titulo: string
+  oQueE: string
+  primeiroPasso: string
+}
+
+export const AJUDAS_TELA: AjudaTela[] = [
+  { id: 'hoje', rota: '/', titulo: 'Tela Hoje', oQueE: 'Responde quanto dá para gastar hoje sem quebrar o mês.', primeiroPasso: 'Olhe o livre por dia antes de comprar; se apertar, simule a compra aqui mesmo.' },
+  { id: 'vencimentos', rota: '/vencimentos', titulo: 'Vencimentos', oQueE: 'Todas as contas a pagar e receitas previstas, na ordem do vencimento.', primeiroPasso: 'Resolva as vencidas primeiro e toque em “paguei” quando pagar.' },
+  { id: 'orcamento', rota: '/orcamento', titulo: 'Orçamento', oQueE: 'Quanto já foi e quanto ainda cabe em cada área da casa.', primeiroPasso: 'Comece pela área com a barra mais cheia para o dia do mês.' },
+  { id: 'casal', rota: '/casal-e-familia', titulo: 'Casal e família', oQueE: 'A gestão da casa junta ou separada: combinado, contas, acerto e prosperar a dois.', primeiroPasso: 'Escolha o modo de gestão e monte o combinado do casal.' },
+  { id: 'dividas', rota: '/planejador-dividas', titulo: 'Planejador de Dívidas', oQueE: 'Inventário das dívidas, ordem de ataque e plano mês a mês sem sufocar.', primeiroPasso: 'Confirme as dívidas e veja o veredito no topo: data livre e juros no caminho.' },
+  { id: 'simulador', rota: '/simulador', titulo: 'Simulador', oQueE: 'Compara quitar parcelas antes ou guardar o dinheiro rendendo, com o caixa liberado.', primeiroPasso: 'Escolha a compra parcelada e leia o veredito em uma frase.' },
+  { id: 'academia', rota: '/academia', titulo: 'Academia CFO', oQueE: 'Aulas com os seus números e trilha do zero, com missões práticas.', primeiroPasso: 'Faça a aula marcada “comece por aqui” e a missão dela.' },
+  { id: 'trabalho', rota: '/meu-trabalho', titulo: 'Meu trabalho', oQueE: 'Ponto, extras, holerite e quanto vai cair, ligado ao livre por dia.', primeiroPasso: 'Bata o ponto de hoje ou lance o mês pela foto do cartão.' },
+  { id: 'configuracoes', rota: '/configuracoes', titulo: 'Configurações', oQueE: 'Família, banco, avisos, segurança e seus dados: exportar ou excluir.', primeiroPasso: 'Ative os avisos e confira quem está na sua família.' },
+]
+
+export function ajudaDaRota(rota: string): AjudaTela | undefined {
+  return AJUDAS_TELA.find((a) => a.rota === rota || (a.id === 'casal' && rota === '/casal'))
+}
+
+/** Aprender fazendo: missões curtas, cada uma leva à tela e à Academia. */
+export interface MissaoAprender {
+  id: string
+  titulo: string
+  texto: string
+  rota: string
+  minutos: number
+}
+
+export const MISSOES_APRENDER: MissaoAprender[] = [
+  { id: 'livre', titulo: 'Descubra seu livre por dia', texto: 'Veja a conta aberta e simule uma compra antes de fazer.', rota: '/', minutos: 2 },
+  { id: 'foto', titulo: 'Fotografe uma lista', texto: 'Foto do caderno ou comprovante vira lançamento para você aprovar.', rota: '/', minutos: 3 },
+  { id: 'categoria', titulo: 'Ensine uma categoria', texto: 'Corrija a categoria de um lançamento do banco: o app aprende a regra na hora.', rota: '/lancamentos', minutos: 2 },
+  { id: 'divida', titulo: 'Veja seu plano de dívidas', texto: 'Ordem de ataque e data em que você fica livre.', rota: '/planejador-dividas', minutos: 4 },
+  { id: 'quitacao', titulo: 'Quitar ou guardar?', texto: 'O simulador compara os dois lados com o seu caixa liberado.', rota: '/simulador', minutos: 3 },
+  { id: 'academia', titulo: 'Uma aula, uma missão', texto: 'Na Academia, a aula do seu momento com missão prática valendo XP.', rota: '/academia', minutos: 5 },
+]

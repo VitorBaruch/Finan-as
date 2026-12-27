@@ -11,7 +11,7 @@ export function Card({ children, className, ...props }: PropsWithChildren<{ clas
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div data-tour="titulo-tela" className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="text-xl font-semibold tracking-tight text-ink">{title}</h2>
         {subtitle && <p className="text-sm text-ink-secondary">{subtitle}</p>}
