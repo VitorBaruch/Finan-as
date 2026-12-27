@@ -475,14 +475,14 @@ export interface PassoTour {
 }
 
 export const PASSOS_TOUR: PassoTour[] = [
-  { id: 'hoje', rota: '/', seletor: '[data-tour="livre-por-dia"]', titulo: 'Aqui é o seu dia', texto: 'O número grande é quanto dá para gastar por dia sem quebrar o mês. Embaixo, a conta aberta mostra de onde ele sai.' },
-  { id: 'lancar', rota: '/', seletor: '[data-tour="botao-lancar"]', titulo: 'Lançar é um toque', texto: 'No botão + você escreve “Mercado 180”, fotografa o caderno ou lê o boleto. Nada entra sem você aprovar.' },
-  { id: 'vencimentos', rota: '/vencimentos', seletor: '[data-tour="titulo-tela"]', titulo: 'O que vence, na ordem', texto: 'Vencidas primeiro, depois hoje e o que vem. Pagou, toca em “paguei” e o livre por dia recalcula.' },
-  { id: 'orcamento', rota: '/orcamento', seletor: '[data-tour="titulo-tela"]', titulo: 'Quanto cabe em cada área', texto: 'A barra mostra o ritmo: se o gasto passar da marca do dia do mês, é hora de segurar aquela área.' },
-  { id: 'casal', rota: '/casal-e-familia', seletor: '[data-tour="titulo-tela"]', titulo: 'Casal e família', texto: 'O combinado da casa, contas de cada um e compartilhadas, acerto e o Casal que prospera: rateio justo e próximo real.', perfis: ['familia', 'consultor'] },
-  { id: 'dividas', rota: '/planejador-dividas', seletor: '[data-tour="titulo-tela"]', titulo: 'Dívida tem plano', texto: 'Aqui fica a ordem de ataque mês a mês. No Simulador, você compara quitar antes ou guardar o dinheiro rendendo.' },
-  { id: 'academia', rota: '/academia', seletor: '[data-tour="titulo-tela"]', titulo: 'Aprender fazendo', texto: 'Aulas curtas com os seus números e missões práticas. É o jeito mais rápido de dominar o app.' },
-  { id: 'configuracoes', rota: '/configuracoes', seletor: '[data-tour="titulo-tela"]', titulo: 'Tudo que é ajuste mora aqui', texto: 'Família, banco conectado, avisos, segurança, exportar seus dados e excluir a conta. Sem letra miúda.' },
+  { id: 'hoje', rota: '/', seletor: '[data-tour="livre-por-dia"]', titulo: 'Aqui é o seu dia', texto: 'Quanto dá para gastar por dia sem quebrar o mês. A conta aberta mostra de onde sai.' },
+  { id: 'lancar', rota: '/', seletor: '[data-tour="botao-lancar"]', titulo: 'Lançar é um toque', texto: 'Escreva “Mercado 180”, fotografe o caderno ou leia o boleto. Nada entra sem aprovar.' },
+  { id: 'vencimentos', rota: '/vencimentos', seletor: '[data-tour="titulo-tela"]', titulo: 'O que vence, na ordem', texto: 'Vencidas primeiro. Pagou, toque em “paguei” e o livre recalcula.' },
+  { id: 'orcamento', rota: '/orcamento', seletor: '[data-tour="titulo-tela"]', titulo: 'Quanto cabe em cada área', texto: 'Se o gasto passar da marca do dia do mês, segure aquela área.' },
+  { id: 'casal', rota: '/casal-e-familia', seletor: '[data-tour="titulo-tela"]', titulo: 'Casal e família', texto: 'Combinado da casa, contas, acerto e o Casal que prospera.', perfis: ['familia', 'consultor'] },
+  { id: 'dividas', rota: '/planejador-dividas', seletor: '[data-tour="titulo-tela"]', titulo: 'Dívida tem plano', texto: 'Ordem de ataque mês a mês. No Simulador, quitar antes ou guardar rendendo.' },
+  { id: 'academia', rota: '/academia', seletor: '[data-tour="titulo-tela"]', titulo: 'Aprender fazendo', texto: 'Aulas curtas com seus números e missões práticas.' },
+  { id: 'configuracoes', rota: '/configuracoes', seletor: '[data-tour="titulo-tela"]', titulo: 'Ajustes moram aqui', texto: 'Família, banco, avisos, segurança e seus dados.' },
 ]
 
 export function passosTourParaPerfil(perfil: PerfilUso | null | undefined): PassoTour[] {

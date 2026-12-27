@@ -56,7 +56,7 @@ export function TourGuiado() {
   const [janela, setJanela] = useState<Tamanho>(() =>
     typeof window === 'undefined' ? { largura: 1280, altura: 800 } : tamanhoJanela(),
   )
-  const [tamanhoCartao, setTamanhoCartao] = useState<Tamanho>({ largura: 352, altura: 300 })
+  const [tamanhoCartao, setTamanhoCartao] = useState<Tamanho>({ largura: 304, altura: 216 })
   const cartaoRef = useRef<HTMLDivElement | null>(null)
   const passos = passosTourParaPerfil(estado?.perfil)
   const passo = passos[Math.min(indice, passos.length - 1)]
@@ -227,7 +227,7 @@ export function TourGuiado() {
       )}
       <div
         ref={cartaoRef}
-        className="pointer-events-auto absolute w-[calc(100vw-1.5rem)] max-w-xl rounded-3xl border border-hairline bg-surface/97 p-4 shadow-2xl backdrop-blur-xl transition-[left,top] duration-300 sm:w-[22rem]"
+        className="pointer-events-auto absolute max-h-[33dvh] w-[calc(100vw-1.5rem)] max-w-[21rem] overflow-y-auto rounded-2xl border border-hairline bg-surface/97 p-3 shadow-2xl backdrop-blur-xl transition-[left,top] duration-300 sm:max-h-none sm:w-[19rem] sm:overflow-visible"
         style={{
           left: posicao.left,
           top: posicao.top,
@@ -253,42 +253,51 @@ export function TourGuiado() {
             }
           />
         )}
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            Passeio guiado · {indice + 1} de {passos.length}
+        <div className="flex items-center justify-between gap-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+            Passeio · {indice + 1}/{passos.length}
           </p>
-          <button
-            type="button"
-            onClick={() => fechar('pulado')}
-            className="rounded-lg px-2 py-1 text-sm font-semibold text-ink-muted hover:text-ink"
-          >
-            Sair do passeio
-          </button>
+          <div className="-my-2 flex">
+            <button
+              type="button"
+              onClick={() => fechar('em-andamento')}
+              className="min-h-11 rounded-lg px-2 text-[13px] font-medium text-ink-muted hover:text-ink"
+            >
+              Depois
+            </button>
+            <button
+              type="button"
+              onClick={() => fechar('pulado')}
+              className="min-h-11 rounded-lg px-2 text-[13px] font-semibold text-ink-muted hover:text-ink"
+            >
+              Sair
+            </button>
+          </div>
         </div>
-        <div className="mt-2 flex gap-1.5" aria-hidden="true">
+        <div className="mt-1 flex gap-1" aria-hidden="true">
           {passos.map((p, i) => (
             <span
               key={p.id}
               className={clsx(
-                'h-1.5 flex-1 rounded-full',
+                'h-1 flex-1 rounded-full',
                 i <= indice ? 'bg-gradient-to-r from-[#6d28d9] to-[#db2777]' : 'bg-surface-2',
               )}
             />
           ))}
         </div>
-        <h3 className="mt-3 font-display text-xl font-bold text-ink">{passo.titulo}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-ink-secondary">{passo.texto}</p>
-        <div className="mt-4 flex gap-2">
+        <h3 className="mt-2 font-display text-base font-bold leading-tight text-ink">{passo.titulo}</h3>
+        <p className="mt-0.5 text-[13px] leading-snug text-ink-secondary">{passo.texto}</p>
+        <div className="mt-3 flex gap-2">
           <Button
             variant="secondary"
             disabled={indice === 0}
             onClick={() => setIndice(indice - 1)}
-            className="min-h-12 flex-1"
+            className="min-h-11 flex-1"
           >
             Voltar
           </Button>
           {ultimo ? (
-            <Button onClick={() => fechar('feito')} className="min-h-12 flex-[2]">
+            <Button onClick={() => fechar('feito')} className="min-h-11 flex-[2]">
               Terminar e usar
             </Button>
           ) : (
@@ -297,19 +306,12 @@ export function TourGuiado() {
                 setIndice(indice + 1)
                 salvarTour('em-andamento', indice + 1)
               }}
-              className="min-h-12 flex-[2]"
+              className="min-h-11 flex-[2]"
             >
               Próximo
             </Button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => fechar('em-andamento')}
-          className="mt-2 w-full rounded-xl py-1.5 text-sm font-medium text-ink-muted underline-offset-2 hover:underline"
-        >
-          Continuar depois, de onde parei
-        </button>
       </div>
     </div>
   )
