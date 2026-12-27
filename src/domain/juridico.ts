@@ -30,10 +30,37 @@ export function temConsentimentoBanco(aceites: AceiteRegistrado[]): boolean {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UUID_EM_TEXTO = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+/**
+ * Limpa o que foi colado do Passport antes de validar/enviar.
+ *
+ * Colar no celular traz sujeira invisível com frequência: caractere de
+ * largura zero, BOM, aspas em volta e até o rótulo junto ("Client ID:
+ * <código>"). Nada disso é a credencial — sem limpar, a tela acusava
+ * campo vazio/curto mesmo com o código visível colado. Para Client ID e
+ * itemId, se houver um UUID no texto colado, ele é o código. Para o
+ * secret, só sai a sujeira das pontas (o miolo nunca é mexido).
+ */
+export function limparValorPluggy(
+  campo: 'Client ID' | 'Client Secret' | 'itemId',
+  valor: string,
+): string {
+  let v = String(valor ?? '')
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '')
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim()
+  if (campo !== 'Client Secret') {
+    const uuid = v.match(UUID_EM_TEXTO)
+    if (uuid) v = uuid[0]
+  }
+  return v
+}
 
 /** Validação de formato com erro claro, sem recusar formatos futuros curtos demais. */
 export function erroFormatoPluggy(campo: 'Client ID' | 'Client Secret' | 'itemId', valor: string): string | null {
-  const v = valor.trim()
+  const v = limparValorPluggy(campo, valor)
   if (!v) return `Cole o ${campo}.`
   if (/\s/.test(v)) return `O ${campo} não tem espaços. Confira se não colou texto a mais.`
   if (v.length < 8) return `O ${campo} parece curto demais. Copie de novo no Pluggy Passport.`

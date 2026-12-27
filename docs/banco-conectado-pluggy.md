@@ -203,6 +203,21 @@ Edge Function publicada na versão 3 (`verify_jwt` desligado, como antes).
   (Passaporte/Carteira) e, se quiser, no app do banco (Open
   Finance → compartilhamentos). A tela orienta os dois passos.
 
+## Bug "cole o Client ID" com campo preenchido (27/12/2026)
+
+Relato: a Nicole colava Client ID, Client Secret e itemId, escolhia o
+titular dela e ao conectar aparecia "cole o Client ID" mesmo preenchido.
+Causa provável: preenchimento automático do celular/gerenciador de
+senhas (e algumas colagens no Android) escreve direto no campo sem
+avisar o React — a pessoa vê o código, o estado continua vazio.
+Correção: no clique, o valor na tela vence o estado
+(`valorCampoBanco` + refs); colagem suja é limpa no cliente e no
+servidor (`limparValorPluggy`: caractere invisível, aspas, rótulo junto;
+UUID extraído do texto); erro aparece embaixo do campo certo, com foco
+nele, e campo válido mostra "✓ reconhecido" sem expor o segredo.
+Vizinho corrigido junto: titular padrão é quem está logado — membro da
+família conectando o próprio banco não cai no titular principal.
+
 ## Fontes consultadas (26/12/2026)
 
 - Guia de acesso via API do Passport:

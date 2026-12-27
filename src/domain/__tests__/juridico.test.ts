@@ -3,6 +3,7 @@ import {
   VERSAO_PRIVACIDADE,
   VERSAO_TERMOS,
   erroFormatoPluggy,
+  limparValorPluggy,
   precisaAceitarTermos,
   temConsentimentoBanco,
 } from '../juridico'
@@ -20,5 +21,12 @@ describe('aceite jurídico', () => {
     expect(erroFormatoPluggy('Client ID', '')).toMatch(/Cole/)
     expect(erroFormatoPluggy('itemId', 'abc def')).toMatch(/espaços/)
     expect(erroFormatoPluggy('itemId', '123e4567-e89b-12d3-a456-426614174000')).toBeNull()
+  })
+  it('colagem suja do Passport é limpa, secret só nas pontas', () => {
+    const uuid = '123e4567-e89b-12d3-a456-426614174000'
+    expect(limparValorPluggy('Client ID', `\uFEFFClient ID: "${uuid}"\u200B`)).toBe(uuid)
+    expect(limparValorPluggy('itemId', ` ${uuid} `)).toBe(uuid)
+    expect(limparValorPluggy('Client Secret', ' "segredo-de-teste" ')).toBe('segredo-de-teste')
+    expect(erroFormatoPluggy('Client ID', `Client ID: ${uuid}`)).toBeNull()
   })
 })

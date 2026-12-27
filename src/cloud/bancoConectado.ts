@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
 
 /**
  * Banco conectado (Pluggy Passport, uso pessoal): o app só lê o estado
@@ -145,7 +146,63 @@ export function resumoBancoHoje(estado: EstadoBancoConectado | null): {
 
 /** ItemIds colados: um por linha, separados por vírgula/espaço, sem repetir. */
 export function analisarItemIdsTexto(texto: string): string[] {
-  return [...new Set(texto.split(/[\s,;]+/).map((v) => v.trim()).filter(Boolean))]
+  // Colagem com rótulo ("itemId: <código>") ou texto em volta: se há
+  // UUID(s) no texto, eles são os códigos — o resto é sujeira da cópia.
+  const uuids = texto.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)
+  if (uuids && uuids.length > 0) return [...new Set(uuids)]
+  return [
+    ...new Set(
+      texto
+        .split(/[\s,;]+/)
+        .map((v) => limparValorPluggy('itemId', v))
+        .filter(Boolean),
+    ),
+  ]
+}
+
+/**
+ * Valor que vale no clique de conectar: o que está NA TELA vence o estado.
+ *
+ * Preenchimento automático do celular/gerenciador de senhas (e algumas
+ * colagens no Android) escrevem direto no campo sem avisar o React: a
+ * pessoa vê o Client ID colado, mas o estado continua vazio e a validação
+ * acusava "cole o Client ID" com o campo preenchido. Ler o DOM no clique
+ * fecha esse buraco; estado só entra quando a tela está vazia.
+ */
+export function valorCampoBanco(estado: string, naTela: string | null | undefined): string {
+  return naTela != null && naTela !== '' ? naTela : estado
+}
+
+export interface ErrosFormularioBanco {
+  clientId?: string
+  clientSecret?: string
+  itemIds?: string
+}
+
+/** Erro por campo, para a mensagem aparecer embaixo do campo certo. */
+export function errosFormularioBanco(entrada: {
+  clientId: string
+  clientSecret: string
+  itemIdsTexto: string
+}): ErrosFormularioBanco {
+  const erros: ErrosFormularioBanco = {}
+  const clientId = limparValorPluggy('Client ID', entrada.clientId)
+  const clientSecret = limparValorPluggy('Client Secret', entrada.clientSecret)
+  const itemIds = analisarItemIdsTexto(entrada.itemIdsTexto)
+  if (!clientId) erros.clientId = 'Cole o Client ID do Acesso via API do Passport.'
+  else erros.clientId = erroFormatoPluggy('Client ID', clientId) ?? undefined
+  if (!clientSecret) erros.clientSecret = 'Cole o Client Secret do Acesso via API do Passport.'
+  else erros.clientSecret = erroFormatoPluggy('Client Secret', clientSecret) ?? undefined
+  if (itemIds.length === 0) {
+    erros.itemIds =
+      'Cole o itemId de cada banco (em Acesso via API → Conexões na API, abaixo do nome do banco).'
+  } else if (itemIds.length > 5) {
+    erros.itemIds = 'O Passport gratuito aceita até 5 conexões. Cole no máximo 5 itemIds.'
+  } else {
+    erros.itemIds =
+      itemIds.map((id) => erroFormatoPluggy('itemId', id)).find(Boolean) ?? undefined
+  }
+  return erros
 }
 
 export function validarFormularioBanco(entrada: {
@@ -153,14 +210,8 @@ export function validarFormularioBanco(entrada: {
   clientSecret: string
   itemIdsTexto: string
 }): string | null {
-  if (!entrada.clientId.trim()) return 'Cole o Client ID do Acesso via API do Passport.'
-  if (!entrada.clientSecret.trim()) return 'Cole o Client Secret do Acesso via API do Passport.'
-  const itemIds = analisarItemIdsTexto(entrada.itemIdsTexto)
-  if (itemIds.length === 0) {
-    return 'Cole o itemId de cada banco (em Acesso via API → Conexões na API, abaixo do nome do banco).'
-  }
-  if (itemIds.length > 5) return 'O Passport gratuito aceita até 5 conexões. Cole no máximo 5 itemIds.'
-  return null
+  const erros = errosFormularioBanco(entrada)
+  return erros.clientId ?? erros.clientSecret ?? erros.itemIds ?? null
 }
 
 interface LinhaConexao {
@@ -365,9 +416,9 @@ export async function conectarBanco(entrada: {
   return converterResultado(
     await chamarFuncao({
       acao: 'conectar',
-      clientId: entrada.clientId.trim(),
-      clientSecret: entrada.clientSecret.trim(),
-      itemIds: entrada.itemIds,
+      clientId: limparValorPluggy('Client ID', entrada.clientId),
+      clientSecret: limparValorPluggy('Client Secret', entrada.clientSecret),
+      itemIds: entrada.itemIds.map((id) => limparValorPluggy('itemId', id)).filter(Boolean),
       titularNome: entrada.titularNome?.trim() || undefined,
     }),
   )

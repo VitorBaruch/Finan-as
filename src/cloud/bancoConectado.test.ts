@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   analisarItemIdsTexto,
+  errosFormularioBanco,
   resumoBancoHoje,
   rotuloStatusBanco,
   validarFormularioBanco,
+  valorCampoBanco,
   type EstadoBancoConectado,
 } from './bancoConectado'
 
@@ -73,22 +75,56 @@ describe('formulário de conexão', () => {
   })
 
   it('valida credencial e limite de 5 conexões', () => {
-    expect(validarFormularioBanco({ clientId: '', clientSecret: 'x', itemIdsTexto: 'a' })).toMatch(
+    const id = '123e4567-e89b-12d3-a456-426614174000'
+    const secret = 'segredo-de-teste-123'
+    expect(validarFormularioBanco({ clientId: '', clientSecret: secret, itemIdsTexto: id })).toMatch(
       /Client ID/,
     )
-    expect(validarFormularioBanco({ clientId: 'x', clientSecret: '', itemIdsTexto: 'a' })).toMatch(
+    expect(validarFormularioBanco({ clientId: id, clientSecret: '', itemIdsTexto: id })).toMatch(
       /Client Secret/,
     )
-    expect(validarFormularioBanco({ clientId: 'x', clientSecret: 'y', itemIdsTexto: '' })).toMatch(
+    expect(validarFormularioBanco({ clientId: id, clientSecret: secret, itemIdsTexto: '' })).toMatch(
       /itemId/,
     )
-    const seis = Array.from({ length: 6 }, (_, i) => `item${i}`).join('\n')
+    const seis = Array.from({ length: 6 }, (_, i) => `item-${i}-abcdefgh`).join('\n')
     expect(
-      validarFormularioBanco({ clientId: 'x', clientSecret: 'y', itemIdsTexto: seis }),
+      validarFormularioBanco({ clientId: id, clientSecret: secret, itemIdsTexto: seis }),
     ).toMatch(/5/)
     expect(
-      validarFormularioBanco({ clientId: 'x', clientSecret: 'y', itemIdsTexto: 'item-1' }),
+      validarFormularioBanco({ clientId: id, clientSecret: secret, itemIdsTexto: id }),
     ).toBeNull()
+  })
+
+  it('campo preenchido na tela vence estado vazio (autofill/colagem sem avisar o React)', () => {
+    // Caso Nicole: Client ID visível colado, estado vazio, validação
+    // acusava "cole o Client ID". No clique, o valor da tela é a verdade.
+    const uuid = '123e4567-e89b-12d3-a456-426614174000'
+    expect(valorCampoBanco('', uuid)).toBe(uuid)
+    expect(valorCampoBanco(uuid, '')).toBe(uuid)
+    expect(valorCampoBanco('', null)).toBe('')
+    expect(
+      validarFormularioBanco({
+        clientId: valorCampoBanco('', uuid),
+        clientSecret: valorCampoBanco('', 'segredo-de-teste-123'),
+        itemIdsTexto: valorCampoBanco('', uuid),
+      }),
+    ).toBeNull()
+  })
+
+  it('erro vai para o campo certo, com colagem suja limpa', () => {
+    const uuid = '123e4567-e89b-12d3-a456-426614174000'
+    // Rótulo junto, aspas e caractere invisível não são a credencial.
+    expect(
+      errosFormularioBanco({
+        clientId: `Client ID: "${uuid}"\u200B`,
+        clientSecret: ' segredo-de-teste-123 ',
+        itemIdsTexto: `itemId: ${uuid}`,
+      }),
+    ).toEqual({})
+    const erros = errosFormularioBanco({ clientId: '', clientSecret: '', itemIdsTexto: '' })
+    expect(erros.clientId).toMatch(/Client ID/)
+    expect(erros.clientSecret).toMatch(/Client Secret/)
+    expect(erros.itemIds).toMatch(/itemId/)
   })
 
   it('rótulos de status em português simples', () => {

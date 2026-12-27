@@ -13,16 +13,20 @@ import clsx from 'clsx'
 export function CampoSenha({
   rotuloOlho = 'senha',
   className,
+  ref,
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> & {
   /** Nome do campo no aria-label do olho: "Mostrar senha", "Mostrar nova senha"… */
   rotuloOlho?: string
+  /** Referência ao input (ex.: ler o valor da tela no clique de enviar). */
+  ref?: React.Ref<HTMLInputElement>
 }) {
   const [mostrar, setMostrar] = useState(false)
   return (
     <div className="relative">
       <input
         {...props}
+        ref={ref}
         type={mostrar ? 'text' : 'password'}
         className={clsx(
           // Mesmo desenho do Input de ui.tsx, sem importar ui (evita ciclo

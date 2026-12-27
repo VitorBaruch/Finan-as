@@ -208,14 +208,37 @@ export function normalizarTexto(texto: string): string {
     .trim()
 }
 
+/**
+ * Limpa o que foi colado do Passport: caractere invisível, aspas em volta
+ * e rótulo junto ("Client ID: <código>") não são a credencial. Espelha
+ * limparValorPluggy do cliente (src/domain/juridico.ts).
+ */
+export function limparValorPluggyServidor(
+  campo: 'Client ID' | 'Client Secret' | 'itemId',
+  valor: unknown,
+): string {
+  let v = String(valor ?? '')
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '')
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim()
+  if (campo !== 'Client Secret') {
+    const uuid = v.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+    if (uuid) v = uuid[0]
+  }
+  return v
+}
+
 /** Aceita itemIds colados um por linha, separados por vírgula/espaço. */
 export function analisarItemIds(entrada: unknown): string[] {
-  const brutos: string[] = Array.isArray(entrada)
-    ? entrada.map((v) => String(v))
-    : typeof entrada === 'string'
-      ? entrada.split(/[\s,;]+/)
-      : []
-  const limpos = [...new Set(brutos.map((v) => v.trim()).filter(Boolean))]
+  const texto = Array.isArray(entrada) ? entrada.map((v) => String(v)).join('\n') : String(entrada ?? '')
+  const uuids = texto.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)
+  if (uuids && uuids.length > 0) return [...new Set(uuids)]
+  const brutos: string[] =
+    Array.isArray(entrada) || typeof entrada === 'string' ? texto.split(/[\s,;]+/) : []
+  const limpos = [
+    ...new Set(brutos.map((v) => limparValorPluggyServidor('itemId', v)).filter(Boolean)),
+  ]
   return limpos
 }
 
@@ -224,8 +247,14 @@ export function validarConexao(entrada: {
   clientSecret?: unknown
   itemIds?: unknown
 }): { clientId: string; clientSecret: string; itemIds: string[] } {
-  const clientId = typeof entrada.clientId === 'string' ? entrada.clientId.trim() : ''
-  const clientSecret = typeof entrada.clientSecret === 'string' ? entrada.clientSecret.trim() : ''
+  const clientId =
+    typeof entrada.clientId === 'string'
+      ? limparValorPluggyServidor('Client ID', entrada.clientId)
+      : ''
+  const clientSecret =
+    typeof entrada.clientSecret === 'string'
+      ? limparValorPluggyServidor('Client Secret', entrada.clientSecret)
+      : ''
   const itemIds = analisarItemIds(entrada.itemIds)
   if (!clientId) throw new Error('Cole o Client ID do Acesso via API do Passport.')
   if (!clientSecret) throw new Error('Cole o Client Secret do Acesso via API do Passport.')
@@ -1338,8 +1367,10 @@ if (deno?.serve) {
         if (familias.length > 0) donoDados = familias[0].dono_user_id
       }
       if (!titular) titular = (email ?? '').split('@')[0] || 'Titular'
-      // Titular principal configurado vence o nome da família/e-mail;
-      // migração de nome (renomear/excluir titular) é aplicada sempre.
+      // Titular principal configurado só é padrão do DONO dos dados.
+      // Membro da família (ex.: Nicole) conectando o próprio banco fica
+      // no próprio nome — nunca cai no principal (ex.: Vitor).
+      // Migração de nome (renomear/excluir titular) é aplicada sempre.
       try {
         const [principais, migracoes] = await Promise.all([
           rest<{ nome: string }[]>(
@@ -1349,7 +1380,10 @@ if (deno?.serve) {
             `titular_migracoes?user_id=eq.${donoDados}&select=de_nome,para_nome`,
           ),
         ])
-        titular = resolverTitularBanco(null, migracoes, principais[0]?.nome, titular)
+        titular =
+          userId === donoDados
+            ? resolverTitularBanco(null, migracoes, principais[0]?.nome, titular)
+            : resolverTitularBanco(titular, migracoes, null, titular)
       } catch {
         // Tabelas de titulares ainda não liberadas: segue com o nome da família.
       }

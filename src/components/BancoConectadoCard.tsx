@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
@@ -10,17 +10,19 @@ import {
   desconectarBanco,
   resumoBancoHoje,
   rotuloStatusBanco,
+  errosFormularioBanco,
   sincronizarBancoAgora,
-  validarFormularioBanco,
+  valorCampoBanco,
   vincularContaBanco,
+  type ErrosFormularioBanco,
   type EstadoBancoConectado,
 } from '../cloud/bancoConectado'
 import { formatBRL } from '../domain/format'
-import { listarTitulares, titularPrincipal } from '../domain/titulares'
+import { listarTitulares } from '../domain/titulares'
 import { Button, Card, Input, Label, Select } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { registrarAceite } from '../cloud/aceites'
-import { erroFormatoPluggy } from '../domain/juridico'
+import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
 import FilaCategorizacao from './FilaCategorizacao'
 
 /**
@@ -70,9 +72,9 @@ export default function BancoConectadoCard() {
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const lancamentosApp = useLiveQuery(() => db.lancamentos.toArray(), [])
   const recorrentesApp = useLiveQuery(() => db.recorrentes.toArray(), [])
-  // Titular padrão da conexão: o principal configurado em
-  // Configurações → Titulares (não um nome novo divergente).
-  const principal = titularPrincipal(titularesCadastrados ?? [])
+  // Titular padrão da conexão: quem está logado (o servidor usa o nome
+  // da pessoa na família). O titular principal da família NÃO é padrão
+  // aqui: a Nicole conectando o banco dela não pode cair no nome do Vitor.
   const nomesTitulares = listarTitulares(
     titularesCadastrados ?? [],
     contasApp ?? [],
@@ -82,6 +84,12 @@ export default function BancoConectadoCard() {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [itemIdsTexto, setItemIdsTexto] = useState('')
+  const [errosCampos, setErrosCampos] = useState<ErrosFormularioBanco>({})
+  // Referências aos campos: no clique, o valor NA TELA vence o estado
+  // (preenchimento automático/colagem no celular pode não avisar o React).
+  const clientIdRef = useRef<HTMLInputElement>(null)
+  const clientSecretRef = useRef<HTMLInputElement>(null)
+  const itemIdsRef = useRef<HTMLTextAreaElement>(null)
   const [titularNome, setTitularNome] = useState('')
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [acaoEmCurso, setAcaoEmCurso] = useState<string | null>(null)
@@ -119,15 +127,33 @@ export default function BancoConectadoCard() {
       setMensagem({ tipo: 'erro', texto: 'Confirme o consentimento de leitura do banco para continuar.' })
       return
     }
-    const erroFormato =
-      erroFormatoPluggy('Client ID', clientId) ||
-      erroFormatoPluggy('Client Secret', clientSecret) ||
-      analisarItemIdsTexto(itemIdsTexto).map((id) => erroFormatoPluggy('itemId', id)).find(Boolean) ||
-      null
-    if (erroFormato) { setMensagem({ tipo: 'erro', texto: erroFormato }); return }
-    const erroValidacao = validarFormularioBanco({ clientId, clientSecret, itemIdsTexto })
-    if (erroValidacao) {
-      setMensagem({ tipo: 'erro', texto: erroValidacao })
+    // O que está na tela vence o estado: preenchimento automático do
+    // celular/gerenciador de senhas escreve no campo sem avisar o React,
+    // e a validação acusava "cole o Client ID" com o campo preenchido.
+    const clientIdTela = limparValorPluggy(
+      'Client ID',
+      valorCampoBanco(clientId, clientIdRef.current?.value),
+    )
+    const clientSecretTela = limparValorPluggy(
+      'Client Secret',
+      valorCampoBanco(clientSecret, clientSecretRef.current?.value),
+    )
+    const itemIdsTela = valorCampoBanco(itemIdsTexto, itemIdsRef.current?.value)
+    setClientId(clientIdTela)
+    setClientSecret(clientSecretTela)
+    setItemIdsTexto(itemIdsTela)
+    const erros = errosFormularioBanco({
+      clientId: clientIdTela,
+      clientSecret: clientSecretTela,
+      itemIdsTexto: itemIdsTela,
+    })
+    setErrosCampos(erros)
+    const primeiroErro = erros.clientId ?? erros.clientSecret ?? erros.itemIds
+    if (primeiroErro) {
+      setMensagem({ tipo: 'erro', texto: primeiroErro })
+      if (erros.clientId) clientIdRef.current?.focus()
+      else if (erros.clientSecret) clientSecretRef.current?.focus()
+      else itemIdsRef.current?.focus()
       return
     }
     setAcaoEmCurso('conectar')
@@ -135,15 +161,16 @@ export default function BancoConectadoCard() {
     try {
       await registrarAceite('banco-conectado', 'banco-conectado')
       const resultado = await conectarBanco({
-        clientId,
-        clientSecret,
-        itemIds: analisarItemIdsTexto(itemIdsTexto),
+        clientId: clientIdTela,
+        clientSecret: clientSecretTela,
+        itemIds: analisarItemIdsTexto(itemIdsTela),
         titularNome,
       })
       // A credencial sai da tela assim que foi enviada ao cofre.
       setClientId('')
       setClientSecret('')
       setItemIdsTexto('')
+      setErrosCampos({})
       setMostrarFormulario(false)
       setMensagem({
         tipo: resultado.erros.length > 0 ? 'erro' : 'ok',
@@ -471,21 +498,49 @@ export default function BancoConectadoCard() {
               <div>
                 <Label>Client ID</Label>
                 <Input
+                  ref={clientIdRef}
+                  name="pluggy-client-id"
                   value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
+                  onChange={(e) => { setClientId(e.target.value); setErrosCampos((v) => ({ ...v, clientId: undefined })) }}
+                  onInput={(e) => setClientId(e.currentTarget.value)}
+                  onBlur={(e) => setClientId(limparValorPluggy('Client ID', e.currentTarget.value))}
                   autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errosCampos.clientId)}
                   placeholder="Cole o Client ID do Acesso via API"
                 />
+                {errosCampos.clientId ? (
+                  <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.clientId}</p>
+                ) : clientId.trim() && !erroFormatoPluggy('Client ID', clientId) ? (
+                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">✓ Client ID reconhecido</p>
+                ) : null}
               </div>
               <div>
                 <Label>Client Secret</Label>
                 <CampoSenha
+                  ref={clientSecretRef}
+                  name="pluggy-client-secret"
                   rotuloOlho="Client Secret"
                   value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
+                  onChange={(e) => { setClientSecret(e.target.value); setErrosCampos((v) => ({ ...v, clientSecret: undefined })) }}
+                  onInput={(e) => setClientSecret(e.currentTarget.value)}
+                  onBlur={(e) => setClientSecret(limparValorPluggy('Client Secret', e.currentTarget.value))}
                   autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errosCampos.clientSecret)}
                   placeholder="Cole o Client Secret (não fica salvo neste aparelho)"
                 />
+                {errosCampos.clientSecret ? (
+                  <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.clientSecret}</p>
+                ) : clientSecret.trim() && !erroFormatoPluggy('Client Secret', clientSecret) ? (
+                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    ✓ Client Secret preenchido ({limparValorPluggy('Client Secret', clientSecret).length} caracteres)
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-ink-muted">
                   Campo seguro: o secret é enviado direto para o servidor, guardado criptografado no
                   cofre e nunca volta para esta tela nem fica no aparelho.
@@ -494,21 +549,33 @@ export default function BancoConectadoCard() {
               <div>
                 <Label>itemId de cada banco (um por linha, até 5)</Label>
                 <textarea
+                  ref={itemIdsRef}
+                  name="pluggy-item-ids"
                   className="w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5"
                   rows={3}
                   value={itemIdsTexto}
-                  onChange={(e) => setItemIdsTexto(e.target.value)}
+                  onChange={(e) => { setItemIdsTexto(e.target.value); setErrosCampos((v) => ({ ...v, itemIds: undefined })) }}
+                  onInput={(e) => setItemIdsTexto(e.currentTarget.value)}
                   autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errosCampos.itemIds)}
                   placeholder={'Um itemId por linha'}
                 />
+                {errosCampos.itemIds ? (
+                  <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.itemIds}</p>
+                ) : analisarItemIdsTexto(itemIdsTexto).length > 0 ? (
+                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    ✓ {analisarItemIdsTexto(itemIdsTexto).length} banco(s) reconhecido(s)
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label>Titular desta conexão (como aparece nos lançamentos)</Label>
                 {nomesTitulares.length > 0 ? (
                   <Select value={titularNome} onChange={(e) => setTitularNome(e.target.value)}>
-                    <option value="">
-                      {principal ? `Titular principal (${principal})` : 'Usar meu nome da família'}
-                    </option>
+                    <option value="">Meu nome nesta família (quem está logado)</option>
                     {nomesTitulares.map((nome) => (
                       <option key={nome} value={nome}>
                         {nome}
@@ -523,8 +590,9 @@ export default function BancoConectadoCard() {
                   />
                 )}
                 <p className="mt-1 text-xs text-ink-muted">
-                  Os titulares se editam em Configurações → Titulares. Vazio usa o titular
-                  principal configurado.
+                  Os titulares se editam em Configurações → Titulares. Sem escolher, vale o nome
+                  de quem está logado nesta família — cada pessoa conecta o próprio banco no
+                  próprio nome.
                 </p>
               </div>
               <Button onClick={conectar} disabled={acaoEmCurso !== null}>

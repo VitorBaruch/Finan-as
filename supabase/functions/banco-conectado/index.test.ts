@@ -66,6 +66,17 @@ describe('validarConexao', () => {
     expect(() => validarConexao({ clientId: 'a', clientSecret: 'b', itemIds: seis })).toThrow(/5/)
   })
 
+  it('limpa colagem suja: rótulo, aspas e caractere invisível', () => {
+    const resultado = validarConexao({
+      clientId: `Client ID: "${ITEM_ID}"\u200B`,
+      clientSecret: ' "segredo-de-teste" ',
+      itemIds: [`itemId: ${ITEM_ID}`],
+    })
+    expect(resultado.clientId).toBe(ITEM_ID)
+    expect(resultado.clientSecret).toBe('segredo-de-teste')
+    expect(resultado.itemIds).toEqual([ITEM_ID])
+  })
+
   it('barra credencial vazia', () => {
     expect(() => validarConexao({ clientId: '', clientSecret: 'b', itemIds: [ITEM_ID] })).toThrow(
       /Client ID/,
