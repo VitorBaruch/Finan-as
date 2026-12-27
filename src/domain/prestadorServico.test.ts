@@ -90,3 +90,69 @@ describe('prestador de serviço — mesma base, sem duplicar', () => {
     expect(texto).toContain('200')
   })
 })
+
+describe('precificação sugerida integrada', () => {
+  const casa = {
+    contasFixasMes: 2000, variavelEssencialMes: 1000, custoMes: 3000,
+    fonteVariavel: 'media-essencial' as const, metasMensal: 500,
+  }
+  const perfilCpf = {
+    ...PERFIL_PRESTADOR_PADRAO, modo: 'cpf' as const, regime: 'mei' as const,
+    dasMensal: 100, diasTrabalhaveisMes: 20, ocupacaoPct: 50, servicosPorDia: 1,
+    materialMedio: 30, transporteMedio: 20, alimentacaoMedia: 0, margemPct: 20,
+    horasPorServico: 8, deslocamentoMinPadrao: 60,
+  }
+
+  it('CPF usa custos reais da casa + metas + DAS, sem duplicar', async () => {
+    const { precificacaoSugerida } = await import('./prestadorServico')
+    const r = precificacaoSugerida(perfilCpf, casa)
+    expect(r.necessidadeMinima).toBe(3100) // 3000 casa + 100 DAS
+    expect(r.necessidadeMeta).toBe(3600) // + 500 metas
+    expect(r.servicosOcupacao).toBe(10) // 20 dias × 50%
+    // faturamento meta = 3600 + 50×10 custos por serviço = 4100 → 410/serviço
+    expect(r.faturamentoMeta).toBe(4100)
+    expect(r.precoMeta).toBe(410)
+    expect(r.precoMinimo).toBe(360)
+    expect(r.precoComMargem).toBe(512.5) // 410 / (1-0,20)
+    expect(r.precoHoraMeta).toBeCloseTo(410 / 9, 2)
+    expect(r.sensibilidade.map((s) => s.ocupacaoPct)).toEqual([50, 70, 90])
+    expect(r.sensibilidade[2].precoMeta).toBeLessThan(r.sensibilidade[0].precoMeta)
+  })
+
+  it('empresa soma custos manuais e não duplica a casa dentro do pró-labore', async () => {
+    const { precificacaoSugerida } = await import('./prestadorServico')
+    const empresa = {
+      ...perfilCpf, modo: 'empresa' as const, proLaboreMensal: 4000,
+      casaIncluidaNoProLabore: true,
+      custosEmpresa: { aluguel: 1000, funcionario: 2000, impostos: 300, ferramentas: 100, depreciacao: 100, outros: 0 },
+    }
+    const r = precificacaoSugerida(empresa, casa)
+    expect(r.custosEmpresaMes).toBe(3500)
+    expect(r.impostoFixoMes).toBe(0) // DAS já está nos custos manuais
+    expect(r.necessidadeMinima).toBe(7500) // 3500 + 4000, casa NÃO soma de novo
+    const fora = precificacaoSugerida({ ...empresa, casaIncluidaNoProLabore: false }, casa)
+    expect(fora.necessidadeMinima).toBe(10500) // aí sim soma os 3000 da casa
+    // pró-labore 0 sugere pelo custo da casa, uma vez só nos dois modos
+    const sugerido = precificacaoSugerida({ ...empresa, proLaboreMensal: 0 }, casa)
+    expect(sugerido.proLaboreEfetivo).toBe(3000)
+    expect(sugerido.necessidadeMinima).toBe(6500)
+    const sugeridoFora = precificacaoSugerida({ ...empresa, proLaboreMensal: 0, casaIncluidaNoProLabore: false }, casa)
+    expect(sugeridoFora.necessidadeMinima).toBe(6500)
+  })
+
+  it('carnê-leão entra com gross-up e sem custo de casa usa a meta com aviso', async () => {
+    const { precificacaoSugerida } = await import('./prestadorServico')
+    const carne = precificacaoSugerida(
+      { ...perfilCpf, regime: 'carne-leao' as const, aliquotaCarneLeaoPct: 10, materialMedio: 0, transporteMedio: 0 },
+      { ...casa, metasMensal: 0 },
+    )
+    expect(carne.necessidadeMeta).toBe(3000)
+    expect(carne.faturamentoMeta).toBeCloseTo(3000 / 0.9, 2)
+    const semCasa = precificacaoSugerida(
+      { ...perfilCpf, metaMes: 4000 },
+      { contasFixasMes: 0, variavelEssencialMes: 0, custoMes: 0, fonteVariavel: 'nenhuma' as const, metasMensal: 0 },
+    )
+    expect(semCasa.necessidadeMinima).toBe(4100) // meta 4000 + DAS 100
+    expect(semCasa.avisos.join(' ')).toContain('custos reais')
+  })
+})

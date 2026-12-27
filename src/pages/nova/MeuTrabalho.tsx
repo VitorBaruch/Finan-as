@@ -47,7 +47,7 @@ import {
   textoPerguntasRH,
   type ConfigAvisoPonto,
 } from '../../domain/pontoMelhorias'
-import PrestadorServico, { CHAVE_PRESTADOR_ATIVO } from '../../components/PrestadorServico'
+import PrestadorServico from '../../components/PrestadorServico'
 import {
   estadoPermissaoNotificacao,
   mostrarAvisos,
@@ -269,9 +269,6 @@ export default function MeuTrabalho() {
   const [erro, setErro] = useState<string | null>(null)
   const [filtroEmpresa, setFiltroEmpresa] = useState<FiltroEmpresa | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
-  const [prestadorAtivo, setPrestadorAtivo] = useState(() => {
-    try { return localStorage.getItem(CHAVE_PRESTADOR_ATIVO) === '1' } catch { return false }
-  })
   const abaParam = searchParams.get('aba')
   const aba: 'hoje' | 'mes' | 'servicos' | 'ajustes' =
     abaParam === 'mes' || abaParam === 'ajustes' || abaParam === 'servicos' ? abaParam : 'hoje'
@@ -449,8 +446,8 @@ export default function MeuTrabalho() {
         </p>
       )}
 
-      <div className={`mb-4 grid gap-1 rounded-2xl bg-surface-2 p-1 ${prestadorAtivo || freelances.length > 0 ? 'grid-cols-4' : 'grid-cols-3'}`} role="tablist" aria-label="Meu trabalho">
-        {([['hoje', 'Hoje'], ['mes', 'Mês e pagamento'], ...((prestadorAtivo || freelances.length > 0) ? [['servicos', 'Serviços']] as const : []), ['ajustes', 'Ajustes']] as const).map(([valor, rotulo]) => (
+      <div className="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Meu trabalho">
+        {([['hoje', 'Hoje'], ['mes', 'Mês e pagamento'], ['servicos', 'Serviços'], ['ajustes', 'Ajustes']] as const).map(([valor, rotulo]) => (
           <button
             key={valor}
             type="button"
@@ -458,7 +455,7 @@ export default function MeuTrabalho() {
             aria-selected={aba === valor}
             onClick={() => trocarAba(valor)}
             className={clsx(
-              'rounded-xl px-2 py-2.5 text-sm font-semibold transition',
+              'rounded-xl px-1 py-2.5 text-xs font-semibold transition sm:px-2 sm:text-sm',
               aba === valor ? 'bg-surface text-ink shadow' : 'text-ink-secondary hover:text-ink',
             )}
           >
@@ -466,6 +463,20 @@ export default function MeuTrabalho() {
           </button>
         ))}
       </div>
+      {aba !== 'servicos' && (
+        <button
+          type="button"
+          onClick={() => trocarAba('servicos')}
+          className="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-left"
+        >
+          <span className="text-sm text-ink-secondary">
+            <strong className="text-ink">Presta serviço?</strong> Na aba <strong className="text-ink">Serviços</strong>, aqui
+            em cima, o app sugere seu preço a partir dos custos da sua casa ou da sua empresa, agenda
+            trabalhos e mostra quantos faltam para fechar o mês.
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-ink">Abrir →</span>
+        </button>
+      )}
       {aba === 'hoje' && (
         <>
       {/* Batida de hoje */}
@@ -1068,11 +1079,9 @@ export default function MeuTrabalho() {
             Freelance de {formatMesAno(competencia).toLowerCase()}
           </h3>
           <div className="flex flex-wrap gap-2">
-            {!prestadorAtivo && freelances.length === 0 && (
-              <Button variant="secondary" onClick={() => { try { localStorage.setItem(CHAVE_PRESTADOR_ATIVO, '1') } catch { /* sem storage */ } setPrestadorAtivo(true); trocarAba('servicos') }}>
-                Sou prestador de serviço
-              </Button>
-            )}
+            <Button variant="secondary" onClick={() => trocarAba('servicos')}>
+              Serviços: preço sugerido e agenda
+            </Button>
             <Button onClick={() => setFreelanceEditando('novo')}>Novo freelance</Button>
           </div>
         </div>

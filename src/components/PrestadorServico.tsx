@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { Button, Card, Input, Label, Select } from './ui'
-import { HeroRelatorio, Selo } from '../pages/nova/comum'
+import { HeroRelatorio, Selo, useDados } from '../pages/nova/comum'
+import { calcularFolego } from '../domain/folego'
+import { saldoConta } from '../domain/reports'
 import { formatBRL, formatDataCurta } from '../domain/format'
 import type { Freelance } from '../domain/ponto'
 import {
@@ -11,6 +14,7 @@ import {
   mesFraco,
   metaEmServicos,
   precoCerto,
+  precificacaoSugerida,
   resumoClientes,
   textoOrcamento,
   PERFIL_PRESTADOR_PADRAO,
@@ -51,6 +55,9 @@ export default function PrestadorServico({
       return {}
     }
   })
+  const { contas, categorias, lancamentos, orcamentos, metas } = useDados()
+  const recorrentesQuery = useLiveQuery(() => db.recorrentes.toArray(), [])
+  const recorrentes = useMemo(() => recorrentesQuery ?? [], [recorrentesQuery])
   const [aviso, setAviso] = useState('')
   const [calc, setCalc] = useState({ preco: '200', material: '0', transporte: '20', alimentacao: '0', horas: '8', deslocamento: '60' })
   const [calcB, setCalcB] = useState({ preco: '170', material: '0', transporte: '10', alimentacao: '0', horas: '8', deslocamento: '30' })
@@ -66,6 +73,31 @@ export default function PrestadorServico({
     () => metaEmServicos(freelances, extras, perfil, competencia, hoje),
     [freelances, extras, perfil, competencia, hoje],
   )
+  const custoCasa = useMemo(() => {
+    const folego = calcularFolego(contas, categorias, lancamentos, recorrentes, orcamentos)
+    const contaPorId = new Map(contas.map((c) => [c.id, c]))
+    const [anoH, mesH] = hoje.split('-').map(Number)
+    const metasMensal = metas.reduce((soma, m) => {
+      const conta = contaPorId.get(m.contaId)
+      const guardado = conta ? Math.max(0, saldoConta(conta, lancamentos)) : 0
+      const faltam = Math.max(0, m.valorAlvo - guardado)
+      if (faltam <= 0) return soma
+      const [anoA, mesA] = m.dataAlvo.split('-').map(Number)
+      const meses = Math.max(1, (anoA - anoH) * 12 + (mesA - mesH))
+      return soma + faltam / meses
+    }, 0)
+    return {
+      contasFixasMes: folego.contasFixasMes,
+      variavelEssencialMes: folego.variavelEssencialMes,
+      custoMes: folego.custoMes,
+      fonteVariavel: folego.fonteVariavel,
+      metasMensal,
+    }
+  }, [contas, categorias, lancamentos, recorrentes, orcamentos, metas, hoje])
+  const precificacao = useMemo(
+    () => precificacaoSugerida(perfil, custoCasa),
+    [perfil, custoCasa],
+  )
   const clientes = useMemo(() => resumoClientes(freelances, extras, hoje), [freelances, extras, hoje])
   const fraco = useMemo(() => mesFraco(freelances, extras), [freelances, extras])
   const encaixes = useMemo(() => encaixesLivres(freelances, hoje, 14), [freelances, hoje])
@@ -74,10 +106,12 @@ export default function PrestadorServico({
   const precoA = precoCerto(
     { preco: num(calc.preco), material: num(calc.material), transporte: num(calc.transporte), alimentacao: num(calc.alimentacao), horasServico: num(calc.horas), deslocamentoMin: num(calc.deslocamento) },
     perfil,
+    Math.max(1, Math.round(precificacao.servicosOcupacao)),
   )
   const precoB = precoCerto(
     { preco: num(calcB.preco), material: num(calcB.material), transporte: num(calcB.transporte), alimentacao: num(calcB.alimentacao), horasServico: num(calcB.horas), deslocamentoMin: num(calcB.deslocamento) },
     perfil,
+    Math.max(1, Math.round(precificacao.servicosOcupacao)),
   )
   const melhor = compararServicos(precoA, precoB)
 
@@ -128,6 +162,137 @@ export default function PrestadorServico({
         tom={meta.faltam <= 0 ? 'good' : meta.cabeNaAgenda ? 'warn' : 'bad'}
       />
       {aviso && <p className="rounded-2xl bg-surface-2 px-4 py-3 text-sm font-medium text-ink" role="status">{aviso}</p>}
+
+
+      <Card>
+        <h3 className="font-display text-lg font-semibold text-ink">Quanto cobrar? Sugestão pelos seus custos</h3>
+        <p className="mt-1 text-sm text-ink-secondary">
+          É sugestão com a conta aberta, nunca ordem: você ajusta qualquer número e decide o preço.
+          {perfil.modo === 'cpf'
+            ? ' Sem empresa, o app usa os custos reais da sua casa que já estão aqui dentro.'
+            : ' Com empresa, você informa os custos fixos dela e sua retirada.'}
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Como você trabalha">
+          {([['cpf', 'Só CPF, sem empresa'], ['empresa', 'Tenho empresa']] as const).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              role="tab"
+              aria-selected={perfil.modo === valor}
+              onClick={() => salvarPerfil({ ...perfil, modo: valor })}
+              className={`rounded-xl px-2 py-2.5 text-sm font-semibold transition ${perfil.modo === valor ? 'bg-surface text-ink shadow' : 'text-ink-secondary hover:text-ink'}`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+          <div className="rounded-2xl bg-surface-2 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Mínimo p/ não perder</p>
+            <p className="numero-grande text-xl font-extrabold tabular-nums text-ink">{formatBRL(precificacao.precoMinimo)}</p>
+            <p className="text-xs text-ink-muted">por serviço</p>
+          </div>
+          <div className="rounded-2xl bg-surface-2 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Para fechar a meta</p>
+            <p className="numero-grande text-xl font-extrabold tabular-nums text-ink">{formatBRL(precificacao.precoMeta)}</p>
+            <p className="text-xs text-ink-muted">{formatBRL(precificacao.precoHoraMeta)}/hora · diária {formatBRL(precificacao.diariaMeta)}</p>
+          </div>
+          <div className="rounded-2xl bg-surface-2 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Com margem de {perfil.margemPct}%</p>
+            <p className="numero-grande text-xl font-extrabold tabular-nums text-ink">{formatBRL(precificacao.precoComMargem)}</p>
+            <p className="text-xs text-ink-muted">por serviço</p>
+          </div>
+        </div>
+        <p className="mt-3 text-sm text-ink-secondary">
+          Precisa faturar <strong className="text-ink">{formatBRL(precificacao.faturamentoMeta)}/mês</strong> para
+          sobrar {formatBRL(precificacao.necessidadeMeta)} líquidos
+          ({formatBRL(precificacao.necessidadeMinima)} só para não perder), com cerca de{' '}
+          {precificacao.servicosOcupacao} serviço(s) pagos no mês.
+        </p>
+        {precificacao.avisos.map((a) => (
+          <p key={a} className="mt-2 rounded-2xl bg-[var(--c-warn-soft)] px-3 py-2 text-sm font-medium text-[var(--c-warn)]">{a}</p>
+        ))}
+
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {([
+            ['diasTrabalhaveisMes', 'Dias trabalháveis/mês'],
+            ['ocupacaoPct', 'Ocupação realista (%)'],
+            ['horasPorServico', 'Horas por serviço'],
+            ['deslocamentoMinPadrao', 'Deslocamento (min)'],
+            ['materialMedio', 'Material médio (R$)'],
+            ['transporteMedio', 'Transporte médio (R$)'],
+            ['alimentacaoMedia', 'Comida média (R$)'],
+            ['margemPct', 'Margem desejada (%)'],
+            ['reservaMensal', 'Reserva extra/mês (R$)'],
+          ] as const).map(([campo, rotulo]) => (
+            <div key={campo}>
+              <Label>{rotulo}</Label>
+              <Input inputMode="decimal" value={String(perfil[campo])} onChange={(e) => salvarPerfil({ ...perfil, [campo]: num(e.target.value) })} />
+            </div>
+          ))}
+        </div>
+
+        {perfil.modo === 'empresa' && (
+          <>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {([
+                ['aluguel', 'Aluguel da empresa (R$)'],
+                ['funcionario', 'Funcionário (R$)'],
+                ['impostos', 'DAS e impostos (R$)'],
+                ['ferramentas', 'Ferramentas (R$)'],
+                ['depreciacao', 'Depreciação (R$)'],
+                ['outros', 'Outros fixos (R$)'],
+              ] as const).map(([campo, rotulo]) => (
+                <div key={campo}>
+                  <Label>{rotulo}</Label>
+                  <Input inputMode="decimal" value={String(perfil.custosEmpresa[campo])} onChange={(e) => salvarPerfil({ ...perfil, custosEmpresa: { ...perfil.custosEmpresa, [campo]: num(e.target.value) } })} />
+                </div>
+              ))}
+              <div>
+                <Label>Pró-labore desejado (R$)</Label>
+                <Input inputMode="decimal" value={String(perfil.proLaboreMensal)} onChange={(e) => salvarPerfil({ ...perfil, proLaboreMensal: num(e.target.value) })} />
+                <p className="mt-1 text-xs text-ink-muted">0 = sugerir pelo custo da casa ({formatBRL(custoCasa.custoMes)}).</p>
+              </div>
+              <label className="flex items-end gap-2 pb-2 text-sm text-ink">
+                <input type="checkbox" checked={perfil.casaIncluidaNoProLabore} onChange={(e) => salvarPerfil({ ...perfil, casaIncluidaNoProLabore: e.target.checked })} />
+                Custo da casa já está no pró-labore
+              </label>
+            </div>
+          </>
+        )}
+
+        <details className="mt-3 rounded-2xl bg-surface-2 p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">Ver a conta aberta</summary>
+          <ul className="mt-2 divide-y divide-hairline">
+            {precificacao.linhas.map((linha) => (
+              <li key={linha.rotulo} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                <span className="text-sm text-ink-secondary">
+                  {linha.rotulo}
+                  {linha.detalhe ? <span className="block text-xs text-ink-muted">{linha.detalhe}</span> : null}
+                </span>
+                <strong className="tabular-nums text-ink">{formatBRL(linha.valor)}</strong>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-ink-muted">
+            Se a agenda encher menos ou mais, o preço para a mesma meta muda:
+            {precificacao.sensibilidade.map((s) => ` ${s.ocupacaoPct}% de ocupação (${s.servicos} serviços) = ${formatBRL(s.precoMeta)}`).join(' ·')}.
+          </p>
+        </details>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => { setOrc({ ...orc, preco: String(precificacao.precoMeta) }); setAviso(`Preço sugerido de ${formatBRL(precificacao.precoMeta)} colocado no orçamento aqui embaixo. Ajuste como quiser.`) }}>
+            Usar no orçamento
+          </Button>
+          <Button variant="secondary" onClick={() => { setCalc({ ...calc, preco: String(precificacao.precoMeta) }); setAviso('Preço sugerido colocado no Serviço A do preço certo, para você conferir quanto sobra.') }}>
+            Conferir no preço certo
+          </Button>
+          <Button variant="secondary" onClick={() => { salvarPerfil({ ...perfil, metaMes: precificacao.necessidadeMeta }); setAviso(`Meta do mês ajustada para ${formatBRL(precificacao.necessidadeMeta)}, a necessidade calculada pelos seus custos.`) }}>
+            Usar como meta do mês
+          </Button>
+        </div>
+      </Card>
 
       <Card>
         <h3 className="font-display text-lg font-semibold text-ink">Sua meta e seu imposto</h3>
