@@ -198,6 +198,19 @@ describe('auditoria Gemini 4ª rodada — contrato do livre', () => {
     // antes da receita (até 07/01): 1000 - 600, sem salário nem faculdade do dia 8
     expect(r.livreAntesDaReceita).toBe(400)
     expect(r.deficitAntesDaReceita).toBe(0)
+    // Mesma convenção nos dois contratos (depois de hoje até o fim,
+    // inclusive): fechando 08/01 são 12 dias, até a véspera 07/01 são 11.
     expect(r.dias).toBe(12)
+    expect(r.diasAntesDaReceita).toBe(11)
+    expect(r.livrePorDiaAntesDaReceita).toBe(36.36)
+    expect(r.livrePorDiaAntesDaReceitaSeguro).toBe(36.36)
+  })
+
+  it('receita amanhã: divisor antes da receita não zera nem negativa', () => {
+    const r = calcularLivrePorDia([corrente], [
+      lanc({ descricao: 'Salário', tipo: 'receita', valor: 500, data: '2026-12-28' }),
+    ], new Date(2026, 11, 27))
+    expect(r.dias).toBe(1)
+    expect(r.diasAntesDaReceita).toBe(1)
   })
 })

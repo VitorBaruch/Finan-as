@@ -17,7 +17,7 @@ import { calcularMes, ganhoAcumuladoMes, proximosPagamentos, freelanceAReceber, 
 import { adicionarDias } from '../../../src/domain/format.ts'
 import { dividirProporcional } from '../../../src/domain/dinheiro.ts'
 import { resumirInvestimentos } from '../../../src/domain/avancadoInvestimentos.ts'
-import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntrePessoas, escolherContaPrincipal, naturezaEntrePessoas, normalizarNome, pessoaDoPix, repassesEntreTitulares, revisarDados, saldosComPessoas, sugerirNaturezaPix, tagsClassificacaoEntrePessoas, titularDoPix } from '../../../src/domain/revisaoDados.ts'
+import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntrePessoas, escolherContaPrincipal, naturezaEntrePessoas, normalizarNome, pessoaClassificada, pessoaDoPix, repassesEntreTitulares, revisarDados, saldosComPessoas, sugerirNaturezaPix, tagsClassificacaoEntrePessoas, titularDoPix } from '../../../src/domain/revisaoDados.ts'
 import { titularPrincipal } from '../../../src/domain/titulares.ts'
 import { interpretarTextoLancamento } from '../../../src/domain/parseTexto.ts'
 import { saldoConta } from '../../../src/domain/reports.ts'
@@ -178,7 +178,9 @@ export function normalizarResposta(valor: unknown, chavePai = ''): unknown {
       // (nome de titular "Vitor Baruch") fica como está — rebaixar para
       // minúsculo quebrava o lookup por nome.
       // Dentro de mapa por pessoa, a chave É o nome ("Nicole"), não campo.
-      /titular|pessoa/i.test(chavePai) || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(k)
+      // pago_liquido_apos_repasses também é mapa por titular: sem isto
+      // "Nicole" (palavra única) rebaixava para "nicole" (5ª rodada).
+      /titular|pessoa|repasses/i.test(chavePai) || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(k)
         ? k.trim()
         : k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase(),
       normalizarResposta(v, k),
@@ -329,10 +331,10 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
         // Repasse líquido vira contribuição de quem mandou: quem recebeu
         // Pix do outro pagou com dinheiro dele naquela parte.
         const pagoLiquido = new Map(pago)
+        // Linhas espelhadas (líquidos opostos): somar o de cada titular,
+        // sem subtrair do outro de novo.
         for (const r of repasses) {
           pagoLiquido.set(r.titular, Math.round(((pagoLiquido.get(r.titular) ?? 0) + r.liquidoContribuido) * 100) / 100)
-          const outro = titulares.find((t: string) => t !== r.titular)
-          if (outro) pagoLiquido.set(outro, Math.round(((pagoLiquido.get(outro) ?? 0) - r.liquidoContribuido) * 100) / 100)
         }
         return { pago_por_titular: Object.fromEntries(pago), pago_liquido_apos_repasses: Object.fromEntries(pagoLiquido), repasses_entre_titulares: repasses, gasto_compartilhado: gastoCasal, total, acerto_50_50: calcularAcerto(titulares, pagoLiquido, () => 50, total, gastoCasal) }
       }
@@ -392,14 +394,16 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
         (!args.tipo || l.tipo === args.tipo) &&
         (!args.titular || (l.titular?.trim() ?? '') === String(args.titular).trim()) &&
         (!busca || normalizarNome(l.descricao).includes(busca)) &&
-        (!args.categoria || (nomeCategoria.get(l.categoriaId) ?? '').toLowerCase().includes(String(args.categoria).toLowerCase())))
+        (!args.categoria || (l.tipo !== 'transferencia' && (nomeCategoria.get(l.categoriaId) ?? '').toLowerCase().includes(String(args.categoria).toLowerCase()))))
         .sort((a: any, b: any) => a.data.localeCompare(b.data) || a.id - b.id)
       const soma = (tipo: string, status: string) => filtrados.filter((l: any) => l.tipo === tipo && l.status === status).reduce((a: number, l: any) => a + l.valor, 0)
       return { mes, total_encontrado: filtrados.length,
         soma_despesas_realizadas: soma('despesa', 'realizado'), soma_despesas_previstas: soma('despesa', 'previsto'),
         soma_receitas_realizadas: soma('receita', 'realizado'), soma_receitas_previstas: soma('receita', 'previsto'),
         soma_despesas: soma('despesa', 'realizado') + soma('despesa', 'previsto'), soma_receitas: soma('receita', 'realizado') + soma('receita', 'previsto'),
-        lancamentos: filtrados.slice(0, limite).map((l: any) => ({ id: l.id, data: l.data, descricao: String(l.descricao ?? '').trim(), valor: l.valor, tipo: l.tipo, status: l.status, categoria: nomeCategoria.get(l.categoriaId) ?? null, categoria_id: l.categoriaId ?? null, conta: nomeConta.get(l.contaId) ?? null, conta_id: l.contaId ?? null, conta_destino_id: l.contaDestinoId ?? null, titular: l.titular?.trim() ?? null, natureza: naturezaEntrePessoas(l), recorrente_id: l.recorrenteId ?? null })) }
+        // Transferência não tem categoria: mesmo com categoria herdada no
+        // banco, ela não aparece nem entra em relatório por categoria.
+        lancamentos: filtrados.slice(0, limite).map((l: any) => ({ id: l.id, data: l.data, descricao: String(l.descricao ?? '').trim(), valor: l.valor, tipo: l.tipo, status: l.status, categoria: l.tipo === 'transferencia' ? null : (nomeCategoria.get(l.categoriaId) ?? null), categoria_id: l.tipo === 'transferencia' ? null : (l.categoriaId ?? null), conta: nomeConta.get(l.contaId) ?? null, conta_id: l.contaId ?? null, conta_destino_id: l.contaDestinoId ?? null, titular: l.titular?.trim() ?? null, natureza: naturezaEntrePessoas(l), pessoa: pessoaClassificada(l) ? (pessoaDoPix(l.descricao) ?? pessoaClassificada(l)!.replace(/-/g, ' ')) : null, recorrente_id: l.recorrenteId ?? null })) }
     }
     case 'saldos_contas': {
       const lista = contas.map((c: any) => ({ id: c.id, nome: String(c.nome).trim(), tipo: c.tipo, moeda: c.moeda ?? 'BRL', titular: c.titular?.trim() ?? null, arquivada: !!c.arquivada, saldo_realizado: saldoConta(c, lancamentos, { status: 'realizado', ateData: hoje }) }))
@@ -446,26 +450,38 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
       const naturezaNova = args.natureza != null ? String(args.natureza) : naturezaEntrePessoas(alvo)
       if (naturezaNova != null && !['acerto', 'emprestimo', 'devolucao', 'nenhuma'].includes(naturezaNova)) throw new Error('natureza deve ser acerto, emprestimo, devolucao ou nenhuma.')
       let tagsNovas: string[] | null = alvo.tags?.length ? alvo.tags : null
+      // Pessoa da classificação, para a prévia mostrar quem foi vinculado
+      // antes/depois (5ª rodada: natureza aparecia, pessoa não).
+      const slugAntes = pessoaClassificada(alvo)
+      const pessoaAntes: string | null = naturezaEntrePessoas(alvo)
+        ? (pessoaDoPix(alvo.descricao) ?? (slugAntes ? slugAntes.replace(/-/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : null))
+        : null
+      let pessoaDepois: string | null = pessoaAntes
       if (args.natureza != null) {
         if (naturezaNova === 'nenhuma') {
           tagsNovas = (alvo.tags ?? []).filter((t: string) => !['acerto-entre-pessoas', 'emprestimo-familiar', 'devolucao-emprestimo'].includes(t) && !t.startsWith('pessoa:'))
           tagsNovas = tagsNovas.length ? tagsNovas : null
+          pessoaDepois = null
         } else {
           const pessoa = String(args.pessoa ?? pessoaDoPix(alvo.descricao) ?? alvo.titular ?? '').trim()
           if (!pessoa) throw new Error('Informe pessoa para classificar a natureza entre pessoas.')
           tagsNovas = tagsClassificacaoEntrePessoas(alvo, naturezaNova as any, pessoa)
+          pessoaDepois = pessoa
         }
       }
-      const retrato = (l: any, categoriaId: any, contaId: any, destinoId: any, tipo: string, natureza: string | null) => ({
+      const retrato = (l: any, categoriaId: any, contaId: any, destinoId: any, tipo: string, natureza: string | null, pessoa: string | null) => ({
         descricao: String(l.descricao ?? '').trim(), valor: l.valor, data: l.data,
         categoria: categorias.find((c: any) => c.id === categoriaId)?.nome ?? null, categoria_id: categoriaId ?? null,
         conta: contas.find((c: any) => c.id === contaId)?.nome ?? null, conta_id: contaId ?? null,
         conta_destino: contas.find((c: any) => c.id === destinoId)?.nome ?? null, conta_destino_id: destinoId ?? null,
-        titular: l.titular?.trim() ?? null, status: l.status, tipo, natureza: natureza === 'nenhuma' ? null : natureza,
+        titular: l.titular?.trim() ?? null, status: l.status, tipo, natureza: natureza === 'nenhuma' ? null : natureza, pessoa,
       })
-      const antes = retrato(alvo, alvo.categoriaId, alvo.contaId, alvo.contaDestinoId ?? null, alvo.tipo, naturezaEntrePessoas(alvo))
+      const antes = retrato(alvo, alvo.categoriaId, alvo.contaId, alvo.contaDestinoId ?? null, alvo.tipo, naturezaEntrePessoas(alvo), pessoaAntes)
       const depoisBruto = { ...alvo, descricao: args.descricao != null ? String(args.descricao).trim() : alvo.descricao, valor: args.valor != null ? Number(args.valor) : alvo.valor, data: args.data != null ? String(args.data) : alvo.data, titular: args.titular != null ? String(args.titular).trim() : alvo.titular, status: args.status ?? alvo.status }
-      const depois = retrato(depoisBruto, categoriaNova?.id ?? alvo.categoriaId, contaNova?.id ?? alvo.contaId, tipoNovo === 'transferencia' ? contaDestinoId : null, tipoNovo, naturezaNova)
+      // Transferência não tem categoria (igual ao app): limpa a herdada
+      // ("Outras Despesas" do auto-Pix) na prévia e no PATCH, para nenhum
+      // relatório por categoria enxergar transferência.
+      const depois = retrato(depoisBruto, tipoNovo === 'transferencia' ? null : (categoriaNova?.id ?? alvo.categoriaId), contaNova?.id ?? alvo.contaId, tipoNovo === 'transferencia' ? contaDestinoId : null, tipoNovo, naturezaNova, pessoaDepois)
       if (!(depois.valor > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(depois.data) || !depois.descricao) throw new Error('Valor, data ou descrição inválidos.')
       const previa = { id, antes, depois, apaga: false }
       const pendente = exigirEscrita(ctx, args, previa)

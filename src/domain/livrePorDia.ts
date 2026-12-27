@@ -66,6 +66,15 @@ export interface ResumoLivre {
   livrePorDiaAntesDaReceita: number
   livrePorDiaAntesDaReceitaSeguro: number
   deficitAntesDaReceita: number
+  /**
+   * Divisor do "antes da receita", na MESMA convenção de `dias`
+   * (dias restantes depois de hoje, incluindo o dia final do período):
+   * fechando o dia da receita são `dias`; até a véspera, `dias - 1`
+   * (mínimo 1 quando a receita é hoje/amanhã). Ex.: hoje 27/12 e
+   * receita 08/01 ⇒ dias 12, diasAntesDaReceita 11. Contar hoje nos
+   * dois (13/12) mudaria o número que a tela já mostra ("próximos
+   * N dias"), então a convenção estabelecida fica.
+   */
   diasAntesDaReceita: number
 }
 
@@ -263,7 +272,9 @@ function calcular(
       )
     : comprometidoCartao
   const livreAntesDaReceita = arredondarCentavos(saldoHoje - despesasAntes - cartaoAntes)
-  const diasAntesDaReceita = dias
+  // Até a véspera é um dia a menos que fechando o dia da receita, na
+  // mesma convenção de `dias` (depois de hoje até o fim, inclusive).
+  const diasAntesDaReceita = fechaDiaDaReceita ? Math.max(1, dias - 1) : dias
 
   return {
     saldoHoje,

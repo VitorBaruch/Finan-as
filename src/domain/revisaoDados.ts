@@ -420,11 +420,22 @@ export function titularDoPix(l: Lancamento, titulares: string[]): string | null 
 
 export interface RepasseTitular {
   titular: string
-  /** Quanto o titular mandou para o outro (despesa Pix na conta de quem lançou). */
-  enviado: number
-  /** Quanto o titular mandou para quem lançou (receita Pix). */
-  recebidoDele: number
-  /** recebidoDele - enviado: positivo = titular já contribuiu líquido. */
+  /**
+   * Perspectiva simétrica (5ª rodada): os dois lados do par aparecem
+   * espelhados, não só quem é contraparte no extrato de quem lançou.
+   * Ex.: Nicole mandou 1610 e recebeu 832 de volta ⇒ linha da Nicole
+   * enviadoPeloTitular 1610 / recebidoPeloTitular 832, e a do Vitor o
+   * espelho (832 / 1610), com líquidos opostos somando zero.
+   */
+  /** Quanto o titular mandou para o outro. */
+  enviadoPeloTitular: number
+  /** Quanto o titular recebeu do outro. */
+  recebidoPeloTitular: number
+  /** Mesmo fluxo, nomeado do ponto de vista de quem lê a linha: enviado para o titular = recebidoPeloTitular. */
+  enviadoParaOTitular: number
+  /** Mesmo fluxo: recebido do titular = enviadoPeloTitular. */
+  recebidoDoTitular: number
+  /** enviadoPeloTitular - recebidoPeloTitular: positivo = titular já contribuiu líquido. */
   liquidoContribuido: number
 }
 
@@ -434,28 +445,46 @@ export interface RepasseTitular {
  * conta do extrato: receita Pix de Nicole = Nicole contribuiu; despesa
  * Pix para Nicole = contribuição devolvida. O líquido abate o acerto:
  * sem isto o escopo "tudo" cobrava da Nicole sem contar os Pix dela.
+ * Com dois titulares as linhas são espelhadas (o que um mandou é o que
+ * o outro recebeu), então quem consome soma o líquido de cada um sem
+ * subtrair do outro de novo. Limite conhecido: pressupõe um extrato
+ * só; dois extratos espelhados contariam o mesmo Pix duas vezes.
  */
 export function repassesEntreTitulares(
   lancamentos: Lancamento[],
   titulares: string[],
   mes: string,
 ): RepasseTitular[] {
+  // Bruto por contraparte: despesa Pix para T = fluxo outro→T visto no
+  // extrato de quem lançou; receita Pix de T = fluxo T→outro.
+  const bruto = new Map<string, { paraTitular: number; doTitular: number }>(
+    titulares.map((t) => [t, { paraTitular: 0, doTitular: 0 }]),
+  )
+  for (const l of lancamentos) {
+    if (!l.data.startsWith(mes)) continue
+    const contraparte = titularDoPix(l, titulares)
+    if (!contraparte) continue
+    // Empréstimo/devolução classificado não é repasse de acerto.
+    const natureza = naturezaEntrePessoas(l)
+    if (natureza === 'emprestimo' || natureza === 'devolucao') continue
+    const atual = bruto.get(contraparte)!
+    if (l.tipo === 'receita') atual.doTitular = arredondarCentavos(atual.doTitular + l.valor)
+    else if (l.tipo === 'despesa') atual.paraTitular = arredondarCentavos(atual.paraTitular + l.valor)
+  }
   return titulares.map((titular) => {
-    let enviado = 0
-    let recebidoDele = 0
-    for (const l of lancamentos) {
-      if (!l.data.startsWith(mes) || titularDoPix(l, titulares) !== titular) continue
-      // Empréstimo/devolução classificado não é repasse de acerto.
-      const natureza = naturezaEntrePessoas(l)
-      if (natureza === 'emprestimo' || natureza === 'devolucao') continue
-      if (l.tipo === 'receita') recebidoDele = arredondarCentavos(recebidoDele + l.valor)
-      else if (l.tipo === 'despesa') enviado = arredondarCentavos(enviado + l.valor)
-    }
+    const meu = bruto.get(titular)!
+    const outro = titulares.length === 2 ? bruto.get(titulares.find((t) => t !== titular)!)! : null
+    // Espelho do par: fluxo outro→titular também aparece como receita
+    // de contraparte "outro" no extrato do titular (e vice-versa).
+    const recebidoPeloTitular = arredondarCentavos(meu.paraTitular + (outro?.doTitular ?? 0))
+    const enviadoPeloTitular = arredondarCentavos(meu.doTitular + (outro?.paraTitular ?? 0))
     return {
       titular,
-      enviado,
-      recebidoDele,
-      liquidoContribuido: arredondarCentavos(recebidoDele - enviado),
+      enviadoPeloTitular,
+      recebidoPeloTitular,
+      enviadoParaOTitular: recebidoPeloTitular,
+      recebidoDoTitular: enviadoPeloTitular,
+      liquidoContribuido: arredondarCentavos(enviadoPeloTitular - recebidoPeloTitular),
     }
   })
 }

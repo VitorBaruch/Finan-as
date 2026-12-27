@@ -105,13 +105,13 @@ export default function Casal() {
   const percentualPadrao = titulares.length > 0 ? 100 / titulares.length : 0
   const percentualDe = (t: string) => percentuais[t] ?? percentualPadrao
   // Repasse líquido (Pix entre titulares) vira contribuição de quem mandou.
+  // Linhas já vêm espelhadas (líquidos opostos somando zero): somar o de
+  // cada um, sem subtrair do outro de novo.
   const gastoLiquido = useMemo(() => {
     const mapa = new Map(gastoPorTitular)
     if (titulares.length === 2) {
       for (const r of repassesEntreTitulares(apenasContasBRL(contas, lancamentos), titulares, mes)) {
         mapa.set(r.titular, (mapa.get(r.titular) ?? 0) + r.liquidoContribuido)
-        const outro = titulares.find((t) => t !== r.titular)!
-        mapa.set(outro, (mapa.get(outro) ?? 0) - r.liquidoContribuido)
       }
     }
     return mapa

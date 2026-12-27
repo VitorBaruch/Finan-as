@@ -100,6 +100,12 @@ describe('auditoria Gemini 27/12/2026', () => {
   it('chave que é nome de titular não vira minúsculo', () => {
     expect(normalizarResposta({ pago_por_titular: { 'Vitor Baruch': 0, Nicole: 10 }, categoriasEmAtencao: 1 }))
       .toEqual({ pago_por_titular: { 'Vitor Baruch': 0, Nicole: 10 }, categorias_em_atencao: 1 })
+    // 5ª rodada: pago_liquido_apos_repasses também é mapa por titular.
+    expect(normalizarResposta({ pago_liquido_apos_repasses: { 'Vitor Baruch': -778, Nicole: 778 } }))
+      .toEqual({ pago_liquido_apos_repasses: { 'Vitor Baruch': -778, Nicole: 778 } })
+    // Repasse espelhado vira snake_case sem inverter a perspectiva.
+    expect(normalizarResposta({ repasses_entre_titulares: [{ titular: 'Nicole', enviadoPeloTitular: 1610, recebidoPeloTitular: 832, enviadoParaOTitular: 832, recebidoDoTitular: 1610, liquidoContribuido: 778 }] }))
+      .toEqual({ repasses_entre_titulares: [{ titular: 'Nicole', enviado_pelo_titular: 1610, recebido_pelo_titular: 832, enviado_para_o_titular: 832, recebido_do_titular: 1610, liquido_contribuido: 778 }] })
   })
   it('salário do ponto vira receita virtual para livre/fôlego do MCP', () => {
     const d: any = {

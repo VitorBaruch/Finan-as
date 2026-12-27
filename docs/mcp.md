@@ -221,3 +221,26 @@ sem mexer em dado real:
 - **Dívidas**: empréstimo familiar classificado entra no inventário
   pelo saldo líquido que a família deve para a pessoa, sem dupla
   contagem com devolução prevista vencida.
+
+## Auditoria Gemini 27/12/2026 — 5ª rodada (3 microajustes)
+
+- **casal_acerto, capitalização e perspectiva**: `pago_liquido_apos_repasses`
+  preserva o nome do titular ("Nicole", não "nicole") — o normalizador
+  trata esse mapa como mapa por pessoa. `repasses_entre_titulares` vem
+  espelhado nos dois lados: `enviado_pelo_titular`/`recebido_pelo_titular`
+  (e os equivalentes `recebido_do_titular`/`enviado_para_o_titular`),
+  líquidos opostos somando zero, sem titular zerado nem leitura
+  invertida. Quem consome (tela e MCP) soma o líquido de cada um, sem
+  subtrair do outro de novo; o acerto não muda de valor.
+- **livre_por_dia, divisor de dias**: mesma convenção nos dois
+  contratos — dias restantes depois de hoje, incluindo o dia final.
+  Hoje 27/12 e receita 08/01 ⇒ `dias` 12 (fechando o dia da receita,
+  como a tela já mostra) e `dias_antes_da_receita` 11 (até a véspera),
+  mínimo 1 com receita hoje/amanhã.
+- **editar_lancamento, prévia**: antes/depois mostram `pessoa` junto da
+  natureza, para conferir quem foi vinculado. Virar `transferencia`
+  limpa a categoria herdada na prévia e no PATCH (igual ao app), e
+  `listar_lancamentos` não exibe nem filtra transferência por
+  categoria. Relatórios por categoria (DRE, gastos por categoria,
+  fechamento, orçamento) já ignoravam transferência por tipo — agora
+  com teste cobrindo categoria herdada ("Outras Despesas").

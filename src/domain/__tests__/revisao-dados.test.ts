@@ -268,7 +268,33 @@ describe('auditoria Gemini 4ª rodada', () => {
     ]
     expect(titularDoPix(lancamentos[1], ['Vitor Baruch', 'Nicole'])).toBe('Nicole')
     const repasses = repassesEntreTitulares(lancamentos, ['Vitor Baruch', 'Nicole'], '2026-12')
-    expect(repasses.find((r) => r.titular === 'Nicole')).toMatchObject({ enviado: 832, recebidoDele: 1610, liquidoContribuido: 778 })
+    // Perspectiva simétrica (5ª rodada): os dois lados espelhados, sem
+    // Vitor zerado e sem leitura invertida de enviado/recebido.
+    expect(repasses.find((r) => r.titular === 'Nicole')).toMatchObject({
+      enviadoPeloTitular: 1610, recebidoPeloTitular: 832,
+      enviadoParaOTitular: 832, recebidoDoTitular: 1610, liquidoContribuido: 778,
+    })
+    expect(repasses.find((r) => r.titular === 'Vitor Baruch')).toMatchObject({
+      enviadoPeloTitular: 832, recebidoPeloTitular: 1610,
+      enviadoParaOTitular: 1610, recebidoDoTitular: 832, liquidoContribuido: -778,
+    })
+    expect(repasses.reduce((a, r) => a + r.liquidoContribuido, 0)).toBe(0)
+  })
+
+  it('transferência com categoria herdada não entra em relatório por categoria', async () => {
+    const { gastosPorCategoria } = await import('../reports')
+    const { fecharMes } = await import('../fechamento')
+    const categorias = [cat({ id: 91, nome: 'Outras Despesas' })]
+    const lancamentos = [
+      lanc({ id: 228, data: '2026-12-10', valor: 244.86, categoriaId: 91, tipo: 'transferencia', contaDestinoId: 2, descricao: 'Transferência enviada pelo Pix|Vitor Baruch dos Santos' }),
+      lanc({ id: 229, data: '2026-12-11', valor: 100, categoriaId: 91, descricao: 'Gasto de verdade' }),
+    ]
+    expect(gastosPorCategoria(lancamentos, categorias, '2026-12')).toEqual([
+      { categoriaId: 91, nome: 'Outras Despesas', cor: '#000', total: 100 },
+    ])
+    const dre = calcularDRE(lancamentos, categorias, '2026-12')
+    expect(dre.totalDespesas).toBe(100)
+    expect(fecharMes(lancamentos, categorias, '2026-12').maiorCategoria).toEqual({ nome: 'Outras Despesas', total: 100 })
   })
 
   it('estorno pareado no mesmo dia é detectado; valores diferentes não', async () => {
