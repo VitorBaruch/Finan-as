@@ -10,6 +10,7 @@ import { competenciaFatura, faturaAtual, faturasDoCartao, fechamentoPadrao, venc
 import { arredondarCentavos } from './dinheiro'
 import { chaveMes, diasEntre, formatBRL, formatMesAno, hojeISO } from './format'
 import { apenasContasBRL, converterParaBRL, moedaDaConta } from './moeda'
+import { ehMovimentoEntrePessoas, saldosComPessoas } from './revisaoDados'
 
 /**
  * Planejador de Dívidas — domínio puro (sem tela, sem banco).
@@ -481,6 +482,7 @@ export function listarDividas(
         l.tipo === 'despesa' &&
         l.data < hoje &&
         !l.recorrenteId &&
+        !ehMovimentoEntrePessoas(l) &&
         !idsCartao.has(l.contaId),
     )
     .sort((a, b) => a.data.localeCompare(b.data))
@@ -508,7 +510,21 @@ export function listarDividas(
       diasAtraso: diasAtrasoDe(m.vencimento, hoje),
     }))
 
-  return [...doPatrimonio, ...dosCartoes, ...dasParceladas, ...dasVencidas, ...dasManuais].filter(
+  // Empréstimo familiar classificado (mãe/Aline emprestam, família devolve):
+  // saldo líquido que a família ainda deve para a pessoa. Líquido para não
+  // contar duas vezes quando a mesma pessoa também deve para a família.
+  const doEmprestimoFamiliar: DividaEntrada[] = saldosComPessoas(lancamentos)
+    .filter((s) => s.saldoEmprestimo < 0)
+    .map((s) => ({
+      chave: `familia-${s.pessoa.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      nome: `Empréstimo familiar — ${s.pessoa}`,
+      saldoDevedor: arredondarCentavos(-s.saldoEmprestimo),
+      taxaJurosMensal: 0,
+      origem: 'emprestimo' as const,
+      diasAtraso: 0,
+    }))
+
+  return [...doPatrimonio, ...dosCartoes, ...dasParceladas, ...dasVencidas, ...dasManuais, ...doEmprestimoFamiliar].filter(
     (d) => d.saldoDevedor > 0,
   )
 }

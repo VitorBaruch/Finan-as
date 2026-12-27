@@ -606,8 +606,13 @@ const PREMISSA_PROJECAO =
 /**
  * Pagamentos da competência (paymentsCalc do app antigo + excepcional):
  * - adiantamento no diaAdiantamento da competência = pctAdiantamento% de
- *   (base da competência + extras do período corteAdiantamento anterior+1
- *   até o corte desta competência + DSR dessas extras);
+ *   (base da competência + extras do período que começa no dia seguinte
+ *   ao MAIOR corte do mês anterior (adiantamento ou salário) e vai até o
+ *   corte do adiantamento desta competência + DSR dessas extras). Começar
+ *   depois do corte do salário anterior evita antecipar de novo extra já
+ *   paga no salário da competência passada (auditoria Gemini 4ª rodada:
+ *   corte adiantamento 15 × corte salário 25 fazia extra de 16–25/01
+ *   entrar no salário de janeiro E na base do adiantamento de fevereiro);
  * - salário = base + extras (corteSalario anterior+1 até o corte desta) +
  *   DSR − faltas da competência − INSS − IRRF − VT − adiantamento. Extras
  *   depois do corte caem no salário seguinte. A DATA do salário depende
@@ -683,9 +688,10 @@ export function pagamentosDoMes(
   // Adiantamento
   const dataAdiantamento = dataDoMes(competencia, ajustes.diaAdiantamento)
   const corteAdiantamento = Math.min(28, Math.max(1, ajustes.corteAdiantamento))
+  const corteSalarioAnterior = Math.min(31, Math.max(1, ajustes.corteSalario))
   const periodoAdiantamentoInicio = anteriorExcepcional
     ? `${competencia}-01`
-    : somarDias(dataDoMes(anterior, corteAdiantamento), 1)
+    : somarDias(dataDoMes(anterior, Math.max(corteAdiantamento, corteSalarioAnterior)), 1)
   const periodoAdiantamentoFim = dataDoMes(competencia, corteAdiantamento)
   const extrasAdiantamento = extrasNoPeriodo(
     ajustes,

@@ -234,3 +234,68 @@ describe('auditoria Gemini 3ª rodada — Pix Nubank e falsos positivos', () => 
     expect(escolherContaPrincipal([contas[0]], [])?.nome).toBe('Carteira')
   })
 })
+
+describe('auditoria Gemini 4ª rodada', () => {
+  it('realizado em dias diferentes não é duplicidade nem encadeia (Millone/OXXO/Pix 01-03/10)', () => {
+    const lancamentos = [
+      lanc({ id: 1, data: '2026-12-15', valor: 45, categoriaId: 10, descricao: "Compra no débito|MILLONE'S PIZZA" }),
+      lanc({ id: 2, data: '2026-12-16', valor: 45, categoriaId: 10, descricao: "Compra no débito|MILLONE'S PIZZA" }),
+      lanc({ id: 3, data: '2026-09-30', valor: 30, categoriaId: 10, descricao: 'Compra no débito|OXXO' }),
+      lanc({ id: 4, data: '2026-10-01', valor: 30, categoriaId: 10, descricao: 'Compra no débito|OXXO' }),
+      lanc({ id: 5, data: '2026-10-01', valor: 50, categoriaId: 91, descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }),
+      lanc({ id: 6, data: '2026-10-02', valor: 50, categoriaId: 91, descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }),
+      lanc({ id: 7, data: '2026-10-03', valor: 50, categoriaId: 91, descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }),
+    ]
+    expect(detectarLancamentosProvaveisDuplicados(lancamentos)).toHaveLength(0)
+  })
+
+  it('auto-Pix para si mesmo é detectado como transferência provável', async () => {
+    const { detectarAutoTransferencias } = await import('../revisaoDados')
+    const lancamentos = [
+      lanc({ id: 228, data: '2026-10-10', valor: 244.86, categoriaId: 91, titular: 'Vitor Baruch', descricao: 'Transferência enviada pelo Pix|Vitor Baruch dos Santos' }),
+      lanc({ id: 304, data: '2026-11-10', valor: 160.45, categoriaId: 91, titular: 'Vitor Baruch', descricao: 'Transferência enviada pelo Pix|Vitor Baruch dos Santos' }),
+      lanc({ id: 305, data: '2026-11-11', valor: 50, categoriaId: 91, titular: 'Vitor Baruch', descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }),
+    ]
+    const autos = detectarAutoTransferencias(lancamentos, ['Vitor Baruch', 'Nicole'])
+    expect(autos.map((a) => a.lancamentoId)).toEqual([228, 304])
+  })
+
+  it('repasse entre titulares abate: Nicole mandou 1610, recebeu 832 de volta', async () => {
+    const { repassesEntreTitulares, titularDoPix } = await import('../revisaoDados')
+    const lancamentos = [
+      lanc({ id: 1, data: '2026-12-05', valor: 1610, tipo: 'receita', categoriaId: 91, titular: 'Vitor Baruch', descricao: 'Transferência Recebida|Nicole Alexia Bassi Lucas' }),
+      lanc({ id: 2, data: '2026-12-06', valor: 832, categoriaId: 91, titular: 'Vitor Baruch', descricao: 'Transferência enviada pelo Pix|Nicole Alexia Bassi Lucas' }),
+    ]
+    expect(titularDoPix(lancamentos[1], ['Vitor Baruch', 'Nicole'])).toBe('Nicole')
+    const repasses = repassesEntreTitulares(lancamentos, ['Vitor Baruch', 'Nicole'], '2026-12')
+    expect(repasses.find((r) => r.titular === 'Nicole')).toMatchObject({ enviado: 832, recebidoDele: 1610, liquidoContribuido: 778 })
+  })
+
+  it('estorno pareado no mesmo dia é detectado; valores diferentes não', async () => {
+    const { detectarEstornosPareados } = await import('../revisaoDados')
+    const lancamentos = [
+      lanc({ id: 317, data: '2026-11-28', valor: 19.99, tipo: 'receita', categoriaId: 91, descricao: 'Crédito em conta' }),
+      lanc({ id: 318, data: '2026-11-28', valor: 19.99, categoriaId: 91, descricao: 'Compra no débito|GOOGLE BRASIL PAGAMENTOS' }),
+      lanc({ id: 319, data: '2026-11-28', valor: 25, tipo: 'receita', categoriaId: 91, descricao: 'Crédito em conta' }),
+    ]
+    const estornos = detectarEstornosPareados(lancamentos)
+    expect(estornos).toHaveLength(1)
+    expect(estornos[0]).toMatchObject({ creditoId: 317, despesaId: 318, valor: 19.99 })
+  })
+
+  it('empréstimo familiar classificado entra em dívidas sem dupla contagem', async () => {
+    const { listarDividas } = await import('../planejadorDividas')
+    const { saldoConta } = await import('../reports')
+    const lancamentos = [
+      lanc({ id: 1, data: '2026-12-01', valor: 510, tipo: 'receita', categoriaId: 91, descricao: 'Transferência Recebida|Celia Maria Sirino', tags: ['emprestimo-familiar', 'pessoa:celia-maria-sirino'] }),
+      lanc({ id: 2, data: '2026-12-10', valor: 250, categoriaId: 91, descricao: 'Transferência enviada pelo Pix|Celia Maria Sirino', tags: ['devolucao-emprestimo', 'pessoa:celia-maria-sirino'] }),
+      // devolução prevista vencida não pode virar dívida vencida de novo
+      lanc({ id: 3, data: '2026-12-20', valor: 260, categoriaId: 91, status: 'previsto', descricao: 'Devolução Celia', tags: ['devolucao-emprestimo', 'pessoa:celia-maria-sirino'] }),
+    ]
+    const dividas = listarDividas([conta({ id: 1, tipo: 'corrente' })], lancamentos, [], [], (c, ls) => saldoConta(c, ls), [], [], new Date(2026, 11, 27))
+    const familiar = dividas.filter((d) => d.nome.includes('Empréstimo familiar'))
+    expect(familiar).toHaveLength(1)
+    expect(familiar[0].saldoDevedor).toBe(260)
+    expect(dividas.some((d) => d.chave === 'vencida-3')).toBe(false)
+  })
+})

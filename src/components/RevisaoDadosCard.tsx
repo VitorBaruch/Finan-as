@@ -30,8 +30,14 @@ export default function RevisaoDadosCard() {
   const [ocupado, setOcupado] = useState(false)
 
   const revisao = useMemo(
-    () => revisarDados(contas ?? [], categorias ?? [], lancamentos ?? []),
-    [contas, categorias, lancamentos],
+    () =>
+      revisarDados(
+        contas ?? [],
+        categorias ?? [],
+        lancamentos ?? [],
+        (titulares ?? []).map((t) => t.nome).filter((n) => n.trim() && n.trim() !== 'Casal'),
+      ),
+    [contas, categorias, lancamentos, titulares],
   )
   const saldos = useMemo(() => saldosComPessoas(lancamentos ?? []), [lancamentos])
   const nomesTitulares = (titulares ?? []).map((t) => t.nome)
@@ -229,6 +235,26 @@ export default function RevisaoDadosCard() {
           </div>
         )
       })}
+
+      {revisao.autoTransferencias.map((auto) => (
+        <div key={auto.lancamentoId} className="border-t border-hairline py-3">
+          <p className="text-sm font-medium text-ink">Pix para você mesmo</p>
+          <p className="text-xs text-ink-muted">
+            {formatDataCurta(auto.data)} · {auto.descricao} · {formatBRL(auto.valor)}. {auto.sugestao}{' '}
+            Edite o lançamento e escolha a conta destino para virar transferência.
+          </p>
+        </div>
+      ))}
+
+      {revisao.estornosPareados.map((estorno) => (
+        <div key={`${estorno.creditoId}-${estorno.despesaId}`} className="border-t border-hairline py-3">
+          <p className="text-sm font-medium text-ink">Possível estorno no mesmo dia</p>
+          <p className="text-xs text-ink-muted">
+            {formatDataCurta(estorno.data)} · {estorno.creditoDescricao} +{formatBRL(estorno.valor)} e{' '}
+            {estorno.despesaDescricao} −{formatBRL(estorno.valor)}. {estorno.sugestao}
+          </p>
+        </div>
+      ))}
 
       {saldos.length > 0 && (
         <div className="border-t border-hairline py-3">

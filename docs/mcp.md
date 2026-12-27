@@ -167,3 +167,57 @@ Era real nos dois bugs. Corrigido no código, sem mexer em dado real:
   ativa em reais, preferindo corrente/poupança, titular principal e
   conta mais usada — Nubank em uso vence Carteira e conta de seed,
   na tela e no MCP.
+
+## Auditoria Gemini 27/12/2026 — 4ª rodada (15 ferramentas)
+
+Verificado item a item; era real na maior parte. Corrigido no código,
+sem mexer em dado real:
+
+- **Hora extra sobreposta**: corte do adiantamento (15) × corte do
+  salário (25) fazia extra de 16–25/01 entrar no salário de janeiro e
+  de novo na base do adiantamento de fevereiro. Período do adiantamento
+  agora começa no dia seguinte ao maior corte do mês anterior
+  (26/01–15/02 no exemplo). Total da competência não muda; muda o
+  fluxo (adiantamento não reantecipa extra já paga).
+- **lancar_texto**: baixa prioriza o previsto aberto mais antigo
+  (vencido/mês atual antes do futuro), conta padrão é a principal
+  (Nubank, não Carteira de seed) e titular é herdado do previsto
+  baixado/conta/titular principal.
+- **Duplicidade realizado+realizado**: só mesmo dia, sem cadeia
+  transitiva ±1 dia; motivo diz a verdade. **Auto-Pix** (contraparte =
+  próprio titular) é detectado em `auto_transferencias` com sugestão
+  de reclassificar como transferência.
+- **Casal escopo tudo**: Pix entre titulares é repasse — sai do gasto
+  e o líquido contribuído abate o acerto, classificado ou não
+  (`repasses_entre_titulares`, `pago_liquido_apos_repasses`). Vale na
+  tela Casal e família também. Limite: pressupõe um extrato só; se os
+  dois extratos entrarem espelhados, o repasse pode contar duas vezes.
+- **Livre por dia**: contrato explícito. `livre` fecha o dia da
+  receita; `livre_antes_da_receita`/`livre_por_dia_antes_da_receita_seguro`
+  são o dinheiro até a véspera dela.
+- **Fôlego**: estresse não multiplica atrasada (boleto vencido de valor
+  fixo); simulação em centavos inteiros com resto distribuído —
+  necessidade sem receita menos receitas fecha ao centavo. Acerto/
+  empréstimo classificado fora da média essencial, da sobra média e
+  das previstas.
+- **Orçamento**: `gasto_fora_do_orcamento` é só gasto realizado;
+  `previsto_fora_do_orcamento` e `projetado_fora_do_orcamento` separados.
+- **Vencimentos virtuais** com titular principal; `marcar_pago` e
+  `editar_lancamento` com id negativo explicam que é estimativa do
+  ponto, não conta real.
+- **Nota de salário** com janela estendida: reajuste nos próximos 120
+  dias estende `proximos_pagamentos` até cobrir a competência da virada.
+- **editar_lancamento**: `conta_nome`, `conta_destino_nome`, `tipo` e
+  `natureza` (acerto/emprestimo/devolucao/nenhuma, com `pessoa`);
+  prévia antes/depois no mesmo formato completo.
+- **listar_lancamentos**: somas realizadas/previstas separadas,
+  `categoria_id`/`conta_id`/`conta_destino_id`/`natureza` por item e
+  filtro `busca` por trecho da descrição sem acento/caixa.
+- **bater_ponto**: prévia com batidas já registradas no dia e avisos
+  de domingo, feriado, folga, batida repetida e saída sem entrada.
+- **revisar_dados**: nota quando `saldos_com_pessoas` está vazio por
+  falta de classificação; `estornos_pareados` detecta crédito e
+  despesa do mesmo valor no mesmo dia.
+- **Dívidas**: empréstimo familiar classificado entra no inventário
+  pelo saldo líquido que a família deve para a pessoa, sem dupla
+  contagem com devolução prevista vencida.

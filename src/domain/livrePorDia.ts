@@ -54,6 +54,19 @@ export interface ResumoLivre {
   deficitAteReceita: number
   horizonte: string // yyyy-MM-dd
   proximaReceita: { data: string; descricao: string; valor: number } | null
+  /**
+   * Contrato explícito (auditoria Gemini 4ª rodada): `livre`/`livrePorDia`
+   * fecham o DIA da próxima receita (somam a receita e as contas daquele
+   * dia). Os campos `*AntesDaReceita` são o dinheiro de hoje até a véspera
+   * dela, sem contar receita que ainda não caiu. Sem receita prevista,
+   * antes = livre (horizonte é o fim do mês).
+   */
+  contrato: 'fechando_dia_da_receita' | 'ate_fim_do_mes'
+  livreAntesDaReceita: number
+  livrePorDiaAntesDaReceita: number
+  livrePorDiaAntesDaReceitaSeguro: number
+  deficitAntesDaReceita: number
+  diasAntesDaReceita: number
 }
 
 export interface LimiteCartao {
@@ -227,6 +240,31 @@ function calcular(
 
   const livre = arredondarCentavos(saldoHoje + receitasPrevistas - despesasPrevistas - comprometidoCartao)
 
+  // Antes da receita: até a véspera do horizonte quando ele é a data da
+  // próxima receita; despesas/faturas daquele dia ainda não saíram.
+  const fechaDiaDaReceita = !!proxima && horizonte === proxima.data
+  const vespera = fechaDiaDaReceita ? adicionarDias(horizonte, -1) : horizonte
+  const despesasAntes = fechaDiaDaReceita
+    ? arredondarCentavos(
+        lancamentos
+          .filter(
+            (l) =>
+              l.status === 'previsto' &&
+              l.tipo === 'despesa' &&
+              l.data <= vespera &&
+              idsComuns.has(l.contaId),
+          )
+          .reduce((acc, l) => acc + l.valor, 0),
+      )
+    : despesasPrevistas
+  const cartaoAntes = fechaDiaDaReceita
+    ? arredondarCentavos(
+        faturas.filter((f) => f.vencimento <= vespera).reduce((acc, f) => acc + f.total, 0),
+      )
+    : comprometidoCartao
+  const livreAntesDaReceita = arredondarCentavos(saldoHoje - despesasAntes - cartaoAntes)
+  const diasAntesDaReceita = dias
+
   return {
     saldoHoje,
     receitasPrevistas,
@@ -240,6 +278,15 @@ function calcular(
     deficitAteReceita: Math.max(0, arredondarCentavos(-livre)),
     horizonte,
     proximaReceita,
+    contrato: fechaDiaDaReceita ? 'fechando_dia_da_receita' : 'ate_fim_do_mes',
+    livreAntesDaReceita,
+    livrePorDiaAntesDaReceita: arredondarCentavos(livreAntesDaReceita / diasAntesDaReceita),
+    livrePorDiaAntesDaReceitaSeguro: Math.max(
+      0,
+      arredondarCentavos(livreAntesDaReceita / diasAntesDaReceita),
+    ),
+    deficitAntesDaReceita: Math.max(0, arredondarCentavos(-livreAntesDaReceita)),
+    diasAntesDaReceita,
   }
 }
 

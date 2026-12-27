@@ -170,3 +170,23 @@ describe('calcularFolego', () => {
     expect(outroValor.necessidadeSemReceita).toBe(2450)
   })
 })
+
+describe('auditoria Gemini 4ª rodada — fôlego', () => {
+  it('estresse não multiplica atrasada e centavos fecham sem/com receita', () => {
+    const f = calcularFolego([conta], [mercado, salarioCat], [
+      lanc({ data: '2026-11-10', valor: 1000, categoriaId: 10 }), // variável 1000 (fração de centavo/dia)
+      lanc({ data: '2026-12-10', valor: 1468, categoriaId: 10, status: 'previsto', descricao: 'Boleto vencido' }),
+      lanc({ data: '2027-01-08', valor: 772.52, tipo: 'receita', categoriaId: 20, status: 'previsto' }),
+      lanc({ data: '2027-01-20', valor: 2000, categoriaId: 10, status: 'previsto', descricao: 'Conta grande depois da receita' }),
+    ], [], [], new Date(2026, 11, 27))
+    expect(f.atrasadas30d).toBe(1468)
+    for (const c of f.cenarios) {
+      // sem receita − receitas previstas = com receita (buraco no fim), ao centavo
+      expect(Math.round((c.necessidadeSemReceita - f.receitasPrevistas30d) * 100))
+        .toBe(Math.round(c.necessidadeComReceita * 100))
+    }
+    const c50 = f.cenarios.find((c) => c.percentual === 50)!
+    // atrasada fixa 1468 + variável 1000*1,5; sem multiplicar a atrasada
+    expect(c50.necessidadeSemReceita).toBe(1468 + 1500 + 3000) // atrasada fixa + variável e prevista ×1,5
+  })
+})

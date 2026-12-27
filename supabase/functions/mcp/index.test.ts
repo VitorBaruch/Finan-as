@@ -115,5 +115,16 @@ describe('auditoria Gemini 27/12/2026', () => {
     expect(v.map((x: any) => x.data)).toContain('2027-01-30')
     expect(v.map((x: any) => x.data)).toContain('2027-02-15') // salário de janeiro, não 15/01
     expect(v.map((x: any) => x.data)).not.toContain('2027-01-15')
+    expect(v[0].titular).toBe('Vitor Baruch') // virtual com titular, não null
+  })
+  it('schemas da 4ª rodada: busca, conta/tipo/natureza no editar', () => {
+    const listar = FERRAMENTAS.find((f) => f.name === 'listar_lancamentos')!
+    expect(JSON.stringify(listar.inputSchema)).toContain('busca')
+    const editar = FERRAMENTAS.find((f) => f.name === 'editar_lancamento')!
+    for (const campo of ['conta_nome', 'conta_destino_nome', 'tipo', 'natureza', 'pessoa']) {
+      expect(JSON.stringify(editar.inputSchema)).toContain(campo)
+    }
+    expect(FERRAMENTAS.find((f) => f.name === 'vencimentos')!.description).toContain('id negativo')
+    expect(FERRAMENTAS.find((f) => f.name === 'livre_por_dia')!.description).toContain('livre_antes_da_receita')
   })
 })

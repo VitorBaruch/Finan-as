@@ -250,6 +250,28 @@ describe('pagamentosDoMes', () => {
     expect(fevereiro[1].data).toBe('2027-02-28') // dia 30 limitado ao fim do mês
   })
 
+  it('adiantamento não reantecipa extra já paga no salário anterior (corte 15 × 25)', () => {
+    // Padrão LTA: corte adiantamento 15, corte salário 25. Extra de 20/01
+    // entra no salário de janeiro (período 26/12–25/01); o adiantamento de
+    // fevereiro NÃO pode puxá-la de novo: período dele começa 26/01.
+    const invertido: AjustesTrabalho = { ...AJUSTES_TRABALHO_PADRAO }
+    const registros = [diaCom2hExtras('2027-01-20')]
+    const janeiro = pagamentosDoMes(invertido, registros, '2027-01', '2027-01-10')
+    const salarioJan = janeiro.find((p) => p.tipo === 'salario')!
+    expect(salarioJan.detalhe.periodoInicio).toBe('2027-01-01') // pós-excepcional
+    expect(salarioJan.detalhe.periodoFim).toBe('2027-01-25')
+    expect(salarioJan.detalhe.valorExtra).toBeGreaterThan(0)
+    const fevereiro = pagamentosDoMes(invertido, registros, '2027-02', '2027-01-10')
+    const adiantamentoFev = fevereiro.find((p) => p.tipo === 'adiantamento')!
+    expect(adiantamentoFev.detalhe.periodoInicio).toBe('2027-01-26')
+    expect(adiantamentoFev.detalhe.periodoFim).toBe('2027-02-15')
+    expect(adiantamentoFev.detalhe.valorExtra).toBe(0)
+    // Extra depois do corte do salário (28/01) entra no adiantamento de
+    // fevereiro e no salário de fevereiro: antecipação da mesma competência.
+    const comExtra28 = pagamentosDoMes(invertido, [diaCom2hExtras('2027-01-28')], '2027-02', '2027-01-10')
+    expect(comExtra28.find((p) => p.tipo === 'adiantamento')!.detalhe.valorExtra).toBeGreaterThan(0)
+  })
+
   it('pagamento passado e período fechado não é estimativa', () => {
     const pagamentos = pagamentosDoMes(ajustes, [], '2027-01', '2027-02-10')
     expect(pagamentos.every((p) => !p.estimativa)).toBe(true)

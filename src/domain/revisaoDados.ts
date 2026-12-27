@@ -202,8 +202,9 @@ export interface GrupoLancamentosDuplicados {
  *   mensal legítima em meses diferentes nunca entra, nem por encadeamento
  *   via previsto de outro mês;
  * - realizado + realizado sem recorrência: mesmo valor, núcleo da
- *   descrição igual (sem prefixo do banco) e datas a no máximo 1 dia —
- *   compra repetida na mesma loja em semanas diferentes é gasto real;
+ *   descrição igual (sem prefixo do banco) e MESMO dia — compra repetida
+ *   na mesma loja em dias diferentes é gasto real, e janela de ±1 dia
+ *   encadeava 01/10–02/10–03/10 num grupo só (4ª rodada);
  * - previsto + previsto: mesma competência, categoria e núcleo igual;
  * - previsto + realizado: mesma competência, até 15 dias, mesma
  *   categoria e (núcleo igual ou datas a até 2 dias, caso do Pix do
@@ -248,7 +249,7 @@ export function detectarLancamentosProvaveisDuplicados(
         // Competências diferentes da mesma recorrência são meses legítimos.
         if (mesmoMes) unir(a.id!, b.id!, 'mesma recorrência na mesma competência')
       } else if (ambosRealizados) {
-        if (dias <= 1 && nucleoIgual) unir(a.id!, b.id!, 'mesmo valor e descrição no mesmo dia')
+        if (dias === 0 && nucleoIgual) unir(a.id!, b.id!, 'mesmo valor e descrição no mesmo dia')
       } else if (ambosPrevistos) {
         if (mesmoMes && mesmaCategoria && nucleoIgual) unir(a.id!, b.id!, 'dois previstos iguais na mesma competência')
       } else if (previstoERealizado) {
@@ -396,11 +397,174 @@ export function detectarPixEntrePessoas(lancamentos: Lancamento[]): PixEntrePess
     .sort((a, b) => b.recebido + b.enviado - (a.recebido + a.enviado))
 }
 
+/** "Nicole Alexia Bassi Lucas" corresponde ao titular "Nicole"; "Vitor Baruch dos Santos" a "Vitor Baruch". */
+export function pessoaCorrespondeTitular(pessoa: string, titular: string): boolean {
+  const p = normalizarNome(pessoa)
+  const t = normalizarNome(titular)
+  if (!p || !t || t === 'casal') return false
+  return p === t || p.startsWith(`${t} `) || t.startsWith(`${p} `)
+}
+
+/**
+ * Pix cuja contraparte é um titular da família (classificado ou não):
+ * é repasse/acerto entre vocês, não gasto novo. O acerto do casal usa
+ * isto para abater o que já foi repassado, mesmo antes de a pessoa
+ * confirmar a classificação em Revisão de dados (4ª rodada).
+ */
+export function titularDoPix(l: Lancamento, titulares: string[]): string | null {
+  if (l.status !== 'realizado' || l.tipo === 'transferencia') return null
+  const pessoa = pessoaDoPix(l.descricao)
+  if (!pessoa) return null
+  return titulares.find((t) => pessoaCorrespondeTitular(pessoa, t)) ?? null
+}
+
+export interface RepasseTitular {
+  titular: string
+  /** Quanto o titular mandou para o outro (despesa Pix na conta de quem lançou). */
+  enviado: number
+  /** Quanto o titular mandou para quem lançou (receita Pix). */
+  recebidoDele: number
+  /** recebidoDele - enviado: positivo = titular já contribuiu líquido. */
+  liquidoContribuido: number
+}
+
+/**
+ * Repasses do mês entre os dois titulares, a partir dos Pix detectados
+ * (classificados como acerto ou ainda não). Quem lança é o dono da
+ * conta do extrato: receita Pix de Nicole = Nicole contribuiu; despesa
+ * Pix para Nicole = contribuição devolvida. O líquido abate o acerto:
+ * sem isto o escopo "tudo" cobrava da Nicole sem contar os Pix dela.
+ */
+export function repassesEntreTitulares(
+  lancamentos: Lancamento[],
+  titulares: string[],
+  mes: string,
+): RepasseTitular[] {
+  return titulares.map((titular) => {
+    let enviado = 0
+    let recebidoDele = 0
+    for (const l of lancamentos) {
+      if (!l.data.startsWith(mes) || titularDoPix(l, titulares) !== titular) continue
+      // Empréstimo/devolução classificado não é repasse de acerto.
+      const natureza = naturezaEntrePessoas(l)
+      if (natureza === 'emprestimo' || natureza === 'devolucao') continue
+      if (l.tipo === 'receita') recebidoDele = arredondarCentavos(recebidoDele + l.valor)
+      else if (l.tipo === 'despesa') enviado = arredondarCentavos(enviado + l.valor)
+    }
+    return {
+      titular,
+      enviado,
+      recebidoDele,
+      liquidoContribuido: arredondarCentavos(recebidoDele - enviado),
+    }
+  })
+}
+
+export interface AutoTransferencia {
+  lancamentoId: number
+  data: string
+  descricao: string
+  valor: number
+  titular: string
+  sugestao: string
+}
+
+/**
+ * Pix para si mesmo lançado como despesa/receita (ex.: "Transferência
+ * enviada pelo Pix|Vitor Baruch dos Santos" em Outras Despesas): é
+ * transferência entre contas próprias, não gasto. Só saída ou só
+ * entrada, por isso o vai-e-vem não pegava (4ª rodada).
+ */
+export function detectarAutoTransferencias(
+  lancamentos: Lancamento[],
+  titulares: string[],
+  contas: ContaFinanceira[] = [],
+): AutoTransferencia[] {
+  const contaPorId = new Map(contas.map((c) => [c.id, c]))
+  const resultado: AutoTransferencia[] = []
+  for (const l of lancamentos) {
+    if (l.id == null || l.tipo === 'transferencia' || ehMovimentoEntrePessoas(l)) continue
+    const pessoa = pessoaDoPix(l.descricao)
+    if (!pessoa) continue
+    // Auto-Pix: contraparte é o titular da conta/lançamento (ou o único
+    // titular quando o lançamento não diz de quem é).
+    const dono = l.titular?.trim() || contaPorId.get(l.contaId)?.titular?.trim()
+    const titular = dono
+      ? titulares.find((t) => pessoaCorrespondeTitular(pessoa, t) && pessoaCorrespondeTitular(dono, t))
+      : titulares.length === 1
+        ? titulares.find((t) => pessoaCorrespondeTitular(pessoa, t))
+        : undefined
+    if (!titular) continue
+    resultado.push({
+      lancamentoId: l.id,
+      data: l.data,
+      descricao: String(l.descricao ?? '').trim(),
+      valor: l.valor,
+      titular,
+      sugestao: 'Parece Pix para você mesmo: reclassifique como transferência entre suas contas, não como despesa/receita.',
+    })
+  }
+  return resultado.sort((a, b) => a.data.localeCompare(b.data))
+}
+
+export interface EstornoPareado {
+  data: string
+  valor: number
+  creditoId: number
+  creditoDescricao: string
+  despesaId: number
+  despesaDescricao: string
+  sugestao: string
+}
+
+/**
+ * Estorno pareado no mesmo dia: crédito/estorno/reembolso entrando e
+ * despesa do mesmo valor saindo (ex.: "Crédito em conta" +19,99 e
+ * "Google Brasil Pagamentos" -19,99). Sugestão de leitura: os dois se
+ * anulam; não inflar receita nem despesa do mês.
+ */
+export function detectarEstornosPareados(lancamentos: Lancamento[]): EstornoPareado[] {
+  const creditos = lancamentos.filter(
+    (l) =>
+      l.id != null &&
+      l.status === 'realizado' &&
+      l.tipo === 'receita' &&
+      /credito|estorno|reembolso|devolucao|cancelamento/.test(normalizarNome(l.descricao)),
+  )
+  const usados = new Set<number>()
+  const resultado: EstornoPareado[] = []
+  for (const credito of creditos) {
+    const despesa = lancamentos.find(
+      (l) =>
+        l.id != null &&
+        !usados.has(l.id) &&
+        l.status === 'realizado' &&
+        l.tipo === 'despesa' &&
+        l.data === credito.data &&
+        Math.round(l.valor * 100) === Math.round(credito.valor * 100),
+    )
+    if (!despesa) continue
+    usados.add(despesa.id!)
+    resultado.push({
+      data: credito.data,
+      valor: credito.valor,
+      creditoId: credito.id!,
+      creditoDescricao: String(credito.descricao ?? '').trim(),
+      despesaId: despesa.id!,
+      despesaDescricao: String(despesa.descricao ?? '').trim(),
+      sugestao: 'Crédito e despesa do mesmo valor no mesmo dia se anulam: confira se é estorno antes de contar os dois no mês.',
+    })
+  }
+  return resultado.sort((a, b) => a.data.localeCompare(b.data))
+}
+
 export interface RevisaoDados {
   categoriasDuplicadas: GrupoDuplicado<Categoria>[]
   contasDuplicadas: GrupoDuplicado<ContaFinanceira>[]
   lancamentosProvaveisDuplicados: GrupoLancamentosDuplicados[]
   pixEntrePessoas: PixEntrePessoas[]
+  autoTransferencias: AutoTransferencia[]
+  estornosPareados: EstornoPareado[]
   totalAchados: number
 }
 
@@ -408,21 +572,28 @@ export function revisarDados(
   contas: ContaFinanceira[],
   categorias: Categoria[],
   lancamentos: Lancamento[],
+  titulares: string[] = [],
 ): RevisaoDados {
   const categoriasDuplicadas = detectarCategoriasDuplicadas(categorias)
   const contasDuplicadas = detectarContasDuplicadas(contas)
   const lancamentosProvaveisDuplicados = detectarLancamentosProvaveisDuplicados(lancamentos)
   const pixEntrePessoas = detectarPixEntrePessoas(lancamentos)
+  const autoTransferencias = detectarAutoTransferencias(lancamentos, titulares, contas)
+  const estornosPareados = detectarEstornosPareados(lancamentos)
   return {
     categoriasDuplicadas,
     contasDuplicadas,
     lancamentosProvaveisDuplicados,
     pixEntrePessoas,
+    autoTransferencias,
+    estornosPareados,
     totalAchados:
       categoriasDuplicadas.length +
       contasDuplicadas.length +
       lancamentosProvaveisDuplicados.length +
-      pixEntrePessoas.length,
+      pixEntrePessoas.length +
+      autoTransferencias.length +
+      estornosPareados.length,
   }
 }
 

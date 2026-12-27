@@ -183,3 +183,21 @@ describe('limitesCartoes', () => {
     expect(limite.percentual).toBeNull()
   })
 })
+
+describe('auditoria Gemini 4ª rodada — contrato do livre', () => {
+  it('livre fecha o dia da receita; antes da receita não conta o que não caiu', () => {
+    const r = calcularLivrePorDia([corrente], [
+      lanc({ descricao: 'Salário', tipo: 'receita', valor: 772.52, data: '2027-01-08' }),
+      lanc({ descricao: 'Faculdade', valor: 380, data: '2027-01-08' }),
+      lanc({ descricao: 'Aluguel vencido', valor: 600, data: '2026-12-10' }),
+    ], new Date(2026, 11, 27))
+    expect(r.contrato).toBe('fechando_dia_da_receita')
+    expect(r.saldoHoje).toBe(1000)
+    // fechando 08/01: 1000 + 772,52 - 380 - 600
+    expect(r.livre).toBe(792.52)
+    // antes da receita (até 07/01): 1000 - 600, sem salário nem faculdade do dia 8
+    expect(r.livreAntesDaReceita).toBe(400)
+    expect(r.deficitAntesDaReceita).toBe(0)
+    expect(r.dias).toBe(12)
+  })
+})

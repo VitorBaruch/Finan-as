@@ -10,6 +10,7 @@ import { saldoConta } from './reports'
 import { arredondarCentavos } from './dinheiro'
 import { moedaDaConta } from './moeda'
 import { competenciaFatura, fechamentoPadrao, vencimentoFatura } from './cartao'
+import { ehMovimentoEntrePessoas } from './revisaoDados'
 
 /**
  * "Fôlego do mês": quanto precisa ter guardado para passar o mês sem faltar.
@@ -43,7 +44,10 @@ import { competenciaFatura, fechamentoPadrao, vencimentoFatura } from './cartao'
  *   "Se nada entrar" = total que sai em 30 dias. "Com o
  *   que está previsto entrar" = maior buraco acumulado no caminho (o timing
  *   importa: salário no dia 30 não paga o aluguel do dia 5).
- * - Estresse (+10/+25/+50%): multiplica tudo que sai; receita fica igual.
+ * - Estresse (+10/+25/+50%): multiplica o custo que pode subir; conta
+ *   atrasada é boleto já vencido de valor fixo e NÃO multiplica, receita
+ *   fica igual. Simulação em centavos inteiros: necessidade sem receita
+ *   menos receitas fecha ao centavo com a necessidade com receita.
  * - Fôlego atual = saldo disponível (contas comuns em BRL, não arquivadas,
  *   realizado até hoje; cartão não é saldo) dividido pelo custo diário
  *   essencial (custo do mês / 30).
@@ -240,7 +244,7 @@ export function calcularFolego(
   let fonteVariavel: Folego['fonteVariavel'] = 'nenhuma'
   if (idsEssenciais.size > 0 && mesesComMovimento > 0) {
     const totalEssencial = realizadosJanela
-      .filter((l) => l.tipo === 'despesa' && l.categoriaId != null && idsEssenciais.has(l.categoriaId) && !l.recorrenteId)
+      .filter((l) => l.tipo === 'despesa' && l.categoriaId != null && idsEssenciais.has(l.categoriaId) && !l.recorrenteId && !ehMovimentoEntrePessoas(l))
       .reduce((a, l) => a + l.valor, 0)
     variavelEssencialMes = arredondarCentavos(totalEssencial / mesesComMovimento)
     fonteVariavel = 'media-essencial'
@@ -293,14 +297,20 @@ export function calcularFolego(
     duplicatasManuais.set(chave, (duplicatasManuais.get(chave) ?? 0) + 1)
   }
   if (variavelEssencialMes > 0) {
-    const porDia = variavelEssencialMes / JANELA_DIAS
-    for (let i = 0; i < JANELA_DIAS; i++) somar(saidasPorDia, adicionarDias(hojeIso, i), porDia)
+    // Distribui em centavos inteiros somando exatamente o mês: fração de
+    // centavo por dia gerava diferença de R$ 0,01 nos cenários.
+    const totalCentavos = Math.round(variavelEssencialMes * 100)
+    const baseCentavos = Math.floor(totalCentavos / JANELA_DIAS)
+    const restoCentavos = totalCentavos - baseCentavos * JANELA_DIAS
+    for (let i = 0; i < JANELA_DIAS; i++) {
+      somar(saidasPorDia, adicionarDias(hojeIso, i), (baseCentavos + (i < restoCentavos ? 1 : 0)) / 100)
+    }
   }
   // Despesas previstas já lançadas (fora recorrência, que já entrou como fixa).
   let previstasExtras30d = 0
   let atrasadas30d = 0
   for (const l of lancamentos) {
-    if (l.status !== 'previsto' || l.tipo !== 'despesa' || !idsElegiveis.has(l.contaId)) continue
+    if (l.status !== 'previsto' || l.tipo !== 'despesa' || !idsElegiveis.has(l.contaId) || ehMovimentoEntrePessoas(l)) continue
     // Prevista futura gerada por fixa vigente já entrou como fixa; a vencida é
     // a ocorrência passada ainda não paga (a fixa da janela é a próxima) e a de
     // recorrência inativa/encerrada continua sendo conta a pagar: entram aqui.
@@ -332,7 +342,7 @@ export function calcularFolego(
 
   let receitasPrevistas30d = 0
   for (const l of lancamentos) {
-    if (l.status !== 'previsto' || l.tipo !== 'receita' || !idsComuns.has(l.contaId)) continue
+    if (l.status !== 'previsto' || l.tipo !== 'receita' || !idsComuns.has(l.contaId) || ehMovimentoEntrePessoas(l)) continue
     if (l.data < hojeIso || l.data > fimIso) continue // de hoje entra; vencida não
     somar(entradasPorDia, l.data, l.valor)
     receitasPrevistas30d += l.valor
@@ -340,20 +350,43 @@ export function calcularFolego(
   receitasPrevistas30d = arredondarCentavos(receitasPrevistas30d)
 
   const simular = (multiplicadorSaida: number) => {
-    let acumulado = 0
-    let maiorBuraco = 0
-    let totalSai = 0
+    // Centavos inteiros: sem receita − receitas = com receita, ao centavo.
+    // Atrasada (boleto vencido, valor fixo) não entra no multiplicador de
+    // estresse: ela já venceu, não vai ficar 25% mais cara por hipótese.
+    let acumuladoCentavos = 0
+    let maiorBuracoCentavos = 0
+    let totalSaiCentavos = 0
+    const atrasadasCentavos = Math.round(atrasadas30d * 100)
+    // Estresse por dia em centavos com resto distribuído: arredondar dia a
+    // dia sem compensar somava centavos que não existem no total.
+    const diasSimulacao = Array.from({ length: JANELA_DIAS + 1 }, (_, i) => adicionarDias(hojeIso, i))
+    const exatos = diasSimulacao.map((data) => {
+      const saiCentavos = Math.round((saidasPorDia.get(data) ?? 0) * 100)
+      const fixoCentavos = data === hojeIso ? Math.min(atrasadasCentavos, saiCentavos) : 0
+      return { data, fixoCentavos, estresseExato: (saiCentavos - fixoCentavos) * multiplicadorSaida }
+    })
+    const totalEstresseCentavos = Math.round(exatos.reduce((a, d) => a + d.estresseExato, 0))
+    const estresseCentavos = exatos.map((d) => Math.floor(d.estresseExato))
+    let resto = totalEstresseCentavos - estresseCentavos.reduce((a, v) => a + v, 0)
+    const ordemResto = exatos
+      .map((d, i) => ({ i, fracao: d.estresseExato - Math.floor(d.estresseExato) }))
+      .sort((a, b) => b.fracao - a.fracao)
+    for (const { i } of ordemResto) {
+      if (resto <= 0) break
+      estresseCentavos[i]++
+      resto--
+    }
     for (let i = 0; i <= JANELA_DIAS; i++) {
-      const data = adicionarDias(hojeIso, i)
-      const sai = (saidasPorDia.get(data) ?? 0) * multiplicadorSaida
-      const entra = entradasPorDia.get(data) ?? 0
-      totalSai += sai
-      acumulado += sai - entra
-      if (acumulado > maiorBuraco) maiorBuraco = acumulado
+      const data = diasSimulacao[i]
+      const saiEstresseCentavos = exatos[i].fixoCentavos + estresseCentavos[i]
+      const entraCentavos = Math.round((entradasPorDia.get(data) ?? 0) * 100)
+      totalSaiCentavos += saiEstresseCentavos
+      acumuladoCentavos += saiEstresseCentavos - entraCentavos
+      if (acumuladoCentavos > maiorBuracoCentavos) maiorBuracoCentavos = acumuladoCentavos
     }
     return {
-      semReceita: arredondarCentavos(totalSai),
-      comReceita: arredondarCentavos(Math.max(0, maiorBuraco)),
+      semReceita: totalSaiCentavos / 100,
+      comReceita: Math.max(0, maiorBuracoCentavos) / 100,
     }
   }
 
@@ -375,8 +408,8 @@ export function calcularFolego(
   // Sobra média mensal dos meses fechados com movimento.
   let sobraMediaMes: number | null = null
   if (mesesComMovimento > 0) {
-    const receitas = realizadosJanela.filter((l) => l.tipo === 'receita').reduce((a, l) => a + l.valor, 0)
-    const despesas = realizadosJanela.filter((l) => l.tipo === 'despesa').reduce((a, l) => a + l.valor, 0)
+    const receitas = realizadosJanela.filter((l) => l.tipo === 'receita' && !ehMovimentoEntrePessoas(l)).reduce((a, l) => a + l.valor, 0)
+    const despesas = realizadosJanela.filter((l) => l.tipo === 'despesa' && !ehMovimentoEntrePessoas(l)).reduce((a, l) => a + l.valor, 0)
     sobraMediaMes = arredondarCentavos((receitas - despesas) / mesesComMovimento)
   }
 

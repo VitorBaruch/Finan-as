@@ -16,7 +16,7 @@ import {
   type ModoGestao,
 } from '../../domain/casalFamilia'
 import { calcularAcerto } from '../../domain/divisaoCasal'
-import { ehMovimentoEntrePessoas } from '../../domain/revisaoDados'
+import { ehMovimentoEntrePessoas, repassesEntreTitulares, titularDoPix } from '../../domain/revisaoDados'
 import { linkWhatsApp, textoAcertoCasal } from '../../domain/acertoCompartilhavel'
 import { dividirProporcional } from '../../domain/dinheiro'
 import { TITULAR_CASAL, titularEfetivo, titularesDisponiveis } from '../../domain/reports'
@@ -79,6 +79,8 @@ export default function Casal() {
     const mapa = new Map<string, number>()
     for (const l of apenasContasBRL(contas, lancamentos)) {
       if (l.status !== 'realizado' || l.tipo !== 'despesa' || chaveMes(l.data) !== mes || ehMovimentoEntrePessoas(l)) continue
+      // Pix para o outro titular é repasse, não gasto novo: abate no acerto.
+      if (titularDoPix(l, titulares)) continue
       const t = titularEfetivo(l, contas)
       // Escopo "só compartilhado": entram despesas do casal e as com divisão personalizada.
       if (escopo === 'compartilhado' && t !== TITULAR_CASAL && !(l.divisaoPersonalizada?.length)) continue
@@ -97,11 +99,25 @@ export default function Casal() {
       totalGeral: [...mapa.values()].reduce((a, b) => a + b, 0),
       gastoCasal: mapa.get(TITULAR_CASAL) ?? 0,
     }
-  }, [contas, lancamentos, mes, escopo])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contas, lancamentos, mes, escopo, titulares.join('|')])
 
   const percentualPadrao = titulares.length > 0 ? 100 / titulares.length : 0
   const percentualDe = (t: string) => percentuais[t] ?? percentualPadrao
-  const acerto = calcularAcerto(titulares, gastoPorTitular, percentualDe, totalGeral, gastoCasal)
+  // Repasse líquido (Pix entre titulares) vira contribuição de quem mandou.
+  const gastoLiquido = useMemo(() => {
+    const mapa = new Map(gastoPorTitular)
+    if (titulares.length === 2) {
+      for (const r of repassesEntreTitulares(apenasContasBRL(contas, lancamentos), titulares, mes)) {
+        mapa.set(r.titular, (mapa.get(r.titular) ?? 0) + r.liquidoContribuido)
+        const outro = titulares.find((t) => t !== r.titular)!
+        mapa.set(outro, (mapa.get(outro) ?? 0) - r.liquidoContribuido)
+      }
+    }
+    return mapa
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gastoPorTitular, contas, lancamentos, mes, titulares.join('|')])
+  const acerto = calcularAcerto(titulares, gastoLiquido, percentualDe, totalGeral, gastoCasal)
   const ideais = useMemo(() => {
     const partes = dividirProporcional(
       totalGeral,
