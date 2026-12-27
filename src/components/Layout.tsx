@@ -11,7 +11,7 @@ import { BoletoRapido } from './BoletoRapido'
 import { FotoCaderno } from './FotoCaderno'
 import { SeletorVisao } from './SeletorVisao'
 import { useConsultorBranding } from '../contexts/ConsultorBrandingContext'
-import { useTema } from '../contexts/ThemeContext'
+import { NOME_APARENCIA, proximaAparencia, useTema } from '../contexts/ThemeContext'
 import { AjudaAtalhos, BuscaRapida, type ItemBusca } from './BuscaRapida'
 import { ApresentacaoAutomatica, abrirApresentacao } from './Apresentacao'
 import { TourGuiado, abrirTour } from './TourGuiado'
@@ -466,9 +466,9 @@ export function Layout() {
         executar: () => tema.definirPreferencia(tema.resolvido === 'dark' ? 'light' : 'dark'),
       },
       {
-        id: 'acao-aparencia', label: tema.aparencia === 'colorido' ? 'Aparência Essencial' : 'Aparência Colorido',
+        id: 'acao-aparencia', label: `Aparência ${NOME_APARENCIA[proximaAparencia(tema.aparencia)]}`,
         grupo: 'Ação', atalho: 'Shift+T',
-        executar: () => tema.definirAparencia(tema.aparencia === 'colorido' ? 'essencial' : 'colorido'),
+        executar: () => tema.definirAparencia(proximaAparencia(tema.aparencia)),
       },
       { id: 'acao-ajuda', label: 'Teclado e gestos', grupo: 'Ação', atalho: '?', executar: () => { guardarFoco(); setAjudaAberta(true) } },
       { id: 'acao-apresentacao', label: 'Ver apresentação e primeiros passos', grupo: 'Ação', executar: abrirApresentacao },
@@ -526,7 +526,7 @@ export function Layout() {
           tema.definirPreferencia(tema.resolvido === 'dark' ? 'light' : 'dark')
           break
         case 'aparencia':
-          tema.definirAparencia(tema.aparencia === 'colorido' ? 'essencial' : 'colorido')
+          tema.definirAparencia(proximaAparencia(tema.aparencia))
           break
         case 'ajuda':
           guardarFoco()

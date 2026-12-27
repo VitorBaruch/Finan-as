@@ -10,6 +10,7 @@ const MODOS: { valor: PreferenciaTema; label: string }[] = [
 const APARENCIAS: { valor: Aparencia; label: string; descricao: string }[] = [
   { valor: 'colorido', label: 'Colorido', descricao: 'O visual do protótipo' },
   { valor: 'essencial', label: 'Essencial', descricao: 'Sem cores, como antes' },
+  { valor: 'rock', label: 'Rock', descricao: 'Preto, laranja de palco e cartaz de show' },
 ]
 
 function Segmentado<T extends string>({
@@ -43,7 +44,7 @@ function Segmentado<T extends string>({
   )
 }
 
-/** Aparência (Colorido/Essencial) + modo (Claro/Escuro/Auto). Usado no menu e nas Configurações. */
+/** Aparência (Colorido/Essencial/Rock) + modo (Claro/Escuro/Auto). Usado no menu e nas Configurações. */
 export function ThemeToggle({ comDescricao = false }: { comDescricao?: boolean }) {
   const { preferencia, definirPreferencia, aparencia, definirAparencia } = useTema()
   return (

@@ -135,7 +135,7 @@ const ATALHOS_AJUDA: { teclas: string; descricao: string }[] = [
   { teclas: 'G depois D / B / L', descricao: 'DRE · Balanço · Lançamentos' },
   { teclas: 'M ou Ctrl/⌘ + B', descricao: 'Abrir/fechar o menu' },
   { teclas: 'T', descricao: 'Alternar claro/escuro' },
-  { teclas: 'Shift + T', descricao: 'Alternar Colorido/Essencial' },
+  { teclas: 'Shift + T', descricao: 'Alternar aparência: Colorido, Essencial e Rock' },
   { teclas: '?', descricao: 'Esta ajuda' },
   { teclas: 'Esc', descricao: 'Fechar janela, busca ou menu' },
 ]

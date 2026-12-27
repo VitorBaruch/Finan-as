@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolverAparencia, resolverTema } from './ThemeContext'
+import { proximaAparencia, resolverAparencia, resolverTema } from './ThemeContext'
 
 describe('aparência', () => {
   it('padrão é o Colorido do protótipo', () => {
@@ -9,6 +9,14 @@ describe('aparência', () => {
   })
   it('Essencial só quando escolhido e lembrado', () => {
     expect(resolverAparencia('essencial')).toBe('essencial')
+  })
+  it('Rock só quando escolhido e lembrado', () => {
+    expect(resolverAparencia('rock')).toBe('rock')
+  })
+  it('Shift+T cicla Colorido, Essencial e Rock', () => {
+    expect(proximaAparencia('colorido')).toBe('essencial')
+    expect(proximaAparencia('essencial')).toBe('rock')
+    expect(proximaAparencia('rock')).toBe('colorido')
   })
 })
 

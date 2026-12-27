@@ -3,13 +3,24 @@ import { createContext, useContext, useEffect, useMemo, useState, type PropsWith
 export type PreferenciaTema = 'light' | 'dark' | 'system'
 export type TemaResolvido = 'light' | 'dark'
 /** Família visual: 'colorido' é o protótipo aprovado (padrão); 'essencial' é a opção anterior, sem cores. */
-export type Aparencia = 'colorido' | 'essencial'
+export type Aparencia = 'colorido' | 'essencial' | 'rock'
 
 const CHAVE_STORAGE = 'financas-familiares:tema'
 const CHAVE_APARENCIA = 'financas-familiares:aparencia'
 
 export function resolverAparencia(salvo: string | null): Aparencia {
-  return salvo === 'essencial' ? 'essencial' : 'colorido'
+  return salvo === 'essencial' || salvo === 'rock' ? salvo : 'colorido'
+}
+
+/** Ciclo do Shift+T: Colorido → Essencial → Rock → Colorido. */
+export function proximaAparencia(atual: Aparencia): Aparencia {
+  return atual === 'colorido' ? 'essencial' : atual === 'essencial' ? 'rock' : 'colorido'
+}
+
+export const NOME_APARENCIA: Record<Aparencia, string> = {
+  colorido: 'Colorido',
+  essencial: 'Essencial',
+  rock: 'Rock',
 }
 
 export function resolverTema(preferencia: PreferenciaTema, sistemaEscuro: boolean): TemaResolvido {
