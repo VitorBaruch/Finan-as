@@ -121,6 +121,108 @@ export function obterMissaoCfo(slug: string, contexto: ContextoMissoesCfo): Miss
       }
       return { texto: `Você já tem ${total} item(ns) cadastrado(s) no Patrimônio. Sua missão: confira se os valores (saldo devedor, valor de mercado) ainda refletem a realidade.`, resolvida: true, cta: { label: 'Revisar Patrimônio', to: '/patrimonio' } }
     }
+    case 'casal-junto-no-comum-livre-no-individual':
+    case 'casal-transparencia-sem-vigilancia':
+    case 'casal-reuniao-20-minutos':
+    case 'casal-dinheiro-livre':
+    case 'casal-armadilhas': {
+      // Combinado não dá para verificar nos dados: a missão é fazer a conversa
+      // e registrar a regra. Nunca marcamos como resolvida por inferência.
+      const textoPorSlug: Record<string, string> = {
+        'casal-junto-no-comum-livre-no-individual':
+          'Sua missão a dois: listem o que é despesa comum, o que é meta comum e o que fica livre para cada um — e confiram se as contas e titulares no app refletem esse desenho.',
+        'casal-transparencia-sem-vigilancia':
+          'Sua missão a dois: montem o mapa da casa (renda de cada um, dívidas, contas, seguros, documentos) e definam o valor a partir do qual a decisão é a duas chaves.',
+        'casal-reuniao-20-minutos':
+          'Sua missão a dois: façam a reunião de 20 minutos com a pauta das quatro perguntas e registrem um único ajuste para o próximo mês, com quem faz e até quando.',
+        'casal-dinheiro-livre':
+          'Sua missão a dois: combinem o valor igual do dinheiro livre, o que ele cobre e o que não cobre, e programem a transferência para o dia em que o dinheiro entra.',
+        'casal-armadilhas':
+          'Sua missão a dois: marquem quais armadilhas já apareceram na casa de vocês e escolham uma para desarmar neste mês.',
+      }
+      return {
+        texto: textoPorSlug[slug],
+        resolvida: false,
+        cta: { label: 'Abrir Casal e família', to: '/casal' },
+      }
+    }
+    case 'casal-rateio-proporcional': {
+      const pessoas = new Set<string>()
+      for (const conta of contexto.contas) {
+        const nome = conta.titular?.trim()
+        if (nome && nome.toLowerCase() !== 'casal') pessoas.add(nome)
+      }
+      for (const lancamento of contexto.lancamentos) {
+        const nome = lancamento.titular?.trim()
+        if (nome && nome.toLowerCase() !== 'casal') pessoas.add(nome)
+      }
+      if (pessoas.size < 2) {
+        return {
+          texto: 'Sua missão a dois: cadastrem os titulares das contas e lançamentos com o nome de cada um — sem isso, o rateio e o acerto não enxergam quem pagou o quê.',
+          resolvida: false,
+          cta: { label: 'Abrir Casal e família', to: '/casal' },
+        }
+      }
+      return {
+        texto: `Vocês já têm ${pessoas.size} titulares identificados. Sua missão a dois: confiram o acerto do mês e se a regra combinada (proporcional, meio a meio ou sobra igual) continua justa com as rendas atuais.`,
+        resolvida: false,
+        cta: { label: 'Ver divisão e acerto', to: '/casal' },
+      }
+    }
+    case 'casal-divida-do-parceiro':
+    case 'casal-ordem-do-proximo-real': {
+      const rotativos = cartoesNoRotativo(contexto)
+      const fatura = rotativos.reduce((a, c) => a + -c.saldo, 0)
+      const passivos = contexto.itensPatrimoniais
+        .filter((i) => i.tipo === 'passivo')
+        .reduce((a, i) => a + i.valor, 0)
+      if (fatura <= 0 && passivos <= 0) {
+        return {
+          texto: 'Nenhuma fatura em aberto nem dívida cadastrada agora — o próximo real da casa pode ir para reserva, proteção e metas, nessa ordem.',
+          resolvida: true,
+          cta: { label: 'Ver Metas', to: '/metas' },
+        }
+      }
+      const partes: string[] = []
+      if (fatura > 0) partes.push(`fatura de cartão em aberto de ${formatBRL(fatura)}`)
+      if (passivos > 0) partes.push(`dívidas cadastradas de ${formatBRL(passivos)}`)
+      return {
+        texto: `Hoje a casa tem ${partes.join(' e ')}. Sua missão a dois: inventariem as dívidas dos dois sem julgamento, marquem a de juro maior e combinem teto de ajuda do comum e travas (sem emprestar nome, sem parcelamento novo) até ela acabar.`,
+        resolvida: false,
+        cta: { label: 'Abrir Planejador de Dívidas', to: '/planejador-dividas' },
+      }
+    }
+    case 'casal-reserva-da-casa': {
+      const reserva = contexto.metas.find((m) => m.tipo === 'reserva_emergencia')
+      if (!reserva) {
+        return {
+          texto: 'A casa ainda não tem meta de reserva cadastrada. Sua missão a dois: calculem o gasto essencial mensal, escolham quantos meses cobrir e criem a meta — o primeiro alvo pode ser um mês.',
+          resolvida: false,
+          cta: { label: 'Criar meta de reserva', to: '/metas' },
+        }
+      }
+      const progresso = calcularProgressoMeta(reserva, contexto.contas, contexto.lancamentos)
+      if (progresso.percentual >= 100) {
+        return {
+          texto: `A reserva da casa já cobre a meta de ${formatBRL(reserva.valorAlvo)}. Façam o teste de perder uma renda por três meses para confirmar se o tamanho continua certo.`,
+          resolvida: true,
+          cta: { label: 'Ver Metas', to: '/metas' },
+        }
+      }
+      return {
+        texto: `A reserva da casa está em ${progresso.percentual.toFixed(0)}% da meta; faltam ${formatBRL(progresso.faltam)}. Sua missão a dois: combinem o aporte automático do dia do pagamento até completar.`,
+        resolvida: false,
+        cta: { label: 'Ver progresso em Metas', to: '/metas' },
+      }
+    }
+    case 'casal-protecao-e-filhos':
+    case 'casal-aposentadoria-a-dois': {
+      const texto =
+        slug === 'casal-protecao-e-filhos'
+          ? 'Sua missão a dois: respondam quem depende de cada renda e por quanto tempo, listem seguros e beneficiários e confiram se os dois sabem onde estão os documentos.'
+          : 'Sua missão a dois: consultem a estimativa do INSS de cada um, combinem a renda mensal desejada na aposentadoria e calculem a lacuna que o aporte mensal precisa cobrir.'
+      return { texto, resolvida: false, cta: { label: 'Ver Metas', to: '/metas' } }
+    }
     default:
       return null
   }

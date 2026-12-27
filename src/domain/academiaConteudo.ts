@@ -22,6 +22,14 @@ export interface Aula {
   duracaoMin?: number
   /** Exemplo numérico genérico, sempre rotulado como fictício. */
   exemplo?: string
+  /**
+   * Missão prática da aula (nas aulas de casal, missão a dois). Também vai
+   * escrita no fim do `conteudo`, porque a tela do modo zero só renderiza
+   * conteúdo, exemplo e quiz — campo estruturado sozinho ficaria invisível.
+   */
+  missao?: string
+  /** Fontes em linguagem simples (nome + ano, sem URL longa). Idem: também no fim do `conteudo`. */
+  fontes?: string[]
 }
 
 export const AULAS: Aula[] = [
@@ -581,8 +589,448 @@ const AULAS_ZERO_NOVAS: Aula[] = [
   },
 ]
 
+/**
+ * Módulo casal do modo zero (pesquisa de estratégias de casais, dez/2026).
+ *
+ * Expande o módulo existente `casal-e-familia` sem trocar nenhum slug antigo
+ * (`zero-casal-conversa`, `zero-divisao-proporcional` continuam valendo para
+ * progresso/XP já registrados). Cada aula nova traz quiz com explicação,
+ * missão prática a dois e fontes em linguagem simples (nome + ano, sem URL).
+ * XP segue o padrão da tela: concluir a aula + acertos no quiz — nada aqui
+ * define XP próprio. Regra prática sem prova forte é rotulada "heurística":
+ * ponto de partida para adaptar, nunca diagnóstico moral. Taxas e regras
+ * brasileiras mudam: as aulas ensinam a ordem e a conta, não eternizam número.
+ */
+function aulaCasal(aula: Aula & { missao: string; fontes: string[] }): Aula {
+  return {
+    ...aula,
+    conteudo: [
+      ...aula.conteudo,
+      `Missão prática a dois: ${aula.missao}`,
+      `De onde vem isso: ${aula.fontes.join('; ')}.`,
+    ],
+  }
+}
+
+const AULAS_CASAL_NOVAS: Aula[] = [
+  aulaCasal({
+    slug: 'casal-junto-no-comum-livre-no-individual',
+    titulo: 'Junto no comum, livre no individual',
+    resumo: 'O desenho que a pesquisa mais apoia: o dinheiro da vida comum é comum de verdade, e cada um tem uma parte livre sem precisar justificar.',
+    nivelRecomendado: 2,
+    duracaoMin: 4,
+    conteudo: [
+      'Existem três jeitos de organizar o dinheiro a dois: tudo junto, tudo separado com cada um pagando a sua parte, ou um meio-termo. A pesquisa com casais mostra que quem junta o dinheiro da vida comum tende a brigar menos e a se sentir mais "no mesmo time" — principalmente quando o dinheiro é apertado. O motivo é simples: some a contabilidade silenciosa de "quem deve quanto a quem" e a meta vira dos dois de verdade.',
+      'Juntar não precisa ser conta bancária conjunta nem prova de amor. Pode ser um bolso comum dentro do app: as rendas entram (ou cada um coloca a sua parte), e dele saem casa, filhos, reserva e metas. Conta conjunta no banco tem risco próprio: cada titular pode movimentar e responde por saldo negativo, e ela não muda o regime de bens do casamento.',
+      'O desenho prático é "junto no comum, livre no individual": o comum paga a vida compartilhada, e cada um recebe um dinheiro livre igual, para gastar sem prestar contas do detalhe. Assim o casal ganha o benefício de juntar sem transformar cada café em pedido de autorização.',
+      'Atenção ao limite: se há dívida escondida, vício, coerção ou controle do dinheiro do outro, juntar tudo aumenta o dano. Nesse caso, o caminho seguro é manter o próprio dinheiro protegido e buscar ajuda — juntar é escolha dos dois, nunca imposição de um.',
+    ],
+    exemplo:
+      'Exemplo fictício: rendas de R$ 4.000 e R$ 2.500 entram no comum. Dele saem R$ 4.500 de casa e metas, e cada um recebe R$ 250 de dinheiro livre. Sobram R$ 500 para a reserva.',
+    missao:
+      'Desenhem juntos, numa folha ou no app, três listas: o que é despesa comum, o que é meta comum e o que fica livre para cada um. Sem decidir valor ainda — só a fronteira.',
+    fontes: [
+      'Gladstone, Garbinsky e Mogilner (2022), estudo com mais de 38 mil pessoas sobre juntar ou separar o dinheiro',
+      'experimento com recém-casados publicado no Journal of Consumer Research (2023)',
+      'Serasa (2023), pesquisa com casais brasileiros',
+    ],
+    quiz: [
+      pergunta(
+        'Qual é o desenho "junto no comum, livre no individual"?',
+        'A vida comum sai de um bolso comum, e cada um tem um valor livre sem justificar o detalhe.',
+        ['Tudo junto, inclusive cada gasto pessoal, com justificativa.', 'Tudo separado, cada um pagando metade de cada conta.'],
+        'O comum cobre a vida compartilhada; a parte livre protege a autonomia e tira o motivo de esconder gasto.',
+        1,
+      ),
+      pergunta(
+        'Conta conjunta no banco é obrigatória para juntar o dinheiro do casal?',
+        'Não: um bolso comum transparente cumpre o papel, sem os riscos da conta solidária.',
+        ['Sim: sem conta conjunta não existe dinheiro comum.', 'Sim, e ela muda o regime de bens do casamento.'],
+        'O benefício está em enxergar e decidir o comum juntos. Conta conjunta bancária é uma forma, não a única — e não muda regime de bens.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-rateio-proporcional',
+    titulo: 'Rateio justo: proporcional, meio a meio ou sobra igual?',
+    resumo: 'Três jeitos de dividir a despesa comum, com a conta de cada um — e o cuidado com quem reduz a renda para cuidar da família.',
+    nivelRecomendado: 2,
+    duracaoMin: 4,
+    conteudo: [
+      'Meio a meio parece justo, mas pesa diferente: metade da despesa pode ser 40% da renda de um e 60% da renda do outro. A divisão proporcional resolve isso: cada um contribui com a mesma fatia da própria renda. A conta é despesa comum vezes a renda de cada um dividida pela renda somada dos dois.',
+      'Existe um terceiro jeito: a sobra igual. Quem ganha mais cobre a diferença para os dois terminarem o mês com o mesmo valor livre. É, na prática, "tudo junto com dinheiro livre igual". Maximiza a igualdade de autonomia, mas precisa ser combinado com clareza para não virar ressentimento de quem ganha mais.',
+      'Não há um jeito "científico" — é uma escolha do casal, com consequência calculável. Um padrão que funciona bem: despesa comum proporcional à renda e dinheiro livre igual para os dois. Esforço proporcional, autonomia igual. E a regra se revisa quando a renda de alguém muda muito, em licença, desemprego ou redução de jornada.',
+      'Um cuidado importante: se um dos dois reduz a renda para cuidar de filhos ou dos pais, o proporcional sobre a renda menor pune duas vezes — ganha menos e ainda contribui menos para a própria reserva e aposentadoria. O combinado justo compensa: o dinheiro comum aporta para a reserva e a previdência de quem cuida.',
+    ],
+    exemplo:
+      'Exemplo fictício: rendas de R$ 6.000 e R$ 4.000, despesa comum de R$ 5.000. Meio a meio: R$ 2.500 para cada um (42% e 63% da renda). Proporcional: R$ 3.000 e R$ 2.000 (50% para os dois). Sobra igual: R$ 3.500 e R$ 1.500, e sobram R$ 2.500 para cada um.',
+    missao:
+      'Façam a conta dos três jeitos com a renda e a despesa comum reais de vocês (a tela de divisão do casal ajuda) e escolham um. Escrevam a regra e a data de revisão.',
+    fontes: [
+      'Código Civil, artigo 1.568: os cônjuges contribuem para a família na proporção dos rendimentos',
+      'Gladstone, Garbinsky e Mogilner (2022), sobre juntar o dinheiro e alinhar metas',
+    ],
+    quiz: [
+      pergunta(
+        'Rendas de R$ 6.000 e R$ 4.000, despesa comum de R$ 5.000. Na divisão proporcional, quanto cada um paga?',
+        'R$ 3.000 e R$ 2.000 — a mesma fatia da renda dos dois.',
+        ['R$ 2.500 e R$ 2.500 — metade para cada um.', 'R$ 5.000 só de quem ganha mais.'],
+        'Proporcional iguala a porcentagem da renda: 50% de cada um, valores diferentes.',
+        2,
+      ),
+      pergunta(
+        'Quem reduz a jornada para cuidar dos filhos precisa de quê no combinado?',
+        'Compensação explícita, como aporte do comum para a reserva e a previdência de quem cuida.',
+        ['Nada: o proporcional sobre a renda menor já é justo sozinho.', 'Pagar mais da despesa comum para compensar o tempo em casa.'],
+        'Sem compensação, quem cuida ganha menos hoje e chega com menos reserva e aposentadoria depois.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-dinheiro-livre',
+    titulo: 'Dinheiro livre: autonomia combinada, sem prestação de contas',
+    resumo: 'Um valor igual para cada um, que sai do comum no dia do pagamento e não precisa de justificativa — é o que tira o motivo de esconder gasto.',
+    nivelRecomendado: 2,
+    duracaoMin: 3,
+    conteudo: [
+      'Gastar do dinheiro comum costuma exigir justificativa — e é aí que nasce o gasto escondido: a pessoa quer privacidade ou quer evitar a conversa. O dinheiro livre resolve antes: um valor combinado, igual para os dois, que cada um gasta como quiser, sem prestar contas do detalhe. O parceiro vê quanto foi transferido, não em quê foi gasto.',
+      'Igual para os dois, mesmo ganhando diferente: ele é dinheiro da casa convertido em autonomia, não salário. E continua igual em licença ou desemprego, enquanto existir dinheiro comum — autonomia não pode depender de quem está ganhando no momento.',
+      'Para funcionar, combinem uma vez o que ele cobre (hobbies, presentes, saídas individuais) e o que não cobre (mercado, filhos, contas da casa). Se o dinheiro livre pagar despesa da casa, ele vira subsídio disfarçado, geralmente de quem ganha menos. Acabou, acabou até o mês seguinte; sobrou, acumula para um gosto maior.',
+      'Quanto? Heurística (régua prática, sem prova de valor ideal): começar pequeno e sustentável — algo como 3% a 5% da renda líquida do casal somando os dois em fase de dívida, e 5% a 10% em fase estável. Se estoura todo mês, ajustam-se os dois valores juntos na reunião, nunca um só.',
+    ],
+    exemplo:
+      'Exemplo fictício: renda líquida do casal de R$ 6.000. Pela régua de 5% para os dois somados, são R$ 300 — R$ 150 de dinheiro livre para cada um.',
+    missao:
+      'Combinem o valor igual do dinheiro livre e o que ele cobre e não cobre. Programem a transferência para o dia em que o dinheiro entra, já contada como gasto do comum.',
+    fontes: [
+      'Garbinsky e Gladstone (2019), sobre como gastar do comum pede justificativa',
+      'NEFE (2021), pesquisa sobre motivos para esconder dinheiro do parceiro',
+      'percentuais de tamanho: heurística de planejamento, não achado de pesquisa',
+    ],
+    quiz: [
+      pergunta(
+        'Por que o dinheiro livre é igual para os dois, mesmo com rendas diferentes?',
+        'Porque ele é autonomia vinda da casa, não salário — igualar a autonomia evita ressentimento e segredo.',
+        ['Porque quem ganha menos precisa gastar mais para compensar.', 'Porque a lei manda dividir todo gasto meio a meio.'],
+        'O esforço na despesa comum pode ser proporcional; a autonomia, para ser de verdade, é igual.',
+        1,
+      ),
+      pergunta(
+        'O parceiro precisa saber em que o outro gastou o dinheiro livre?',
+        'Não: vê o valor transferido, não o detalhe. É essa privacidade combinada que tira o motivo de esconder.',
+        ['Sim: transparência exige cada compra justificada.', 'Só quando o gasto passa da metade do valor.'],
+        'Transparência é sobre renda, dívida e meta. Dentro do dinheiro livre, privacidade é o combinado.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-transparencia-sem-vigilancia',
+    titulo: 'Transparência sem vigilância: saber o todo, não vigiar cada compra',
+    resumo: 'Os dois sabem renda, dívidas, contas e metas. Ninguém precisa da senha nem do extrato de cada compra do outro.',
+    nivelRecomendado: 2,
+    duracaoMin: 3,
+    conteudo: [
+      'Discordância sobre dinheiro é um dos temas que mais pesam numa relação — e o problema costuma ser surpresa: dívida que aparece do nada, renda que o outro não conhece, meta que só um dos dois tem. Na pesquisa brasileira, menos da metade dos casais sabia quanto o parceiro ganha.',
+      'Transparência mínima viável é os dois saberem: renda líquida de cada um, dívidas (saldo, custo e vencimento), contas e investimentos por instituição, seguros e beneficiários, e onde ficam os documentos importantes. Isso é saber o tamanho do todo.',
+      'Transparência não é vigilância: não exige senha do outro, nem justificativa de cada compra dentro do dinheiro livre. Vigiar transação por transação reproduz o clima que empurra para o segredo — e controle financeiro do parceiro pode ser violência patrimonial, que a lei reconhece.',
+      'O combinado que protege os dois: decisões acima de um valor combinado (ou qualquer dívida e parcelamento novo) são a duas chaves, com um tempo de espera antes de fechar. Abaixo disso, cada um decide no seu dinheiro livre. Emergência de saúde, segurança ou moradia é a exceção óbvia.',
+    ],
+    exemplo:
+      'Exemplo fictício: casal combina que compra acima de R$ 500 ou qualquer parcelamento novo só fecha com os dois de acordo, depois de uma noite de espera. Abaixo disso, vale o dinheiro livre de cada um.',
+    missao:
+      'Montem juntos o mapa da casa: renda de cada um, dívidas com saldo e vencimento, contas, seguros e onde estão os documentos. Definam também o valor a partir do qual a decisão é a duas chaves.',
+    fontes: [
+      'Dew, Britt e Huston (2012), estudo sobre discordância financeira e divórcio',
+      'Serasa (2023), pesquisa com casais brasileiros',
+      'Lei Maria da Penha, artigo 7º, sobre violência patrimonial',
+      'valor-limite e tempo de espera: heurística prática, sem prazo ideal comprovado',
+    ],
+    quiz: [
+      pergunta(
+        'O que é transparência saudável entre o casal?',
+        'Os dois saberem renda, dívidas, contas, metas e beneficiários — sem vigiar cada compra do dinheiro livre.',
+        ['Um ter a senha e conferir cada compra do outro.', 'Nenhum saber nada do outro, para não brigar.'],
+        'Saber o todo evita surpresa; vigiar o detalhe cria o segredo que se queria evitar.',
+        2,
+      ),
+      pergunta(
+        'Para que serve a regra das "duas chaves"?',
+        'Compra grande ou dívida nova só fecha com os dois de acordo, depois de uma espera combinada.',
+        ['Para um dos dois poder vetar qualquer gasto do outro.', 'Para dividir a senha do banco entre os dois.'],
+        'Ela governa compromisso futuro grande, não o gasto do dia a dia dentro do combinado.',
+        1,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-reuniao-20-minutos',
+    titulo: 'A reunião de 20 minutos: pauta curta, decisão registrada',
+    resumo: 'Uma conversa mensal com pauta fixa e rodízio de quem apresenta — para o dinheiro virar decisão, não briga solta.',
+    nivelRecomendado: 2,
+    duracaoMin: 3,
+    conteudo: [
+      'Casal que conversa de dinheiro com regularidade tende a se sentir mais "mesmo time". Não é a conversa longa e tensa uma vez por ano: é um ritual curto, com pauta, que termina com decisão. Heurística prática: uns 20 minutos por mês, e uma revisão maior a cada trimestre ou ano.',
+      'Pauta fixa em quatro perguntas: o que mudou (renda, dívida, gasto fora da curva)? As metas e a reserva estão no ritmo? Que decisão acima do limite está pendente? Qual é o único ajuste do próximo mês? Um ajuste só — lista grande vira culpa e ninguém cumpre.',
+      'Rodiziem quem apresenta os números. Quando só um dos dois sabe as senhas, as contas e as dívidas, a casa fica a um imprevisto do caos e o outro fica dependente. Esse "CFO da casa" único é risco, não organização.',
+      'Anotem o que foi decidido, com quem faz e até quando. Decisão sem registro volta como discussão no mês seguinte. E meta compartilhada precisa de valor, data e aporte automático: meta sem aporte é desejo, não plano.',
+    ],
+    exemplo:
+      'Exemplo fictício: em 20 minutos, o casal vê que o mercado estourou, decide pausar um parcelamento novo e combina guardar R$ 300 a mais na reserva no mês seguinte. Um ajuste, registrado.',
+    missao:
+      'Marquem a primeira reunião de 20 minutos com dia e hora, usando a pauta das quatro perguntas. Quem não costuma mexer no dinheiro apresenta os números desta vez.',
+    fontes: [
+      'Fidelity (2024), pesquisa Couples & Money com casais e dinheiro',
+      'frequência e duração: heurística prática, sem formato ideal comprovado em estudo',
+    ],
+    quiz: [
+      pergunta(
+        'Qual é a pauta da reunião mensal do casal?',
+        'O que mudou, metas e reserva no ritmo, decisões pendentes e um único ajuste para o mês.',
+        ['Revisar cada compra dos dois, uma por uma.', 'Decidir todas as compras do ano de uma vez.'],
+        'Pauta curta e um ajuste por vez transformam conversa em decisão cumprível.',
+        0,
+      ),
+      pergunta(
+        'Por que rodiziar quem apresenta os números?',
+        'Para os dois saberem conduzir a casa — um único "CFO" é risco e dependência.',
+        ['Para quem apresenta poder decidir sozinho naquele mês.', 'Não precisa: quem ganha mais deve apresentar sempre.'],
+        'Se só um sabe contas e dívidas, qualquer imprevisto com essa pessoa vira caos para o outro.',
+        2,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-divida-do-parceiro',
+    titulo: 'Dívida do parceiro: problema da casa, sem emprestar o nome',
+    resumo: 'A dívida de um drena o fluxo dos dois — mas a solução não é passar a dívida para o CPF do outro.',
+    nivelRecomendado: 1,
+    duracaoMin: 4,
+    conteudo: [
+      'Dívida cara de qualquer um dos dois drena a casa inteira: o juro sai do mesmo orçamento que paga aluguel e mercado. Por isso ela é problema do fluxo da casa. Mas problema da casa não significa transferir a culpa — nem o CPF.',
+      'Nunca empreste o nome, coassine ou faça empréstimo para "limpar" o outro sem plano e teto combinados. Na pesquisa brasileira, quase 1 em cada 5 pessoas já teve o nome negativado por causa do parceiro. Emprestar o nome troca um problema por dois.',
+      'O caminho: inventário completo e sem punição para quem conta (anistia para revelar, rigor para não repetir) — saldo, custo do juro, vencimento, se já negativou. Dívida escondida descoberta depois corrói mais que o valor dela. Depois, ordem de ataque: primeiro a dívida de juro maior, que é a que mais custa.',
+      'Combinem as travas junto com a ajuda: congelar parcelamento novo, reduzir limite de cartão, definir quanto o dinheiro comum acelera a quitação e quanto quem deve aporta a mais do próprio dinheiro livre, com data de revisão. Se houver compulsão por gasto ou jogo, o app não resolve: vale ajuda profissional e proteger o dinheiro comum com limites e duas chaves.',
+    ],
+    exemplo:
+      'Exemplo fictício: um dos dois revela R$ 3.000 no rotativo. O comum acelera a quitação até um teto combinado, quem deve aporta R$ 100 a mais do próprio dinheiro livre e o limite do cartão cai até a dívida zerar.',
+    missao:
+      'Façam o inventário de dívidas dos dois, sem julgamento: saldo, juro, vencimento. Marquem qual é a mais cara e combinem teto de ajuda do comum e travas até ela acabar.',
+    fontes: [
+      'Serasa (2023), pesquisa com casais brasileiros',
+      'revisão de estudos sobre ordem de quitação de dívidas (2024)',
+    ],
+    quiz: [
+      pergunta(
+        'O parceiro pediu para você fazer um empréstimo no seu nome para limpar o nome dele. Qual é a resposta segura?',
+        'Não emprestar o nome sem plano e teto: ajudar pelo fluxo da casa, sem transferir a dívida de CPF.',
+        ['Fazer o empréstimo rápido, para o nome dele ficar limpo.', 'Coassinar qualquer valor, porque casal é um só.'],
+        'Emprestar nome é a porta para os dois ficarem negativados. Ajuda se faz com acordo, teto e trava.',
+        1,
+      ),
+      pergunta(
+        'Qual dívida atacar primeiro, em geral?',
+        'A de juro maior, porque é a que mais custa por mês parado.',
+        ['A menor, sempre, mesmo com rotativo aberto.', 'A mais antiga, independente do juro.'],
+        'No Brasil, com juro de cartão na casa de centenas por cento ao ano, deixar a mais cara esperando sai muito caro.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-ordem-do-proximo-real',
+    titulo: 'A ordem do próximo real: para onde vai a sobra do casal',
+    resumo: 'Essenciais, mini-reserva, dívida cara, reserva completa, proteção, metas e aposentadoria — nessa ordem, e por quê.',
+    nivelRecomendado: 1,
+    duracaoMin: 5,
+    conteudo: [
+      'Quando sobra dinheiro — salário, bônus, décimo terceiro — a pergunta é: qual é o próximo real, o destino que mais protege e faz crescer? A ordem prática é esta: primeiro, essenciais e pagamentos mínimos em dia, parando de criar dívida nova. Sem isso, qualquer plano é maquiagem.',
+      'Segundo, uma mini-reserva de um mês de gastos essenciais, fácil de pegar. É ela que impede voltar ao cartão no primeiro imprevisto enquanto a dívida está sendo atacada. Se a empresa oferece contrapartida na previdência (ela coloca junto quando você coloca), capturar essa contrapartida costuma valer muito — é retorno imediato sobre o que você aporta.',
+      'Terceiro, quitar dívida cara: toda dívida cujo custo passa do que uma aplicação segura rende depois do imposto. Rotativo e cheque especial vêm antes de qualquer investimento, sempre — nenhum investimento seguro rende centenas por cento ao ano. Antes de pagar, vale negociar desconto para quitar e comparar trocar por crédito mais barato, só se o custo total cair de verdade.',
+      'Quarto, completar a reserva da casa. Quinto, proteção se há dependentes. Só depois metas por prazo e aposentadoria com aporte automático. Percentuais de referência são heurística: em fase de dívida, quase toda a sobra vai para dívida e mini-reserva; estabilizando, guardar algo como 15% a 25% da renda líquida do casal já é ritmo forte. Quem ganha pouco e guarda 5% com constância está prosperando — a conta certa é pela meta e pelo prazo, não por percentual universal.',
+    ],
+    exemplo:
+      'Exemplo fictício: sobraram R$ 1.000 e há R$ 2.000 no rotativo. Investir os R$ 1.000 renderia pouco por mês; usar os R$ 1.000 para abater o rotativo corta um juro muitas vezes maior. O próximo real vai para a dívida.',
+    missao:
+      'Localizem em qual degrau a casa está hoje — mínimos, mini-reserva, dívida cara, reserva, proteção, metas — e decidam o destino da próxima sobra antes de ela chegar.',
+    fontes: [
+      'Banco Central e Tesouro Direto, orientações oficiais ao investidor (consultadas em 2026)',
+      'Lei 14.690/2023, teto de juros e encargos do rotativo',
+      'percentuais por fase: heurística de planejamento, não regra comprovada',
+    ],
+    quiz: [
+      pergunta(
+        'Com rotativo aberto e uma sobra no mês, para onde vai o próximo real?',
+        'Para sair do rotativo (depois dos mínimos e da mini-reserva), antes de investir.',
+        ['Para um investimento, para o rendimento compensar o juro.', 'Para uma meta de lazer, para manter a motivação.'],
+        'Nenhuma aplicação segura rende perto do que o rotativo cobra. Quitar é o "investimento" de maior retorno.',
+        2,
+      ),
+      pergunta(
+        'Para que serve a mini-reserva de um mês antes de atacar a dívida com tudo?',
+        'Para o primeiro imprevisto não empurrar o casal de volta ao cartão enquanto quita.',
+        ['Para render enquanto a dívida espera.', 'Ela não serve: todo real deve ir para a dívida, sem exceção.'],
+        'Sem um colchão mínimo, qualquer conserto urgente vira dívida nova e o plano desanda.',
+        1,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-reserva-da-casa',
+    titulo: 'Reserva da casa: um colchão só, calculado pelo gasto essencial',
+    resumo: 'A reserva é da casa, não dobrada por pessoa — e o tamanho depende de quantas rendas sustentam a família.',
+    nivelRecomendado: 2,
+    duracaoMin: 4,
+    conteudo: [
+      'Reserva de emergência do casal é um colchão só, da casa: gasto essencial mensal vezes o número de meses que vocês querem cobrir. Não é dobrada por pessoa, nem calculada sobre o salário — é sobre o que a casa precisa para continuar de pé: moradia, comida, contas, transporte, saúde.',
+      'Quantos meses? Heurística de planejamento, não lei: algo como 3 a 6 meses com duas rendas estáveis, e 6 a 12 meses com renda variável, autônoma ou única. Duas rendas em setores diferentes protegem mais; mesma empresa, filhos pequenos ou saúde frágil empurram para o topo da faixa.',
+      'Onde guardar: onde pega rápido, sem trava e sem oscilação — a facilidade de resgatar vale mais que render um pouco a mais. Reserva não é ação, fundo imobiliário, cripto, previdência nem dinheiro travado por carência. E FGTS não é reserva: o saque é restrito, então ele não socorre no imprevisto.',
+      'O teste do casal é perder uma renda: se um dos dois parar de ganhar por três meses, a reserva cobre a diferença entre o essencial e a renda que restou? É essa conta — e não um número mágico — que diz se a reserva está do tamanho certo.',
+    ],
+    exemplo:
+      'Exemplo fictício: gasto essencial de R$ 5.500 por mês. Reserva de seis meses são R$ 33.000. Guardando R$ 2.000 por mês, ela se forma em cerca de 15 a 17 meses — e depois o mesmo aporte vira meta e aposentadoria, sem mudar o padrão de vida.',
+    missao:
+      'Calculem o gasto essencial mensal da casa e escolham quantos meses querem cobrir. Façam o teste: se uma renda parar por três meses, quanto falta por mês?',
+    fontes: [
+      'Banco Central, orientação de guardar alguns meses de gastos em aplicação segura e de fácil acesso (consultada em 2026)',
+      'Tesouro Direto, orientação oficial sobre reserva (consultada em 2026)',
+      'faixas de meses: heurística de planejamento, adaptável à renda da casa',
+    ],
+    quiz: [
+      pergunta(
+        'Como se calcula a reserva da casa?',
+        'Gasto essencial mensal vezes os meses que o casal quer cobrir — um colchão só.',
+        ['Um salário inteiro para cada pessoa, somados.', '10% da renda, independente do gasto da casa.'],
+        'A reserva cobre o custo de manter a casa de pé, não o padrão de vida inteiro nem o salário.',
+        0,
+      ),
+      pergunta(
+        'FGTS conta como reserva de emergência?',
+        'Não: o saque é restrito, então ele não socorre no imprevisto do dia a dia.',
+        ['Sim: é dinheiro guardado no nome do trabalhador.', 'Sim, se o saldo passar de três salários.'],
+        'Reserva precisa estar disponível quando o imprevisto chega. Dinheiro travado não cumpre esse papel.',
+        2,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-protecao-e-filhos',
+    titulo: 'Proteção e filhos: segurar a renda antes de investir para a criança',
+    resumo: 'Seguro faz sentido quando alguém depende da renda; filho pede reserva e conta da queda de renda antes de investimento no nome dele.',
+    nivelRecomendado: 3,
+    duracaoMin: 4,
+    conteudo: [
+      'Seguro de vida e de invalidez protege renda, não é investimento. Ele faz sentido quando alguém depende do que você ganha — filhos, parceiro, pais — ou quando uma dívida ficaria para a família. Sem dependentes nem dívida que fique, tende a ser dispensável.',
+      'Quanto contratar não tem fórmula oficial. Um método defensável é o das necessidades: gasto mensal a repor vezes os anos de reorganização, mais dívidas e custos pontuais como educação, menos reservas e seguros que já existem. Réguas de mercado como "5 a 10 vezes a renda anual" são heurística editorial, não norma — usem como ponto de partida, não como verdade.',
+      'Filho muda o patamar de gasto e, por um tempo, a renda: licença, redução de jornada e creche são os itens que mais pesam. Antes de investir "para a criança", reforcem a reserva, mapeiem a queda de renda do período e o custo recorrente novo. Educação dos filhos não deve canibalizar reserva e aposentadoria dos pais: filho pode financiar a faculdade; pai não financia a própria aposentadoria.',
+      'Eventos de vida pedem revisão do combinado: filho, troca ou perda de emprego, doença, herança, compra de imóvel. Na revisão entram beneficiários de seguro e previdência e o acesso aos documentos — proteção que ninguém sabe onde está não protege.',
+    ],
+    exemplo:
+      'Exemplo fictício: família gasta R$ 4.000 essenciais por mês e quer 5 anos de reorganização se uma renda faltar: R$ 240.000, mais dívidas, menos a reserva que já existe. É essa conta — não um múltiplo mágico — que dimensiona a proteção.',
+    missao:
+      'Respondam juntos: se uma renda faltar, quem depende dela e por quanto tempo? Listem seguros e beneficiários atuais e confiram se os dois sabem onde estão os documentos.',
+    fontes: [
+      'método das necessidades para seguro de vida, referência de planejamento (consultada em 2026)',
+      'múltiplos de renda: heurística de mercado, sem fórmula oficial',
+    ],
+    quiz: [
+      pergunta(
+        'Quando seguro de vida faz mais sentido?',
+        'Quando alguém depende da renda de quem contrata, ou uma dívida ficaria para a família.',
+        ['Sempre, como investimento de longo prazo.', 'Só depois dos 60 anos.'],
+        'Seguro protege renda de quem depende dela. Sem dependentes, o prêmio tende a ser gasto sem função.',
+        1,
+      ),
+      pergunta(
+        'Antes de investir para o filho, o que vem primeiro?',
+        'Reserva da casa, conta da queda de renda na licença e aposentadoria dos pais em dia.',
+        ['Uma aplicação no nome da criança, o quanto antes.', 'Escola cara, mesmo financiada com dívida.'],
+        'A base dos pais é a proteção real do filho. Investir para ele com rotativo aberto é trocar segurança por aparência.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-aposentadoria-a-dois',
+    titulo: 'Aposentadoria a dois: a lacuna entre o INSS e a vida que vocês querem',
+    resumo: 'Planejar pela diferença entre a renda desejada e o benefício estimado dos dois — e quando o PGBL ajuda de verdade.',
+    nivelRecomendado: 3,
+    duracaoMin: 5,
+    conteudo: [
+      'Aposentadoria a dois se planeja pela lacuna: a renda mensal que vocês querem na aposentadoria menos o benefício estimado do INSS de cada um. É a lacuna, multiplicada pelos anos de aposentadoria, que diz quanto guardar — não um percentual mágico. E o horizonte é o de quem viver mais, não a média dos dois.',
+      'Discordar sobre "quanto basta" é o normal entre casais. Por isso a conta aberta ajuda mais que opinião: renda desejada, INSS estimado de cada um (dá para consultar no Meu INSS), patrimônio que já existe e aporte mensal possível. Heurística de esforço: guardar algo como 10% a 15% da renda líquida desde cedo, mais começando tarde — ajustem pela lacuna, não pela régua.',
+      'Investimento "do casal" é visão de conjunto, não necessariamente conta conjunta: títulos e previdência são por CPF, e o casal planeja como uma carteira só, executando no CPF de quem tem vantagem. Manter a contribuição ao INSS em dia, mesmo autônomo ou MEI, é proteção — invalidez, pensão e maternidade — não só aposentadoria.',
+      'Previdência privada: o PGBL permite deduzir até 12% da renda bruta tributável de quem declara o imposto de renda no modelo completo, e o imposto incide sobre o total no resgate. O VGBL não deduz e tributa só o rendimento. Regra prática: PGBL só ajuda quem declara completo, tem alíquota alta, contribui ao INSS e reinveste a restituição — e cada um usa o limite do próprio CPF. Taxa de administração alta come o benefício fiscal: comparem o fundo, não só o rótulo. Previdência não é reserva e não tem garantia do FGC.',
+    ],
+    exemplo:
+      'Exemplo fictício: o casal quer R$ 6.000 por mês na aposentadoria e estima R$ 3.500 somando os dois benefícios do INSS. A lacuna é R$ 2.500 por mês — é para cobrir ela que o aporte mensal existe.',
+    missao:
+      'Consultem a estimativa do INSS de cada um, combinem a renda mensal desejada e calculem a lacuna. Depois confiram: quem declara completo e poderia usar PGBL no próprio CPF?',
+    fontes: [
+      'Previc e Susep, órgãos do governo, regras de PGBL e VGBL (consultadas em 2026)',
+      'Fidelity (2024), pesquisa Couples & Money sobre discordância em aposentadoria',
+      'percentuais de esforço: heurística de planejamento, ajustável pela lacuna',
+    ],
+    quiz: [
+      pergunta(
+        'O que é a lacuna da aposentadoria do casal?',
+        'A renda mensal desejada menos o benefício estimado do INSS dos dois.',
+        ['A diferença entre os salários atuais dos dois.', 'O valor que falta para quitar o imóvel.'],
+        'É a lacuna que dimensiona o aporte: guardar sem saber o tamanho do buraco é chute.',
+        2,
+      ),
+      pergunta(
+        'Para quem o PGBL costuma valer a pena?',
+        'Quem declara o imposto no modelo completo, tem alíquota alta, contribui ao INSS e reinveste a restituição.',
+        ['Para todo mundo, porque deduz imposto.', 'Para quem declara no modelo simplificado.'],
+        'Sem declaração completa e alíquota alta, o benefício fiscal some — e taxa alta ainda come o rendimento.',
+        0,
+      ),
+    ],
+  }),
+  aulaCasal({
+    slug: 'casal-armadilhas',
+    titulo: 'Armadilhas do dinheiro a dois: o que evitar recomendar e fazer',
+    resumo: 'Conta conjunta como prova de amor, regra fechada como diagnóstico, investir com rotativo aberto e outras ciladas.',
+    nivelRecomendado: 2,
+    duracaoMin: 4,
+    conteudo: [
+      'Primeira armadilha: "conta conjunta ou não é casal de verdade". A evidência favorece juntar o comum, mas forçar com dívida escondida, vício ou coerção é perigoso — e namoro recente, sem vida comum, pode funcionar bem separado com rateio claro. Caminho gradual também é caminho.',
+      'Segunda: transformar transparência em vigilância e regra prática em diagnóstico moral. 50/30/20, "guarde 20% ou fracassou", espera mágica de 24 horas e seguro de "10 vezes a renda" são heurísticas — réguas de partida que precisam de adaptação à renda e à cidade de vocês, não notas de corte. Ranking de quem gastou mais e alerta a cada compra do parceiro medem obediência, não progresso.',
+      'Terceira: investir antes de quitar dívida cara — inclusive "investir para o filho" com rotativo aberto. E reserva no lugar errado: ação, cripto, previdência ou dinheiro travado não socorrem imprevisto. Antecipação de saque-aniversário do FGTS é empréstimo, não dinheiro grátis.',
+      'Quarta: produto misturado e promessa boa demais. Título de capitalização não é investimento, seguro "que investe" costuma cobrar caro pelas duas coisas, consórcio não é poupança, e ganho alto garantido é sinal de golpe. Some a isso um CFO e um passageiro: se só um sabe tudo, a casa está frágil. O antídoto de todas é o mesmo: combinado escrito, conta aberta e revisão na reunião.',
+    ],
+    exemplo:
+      'Exemplo fictício: casal guarda R$ 500 por mês "para o filho" enquanto paga rotativo sobre R$ 3.000. O juro da dívida cresce muito mais rápido que o investimento — a ordem certa quita primeiro e investe depois.',
+    missao:
+      'Passem pela lista juntos e marquem quais armadilhas já apareceram na casa de vocês. Escolham uma para desarmar neste mês e registrem na pauta da reunião.',
+    fontes: [
+      'Gladstone, Garbinsky e Mogilner (2022) e Serasa (2023), sobre juntar dinheiro e casais brasileiros',
+      'origem e limites da regra 50/30/20 (Warren e Tyagi, 2005) — heurística, não lei',
+    ],
+    quiz: [
+      pergunta(
+        'A regra 50/30/20 é o quê?',
+        'Uma heurística de partida, adaptável — não diagnóstico de sucesso ou fracasso do casal.',
+        ['Uma lei da matemática financeira que todos devem cumprir.', 'Uma recomendação oficial do Banco Central.'],
+        'Ela nasceu num livro de 2005, em outro país. Serve como direção, nunca como nota de corte.',
+        1,
+      ),
+      pergunta(
+        'Qual destas é armadilha clássica do casal?',
+        'Investir para o filho mantendo rotativo aberto no cartão.',
+        ['Ter dinheiro livre igual para os dois.', 'Revisar o combinado quando a renda muda.'],
+        'O juro do rotativo cresce muito mais que qualquer investimento seguro. Ordem importa: dívida cara primeiro.',
+        0,
+      ),
+    ],
+  }),
+]
+
 function nova(slug: string): Aula {
-  const aula = AULAS_ZERO_NOVAS.find((a) => a.slug === slug)
+  const aula = [...AULAS_ZERO_NOVAS, ...AULAS_CASAL_NOVAS].find((a) => a.slug === slug)
   if (!aula) throw new Error(`Aula nova não encontrada: ${slug}`)
   return aula
 }
@@ -634,8 +1082,23 @@ export const TRILHA_ZERO: ModuloZero[] = [
   {
     slug: 'casal-e-familia',
     titulo: 'Casal e família',
-    descricao: 'Combinados e divisão justa para o dinheiro não virar briga.',
-    aulas: [nova('zero-casal-conversa'), nova('zero-divisao-proporcional')],
+    descricao:
+      'Junto no comum, livre no individual: rateio justo, transparência sem vigilância, reunião curta e a ordem do próximo real para prosperar a dois.',
+    aulas: [
+      nova('zero-casal-conversa'),
+      nova('casal-junto-no-comum-livre-no-individual'),
+      nova('zero-divisao-proporcional'),
+      nova('casal-rateio-proporcional'),
+      nova('casal-dinheiro-livre'),
+      nova('casal-transparencia-sem-vigilancia'),
+      nova('casal-reuniao-20-minutos'),
+      nova('casal-divida-do-parceiro'),
+      nova('casal-ordem-do-proximo-real'),
+      nova('casal-reserva-da-casa'),
+      nova('casal-protecao-e-filhos'),
+      nova('casal-aposentadoria-a-dois'),
+      nova('casal-armadilhas'),
+    ],
   },
   {
     slug: 'salario-impostos-holerite',
@@ -657,3 +1120,36 @@ export const TRILHA_ZERO: ModuloZero[] = [
 ]
 
 export const TOTAL_AULAS_ZERO: number = TRILHA_ZERO.reduce((a, m) => a + m.aulas.length, 0)
+
+/** Slugs das aulas novas do módulo casal (modo zero), na ordem da trilha. */
+export const SLUGS_AULAS_CASAL_ZERO: string[] = AULAS_CASAL_NOVAS.map((a) => a.slug)
+
+export type MomentoCasal = 'divida-cara' | 'sem-reserva' | 'rateio-injusto' | 'sem-combinado'
+
+/**
+ * Aula do modo zero sugerida para cada momento do casal (ex.: a aba Casal e
+ * família sugere conforme o que está pegando). `principal` é a primeira
+ * leitura; `tambem` são as seguintes do mesmo momento. Só slugs — quem
+ * decide o momento e renderiza é a tela.
+ */
+export const SUGESTAO_AULA_CASAL_POR_MOMENTO: Record<
+  MomentoCasal,
+  { principal: string; tambem: string[] }
+> = {
+  'divida-cara': {
+    principal: 'casal-ordem-do-proximo-real',
+    tambem: ['casal-divida-do-parceiro', 'casal-armadilhas'],
+  },
+  'sem-reserva': {
+    principal: 'casal-reserva-da-casa',
+    tambem: ['casal-ordem-do-proximo-real', 'casal-protecao-e-filhos'],
+  },
+  'rateio-injusto': {
+    principal: 'casal-rateio-proporcional',
+    tambem: ['zero-divisao-proporcional', 'casal-dinheiro-livre'],
+  },
+  'sem-combinado': {
+    principal: 'casal-junto-no-comum-livre-no-individual',
+    tambem: ['zero-casal-conversa', 'casal-transparencia-sem-vigilancia', 'casal-reuniao-20-minutos'],
+  },
+}

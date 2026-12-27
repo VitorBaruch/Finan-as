@@ -6,10 +6,20 @@ import {
   montarResumoCasaAcademia,
   ordenarTrilhaCasa,
   simularAulaCasa,
+  SUGESTAO_AULA_CASA_CASAL_POR_MOMENTO,
   type EntradaResumoCasa,
 } from '../academiaPersonalizada'
-import { AULAS, TOTAL_AULAS_ZERO, TRILHA_ZERO } from '../academiaConteudo'
+import {
+  AULAS,
+  encontrarAula,
+  SLUGS_AULAS_CASAL_ZERO,
+  SUGESTAO_AULA_CASAL_POR_MOMENTO,
+  TOTAL_AULAS_ZERO,
+  TRILHA_ZERO,
+} from '../academiaConteudo'
 import { calcularProgressoAcademia } from '../academiaProgresso'
+import { obterMissaoCfo } from '../academiaMissoes'
+import { calcularSelosCfo } from '../academiaSelos'
 import type { Categoria, ContaFinanceira, Lancamento } from '../types'
 
 const hoje = new Date(2026, 11, 25) // 25/12/2026
@@ -267,5 +277,192 @@ describe('calcularProgressoAcademia', () => {
     )
     expect(completo.percentualZero).toBe(100)
     expect(completo.certificadoZero).toBe(true)
+  })
+})
+
+describe('módulo casal no modo zero', () => {
+  const modulo = TRILHA_ZERO.find((m) => m.slug === 'casal-e-familia')!
+
+  it('mantém módulo e slugs antigos e adiciona as 11 aulas novas', () => {
+    expect(modulo).toBeDefined()
+    const slugs = modulo.aulas.map((a) => a.slug)
+    expect(slugs).toContain('zero-casal-conversa')
+    expect(slugs).toContain('zero-divisao-proporcional')
+    expect(SLUGS_AULAS_CASAL_ZERO).toHaveLength(11)
+    for (const slug of SLUGS_AULAS_CASAL_ZERO) {
+      expect(slugs).toContain(slug)
+      expect(encontrarAula(slug)?.slug).toBe(slug)
+    }
+    expect(new Set(slugs).size).toBe(slugs.length)
+  })
+
+  it('cada aula nova tem quiz com explicação, missão, fontes sem URL e exemplo fictício', () => {
+    for (const slug of SLUGS_AULAS_CASAL_ZERO) {
+      const aula = encontrarAula(slug)!
+      expect(aula.quiz?.length).toBeGreaterThanOrEqual(2)
+      for (const q of aula.quiz!) {
+        expect(q.opcoes).toHaveLength(3)
+        expect(q.explicacao.length).toBeGreaterThan(10)
+        expect(q.respostaCorreta).toBeGreaterThanOrEqual(0)
+        expect(q.respostaCorreta).toBeLessThan(3)
+      }
+      expect(aula.missao).toBeTruthy()
+      expect(aula.fontes?.length).toBeGreaterThan(0)
+      const texto = aula.conteudo.join(' ')
+      expect(texto).toContain('Missão prática a dois:')
+      expect(texto).toContain('De onde vem isso:')
+      expect(texto).not.toMatch(/https?:\/\//)
+      expect(aula.exemplo?.startsWith('Exemplo fictício:')).toBe(true)
+    }
+  })
+
+  it('heurísticas são rotuladas como heurística', () => {
+    for (const slug of [
+      'casal-dinheiro-livre',
+      'casal-reuniao-20-minutos',
+      'casal-reserva-da-casa',
+      'casal-aposentadoria-a-dois',
+      'casal-armadilhas',
+    ]) {
+      expect(encontrarAula(slug)!.conteudo.join(' ').toLowerCase()).toContain('heurística')
+    }
+  })
+
+  it('sugestão por momento aponta para slugs existentes nos dois modos', () => {
+    const slugsZero = new Set(TRILHA_ZERO.flatMap((m) => m.aulas.map((a) => a.slug)))
+    for (const sugestao of Object.values(SUGESTAO_AULA_CASAL_POR_MOMENTO)) {
+      expect(slugsZero.has(sugestao.principal)).toBe(true)
+      for (const slug of sugestao.tambem) expect(slugsZero.has(slug)).toBe(true)
+    }
+    const slugsCasa = new Set(gerarAulasCasa(casaVermelha()).map((a) => a.slug))
+    for (const sugestao of Object.values(SUGESTAO_AULA_CASA_CASAL_POR_MOMENTO)) {
+      expect(slugsCasa.has(sugestao.principal)).toBe(true)
+      for (const slug of sugestao.tambem) expect(slugsCasa.has(slug)).toBe(true)
+    }
+  })
+
+  it('missões do módulo casal existem e não fingem combinado verificado', () => {
+    const contexto = {
+      contas: [conta, cartao],
+      lancamentos: [],
+      metas: [],
+      orcamentos: [],
+      itensPatrimoniais: [],
+      simulacoesSalvas: [],
+      nivelAtual: null,
+    }
+    for (const slug of SLUGS_AULAS_CASAL_ZERO) {
+      const missao = obterMissaoCfo(slug, contexto)
+      expect(missao, slug).not.toBeNull()
+      expect(missao!.cta.to.startsWith('/')).toBe(true)
+    }
+    // Sem dívida/reserva nos dados, essas missões podem estar resolvidas;
+    // combinado/reunião nunca são inferidos dos dados.
+    expect(obterMissaoCfo('casal-reuniao-20-minutos', contexto)!.resolvida).toBe(false)
+    expect(obterMissaoCfo('casal-divida-do-parceiro', contexto)!.resolvida).toBe(true)
+  })
+
+  it('selo do casal exige o módulo inteiro, sem quebrar os selos antigos', () => {
+    const todos = new Set(modulo.aulas.map((a) => a.slug))
+    const selos = calcularSelosCfo(todos)
+    expect(selos.find((s) => s.id === 'casal-que-prospera-junto')!.conquistado).toBe(true)
+    expect(selos.map((s) => s.id)).toContain('cacador-de-juros')
+    const quase = new Set([...todos].slice(1))
+    expect(
+      calcularSelosCfo(quase).find((s) => s.id === 'casal-que-prospera-junto')!.conquistado,
+    ).toBe(false)
+  })
+})
+
+describe('aulas de casal no modo Sua casa', () => {
+  it('gera as 4 aulas novas com missão compartilhada e fontes', () => {
+    const aulas = gerarAulasCasa(casaVermelha())
+    for (const slug of [
+      'casa-casal-proximo-real',
+      'casa-casal-reserva-da-casa',
+      'casa-casal-rateio',
+      'casa-casal-combinado-e-reuniao',
+    ]) {
+      const aula = aulas.find((a) => a.slug === slug)!
+      expect(aula, slug).toBeDefined()
+      expect(aula.missao.compartilhada).toBe(true)
+      expect(aula.fontes?.length).toBeGreaterThan(0)
+      expect(aula.conteudo.join(' ')).not.toMatch(/https?:\/\//)
+    }
+    // Slugs antigos continuam.
+    expect(aulas.map((a) => a.slug)).toContain('casa-casal-divisao')
+    expect(new Set(aulas.map((a) => a.slug)).size).toBe(aulas.length)
+  })
+
+  it('próximo real usa dívida/fatura reais e aponta o degrau', () => {
+    const aula = gerarAulasCasa(casaVermelha()).find((a) => a.slug === 'casa-casal-proximo-real')!
+    const texto = aula.conteudo.join(' ')
+    expect(texto).toContain('mínimos em dia') // há conta vencida na casa vermelha
+    expect(aula.numeros.some((n) => n.valor.includes('1.800'))).toBe(true) // fatura real
+  })
+
+  it('rateio proporcional calculado das receitas lançadas dos dois', () => {
+    const r = montarResumoCasaAcademia(
+      entrada({
+        lancamentos: [
+          lanc({ data: '2026-12-05', valor: 6000, tipo: 'receita', titular: 'Ana' }),
+          lanc({ data: '2026-12-05', valor: 4000, tipo: 'receita', titular: 'Bruno' }),
+          lanc({ data: '2026-12-10', valor: 5000, titular: 'Casal' }),
+          lanc({ data: '2026-12-11', valor: 300, titular: 'Ana' }),
+        ],
+      }),
+    )
+    expect(r.casal?.gastoCompartilhadoMes).toBe(5000)
+    expect(r.casal?.rateioProporcional).toEqual([
+      { nome: 'Ana', percentual: 60, valor: 3000 },
+      { nome: 'Bruno', percentual: 40, valor: 2000 },
+    ])
+    const aula = gerarAulasCasa(r).find((a) => a.slug === 'casa-casal-rateio')!
+    expect(aula.conteudo.join(' ')).toContain('Ana')
+    expect(aula.numeros.some((n) => n.rotulo.includes('Ana') && n.valor.includes('3.000'))).toBe(true)
+  })
+
+  it('sem duas receitas lançadas, rateio é null e a aula não inventa divisão', () => {
+    const r = montarResumoCasaAcademia(
+      entrada({
+        lancamentos: [
+          lanc({ data: '2026-12-05', valor: 6000, tipo: 'receita', titular: 'Ana' }),
+          lanc({ data: '2026-12-10', valor: 5000, titular: 'Casal' }),
+        ],
+      }),
+    )
+    expect(r.casal?.rateioProporcional).toBeNull()
+    const aula = gerarAulasCasa(r).find((a) => a.slug === 'casa-casal-rateio')!
+    expect(aula.conteudo.join(' ')).toContain('não inventa renda nem divisão')
+  })
+
+  it('reserva da casa deriva alvo do custo mensal do fôlego, sem base não inventa', () => {
+    const r = montarResumoCasaAcademia(
+      entrada({
+        contas: [{ ...conta, saldoInicial: 6000 }],
+        lancamentos: [
+          lanc({ data: '2026-11-10', valor: 1500, categoriaId: 10 }),
+          lanc({ data: '2026-12-05', valor: 4000, tipo: 'receita', categoriaId: 20 }),
+        ],
+      }),
+    )
+    expect(r.custoMesFolego).not.toBeNull()
+    const aula = gerarAulasCasa(r).find((a) => a.slug === 'casa-casal-reserva-da-casa')!
+    expect(aula.numeros.some((n) => n.rotulo === 'Três meses' && n.valor !== 'Sem dado ainda')).toBe(true)
+
+    const semBase = gerarAulasCasa(montarResumoCasaAcademia(entrada())).find(
+      (a) => a.slug === 'casa-casal-reserva-da-casa',
+    )!
+    expect(semBase.numeros.every((n) => n.valor === 'Sem dado ainda')).toBe(true)
+    expect(semBase.conteudo.join(' ')).not.toMatch(/R\$\s?\d/)
+  })
+
+  it('combinado rotula dinheiro livre como heurística com a renda real', () => {
+    const aula = gerarAulasCasa(casaVermelha()).find(
+      (a) => a.slug === 'casa-casal-combinado-e-reuniao',
+    )!
+    const texto = aula.conteudo.join(' ')
+    expect(texto.toLowerCase()).toContain('heurística')
+    expect(texto).toContain('20 minutos')
   })
 })

@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import clsx from 'clsx'
 import { Card } from '../../components/ui'
 import FamiliaCard from '../../components/FamiliaCard'
+import CasalProsperar from './CasalProsperar'
 import { salvarModoGestao, useModoGestao } from '../../cloud/preferenciasCasalFamilia'
 import { db } from '../../db/db'
 import {
@@ -516,6 +517,13 @@ export default function Casal() {
           Editar titulares em Configurações
         </Link>
       </Card>
+
+      <CasalProsperar
+        titulares={titulares}
+        rendas={Object.fromEntries(resumoMes.filter((r) => !r.compartilhado).map((r) => [r.titular, r.entrou]))}
+        despesasComuns={totalContasCasa}
+        mes={mes}
+      />
 
       <div className="mt-4">
         <FamiliaCard />

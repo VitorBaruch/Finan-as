@@ -53,6 +53,7 @@ describe('mapeamento Dexie <-> Supabase', () => {
       titulares: { id: 1, nome: 'Vitor Baruch', principal: true },
       empresas_trabalho: { id: 1, nome: 'LTA Transportes', cargo: 'Auxiliar Administrativo de Expedição', inicio: '2026-12-21', atual: true, ajustes: { salarioBase: 2260.33, diaAdiantamento: 30, diaSalario: 15 } },
       preferencias_usuario: { id: 1, chave: 'seguranca', valor: { emailMensal: true } },
+      casal_prosperar: { id: 1, dados: { constituicoes: [], reservaAtual: 1000 } },
       plano_dividas: { id: 1, dados: { dividasManuais: [], reservaMensal: 500, estrategia: 'avalanche', aporteExtraMensal: 800, aporteUnico: 0, aporteUnicoMes: 1, excluidas: [], taxasOverride: {}, essenciaisDispensadas: [], pagamentos: [] } },
     }
     for (const tabela of ORDEM_TABELAS) {

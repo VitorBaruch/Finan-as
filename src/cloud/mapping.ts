@@ -10,6 +10,7 @@ import type {
   TitularCadastro,
 } from '../domain/types'
 import type { EstadoPlanoDividas } from '../domain/planejadorDividas'
+import type { EstadoCasalProsperar } from '../domain/casalProsperarEstado'
 import type {
   AjustesTrabalho,
   EmpresaTrabalho,
@@ -48,6 +49,7 @@ export type TabelaNuvem =
   | 'empresas_trabalho'
   | 'preferencias_usuario'
   | 'plano_dividas'
+  | 'casal_prosperar'
 
 /** Ordem de envio/download respeitando as FKs remotas (categorias e contas primeiro). */
 export const ORDEM_TABELAS: TabelaNuvem[] = [
@@ -70,6 +72,7 @@ export const ORDEM_TABELAS: TabelaNuvem[] = [
   'ponto_pagamentos',
   // Planejador de Dívidas: linha única com o estado em jsonb, sem FK.
   'plano_dividas',
+  'casal_prosperar',
 ]
 
 /** Nome da tabela correspondente no Dexie. */
@@ -90,6 +93,7 @@ export const TABELA_LOCAL: Record<TabelaNuvem, string> = {
   empresas_trabalho: 'empresasTrabalho',
   preferencias_usuario: 'preferenciasUsuario',
   plano_dividas: 'planoDividas',
+  casal_prosperar: 'casalProsperar',
 }
 
 type Linha = Record<string, unknown>
@@ -214,6 +218,10 @@ export function paraRemoto(tabela: TabelaNuvem, local: Linha, userId: string): L
       const plano = local as unknown as { dados: EstadoPlanoDividas }
       return { ...base, dados: plano.dados }
     }
+    case 'casal_prosperar': {
+      const casal = local as unknown as { dados: EstadoCasalProsperar }
+      return { ...base, dados: casal.dados }
+    }
     case 'ponto_pagamentos': {
       const pg = local as unknown as PagamentoConfirmado
       return {
@@ -321,6 +329,8 @@ export function paraLocal(tabela: TabelaNuvem, remoto: Linha): Linha {
       return { id, chave: remoto.chave, valor: (remoto.valor as Record<string, unknown>) ?? {} }
     case 'plano_dividas':
       return { id, dados: (remoto.dados as EstadoPlanoDividas) ?? {} }
+    case 'casal_prosperar':
+      return { id, dados: (remoto.dados as EstadoCasalProsperar) ?? {} }
     case 'ponto_pagamentos':
       return {
         id, empresaId: remoto.empresa_id == null ? undefined : num(remoto.empresa_id),

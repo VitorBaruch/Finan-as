@@ -9,7 +9,7 @@ import type {
 import { calcularFolego } from './folego'
 import { calcularLivrePorDia } from './livrePorDia'
 import { calcularProgressoOrcamentos } from './orcamento'
-import { calcularDRE, calcularProgressoMeta, saldoConta } from './reports'
+import { calcularDRE, calcularProgressoMeta, saldoConta, titularEfetivo, TITULAR_CASAL } from './reports'
 import { chaveMes, formatBRL, hojeISO } from './format'
 import { arredondarCentavos } from './dinheiro'
 
@@ -58,6 +58,36 @@ export interface ResumoCasaAcademia {
   dividasTotal: number
   /** % da receita do mês que sobrou. `null` sem receita no mês. */
   taxaPoupanca: number | null
+  /**
+   * Custo mensal usado no cálculo do fôlego (média essencial ou tetos).
+   * `null` sem base estimável. Opcional para não quebrar quem já monta o
+   * resumo fora daqui; `montarResumoCasaAcademia` sempre preenche.
+   */
+  custoMesFolego?: number | null
+  /** Números do casal no mês, só do que está lançado. `null` sem dados. */
+  casal?: ResumoCasalAcademia | null
+}
+
+export interface PessoaResumoAcademia {
+  nome: string
+  /** Receitas realizadas do mês lançadas no nome da pessoa. */
+  entrouMes: number
+  /** Despesas realizadas do mês lançadas no nome da pessoa. */
+  pagouMes: number
+}
+
+export interface ResumoCasalAcademia {
+  /** Pessoas identificadas por titular (o titular especial "Casal" fica fora). */
+  pessoas: PessoaResumoAcademia[]
+  /** Despesas realizadas do mês no titular compartilhado ("Casal"). */
+  gastoCompartilhadoMes: number
+  /**
+   * Rateio proporcional do gasto compartilhado pelas receitas lançadas no
+   * mês, só quando há exatamente duas pessoas com receita lançada e gasto
+   * compartilhado maior que zero. Fora disso é `null` — não inventamos
+   * renda nem divisão para preencher a aula.
+   */
+  rateioProporcional: { nome: string; percentual: number; valor: number }[] | null
 }
 
 export interface EntradaResumoCasa {
@@ -89,6 +119,8 @@ export interface AulaPersonalizada {
   conteudo: string[]
   numeros: { rotulo: string; valor: string; detalhe?: string }[]
   missao: MissaoAulaCasa
+  /** Fontes em linguagem simples (nome + ano, sem URL longa), quando a aula ensina regra de fora. */
+  fontes?: string[]
   simulador?: {
     tipo: TipoSimuladorAula
     titulo: string
@@ -163,6 +195,8 @@ export function montarResumoCasaAcademia(e: EntradaResumoCasa): ResumoCasaAcadem
       reservaPercentual: null,
       dividasTotal: 0,
       taxaPoupanca: null,
+      custoMesFolego: null,
+      casal: null,
     }
   }
 
@@ -218,6 +252,46 @@ export function montarResumoCasaAcademia(e: EntradaResumoCasa): ResumoCasaAcadem
     e.contas.length > 0
       ? arredondarCentavos(calcularLivrePorDia(e.contas, e.lancamentos, hoje).livrePorDia)
       : null
+
+  // Casal no mês: só lançamento realizado do mês corrente, pelo titular
+  // efetivo. "Casal" é o compartilhado, não uma pessoa. Sem duas pessoas
+  // com receita lançada, não há rateio calculado — a aula orienta lançar.
+  const porPessoa = new Map<string, PessoaResumoAcademia>()
+  let gastoCompartilhadoMes = 0
+  for (const l of e.lancamentos) {
+    if (l.status !== 'realizado' || chaveMes(l.data) !== mesAtual) continue
+    const titular = titularEfetivo(l, e.contas).trim()
+    if (!titular || titular.toLowerCase() === TITULAR_CASAL.toLowerCase()) {
+      if (l.tipo === 'despesa') gastoCompartilhadoMes += l.valor
+      continue
+    }
+    const pessoa = porPessoa.get(titular) ?? { nome: titular, entrouMes: 0, pagouMes: 0 }
+    if (l.tipo === 'receita') pessoa.entrouMes += l.valor
+    else if (l.tipo === 'despesa') pessoa.pagouMes += l.valor
+    porPessoa.set(titular, pessoa)
+  }
+  const pessoas = [...porPessoa.values()]
+    .map((p) => ({
+      nome: p.nome,
+      entrouMes: arredondarCentavos(p.entrouMes),
+      pagouMes: arredondarCentavos(p.pagouMes),
+    }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  gastoCompartilhadoMes = arredondarCentavos(gastoCompartilhadoMes)
+  const comReceita = pessoas.filter((p) => p.entrouMes > 0)
+  const rateioProporcional =
+    pessoas.length === 2 && comReceita.length === 2 && gastoCompartilhadoMes > 0
+      ? pessoas.map((p) => {
+          const percentual =
+            Math.round((p.entrouMes / (pessoas[0].entrouMes + pessoas[1].entrouMes)) * 1000) / 10
+          return {
+            nome: p.nome,
+            percentual,
+            valor: arredondarCentavos((gastoCompartilhadoMes * percentual) / 100),
+          }
+        })
+      : null
+  const casal: ResumoCasalAcademia = { pessoas, gastoCompartilhadoMes, rateioProporcional }
 
   // Nota 0–10: começa em 10 e desconta pelo que aperta, com motivo escrito.
   let nota = 10
@@ -303,6 +377,8 @@ export function montarResumoCasaAcademia(e: EntradaResumoCasa): ResumoCasaAcadem
     reservaPercentual,
     dividasTotal,
     taxaPoupanca,
+    custoMesFolego: folego.custoMes > 0 ? arredondarCentavos(folego.custoMes) : null,
+    casal,
   }
 }
 
@@ -319,6 +395,28 @@ export function gerarAulasCasa(r: ResumoCasaAcademia): AulaPersonalizada[] {
 
   const orientaLancar =
     'Sem lançamento, a Academia não enxerga a casa — e não inventa número. Importe o extrato do banco ou lance o salário e as contas do mês; aí esta aula passa a usar os seus valores de verdade.'
+
+  // Casal: números só do que está lançado (ver montarResumoCasaAcademia).
+  const casal = r.casal ?? null
+  const pessoas = casal?.pessoas ?? []
+  const rateio = casal?.rateioProporcional ?? null
+  const custoMes = r.custoMesFolego ?? null
+  const emFaseDeDivida = r.faturaCartao > 0 || r.vencidasQtd > 0
+  // Heurística rotulada na aula: dinheiro livre somando os dois.
+  const livreFaixa = emFaseDeDivida ? [0.03, 0.05] : [0.05, 0.1]
+  const livreSugerido =
+    r.rendaReferencia > 0
+      ? livreFaixa.map((f) => arredondarCentavos(r.rendaReferencia * f))
+      : null
+  const proximoDegrau = semDados
+    ? null
+    : r.vencidasQtd > 0
+      ? 'mínimos em dia'
+      : r.faturaCartao > 0
+        ? 'dívida cara'
+        : r.reservaPercentual == null || r.reservaPercentual < 100
+          ? 'reserva da casa'
+          : 'metas e aposentadoria'
 
   return [
     {
@@ -590,6 +688,210 @@ export function gerarAulasCasa(r: ResumoCasaAcademia): AulaPersonalizada[] {
         ctaTo: '/casal',
         compartilhada: true,
       },
+      fontes: ['Código Civil, artigo 1.568: contribuição na proporção dos rendimentos'],
+    },
+    {
+      slug: 'casa-casal-proximo-real',
+      titulo: 'O próximo real do casal: para onde vai a sobra de vocês',
+      resumo: 'A ordem prática com os números da casa: mínimos, mini-reserva, dívida cara, reserva, proteção e metas.',
+      tema: 'casal-dividas',
+      conteudo: [
+        'Quando sobra dinheiro, o destino certo depende do degrau em que a casa está: essenciais e mínimos em dia, mini-reserva de um mês, dívida cara, reserva completa, proteção, metas e aposentadoria. Pular degrau é o erro clássico — investir com rotativo aberto, por exemplo, rende muito menos do que o juro cobra.',
+        semDados
+          ? orientaLancar
+          : `Nos números de vocês hoje: contas vencidas somam ${formatBRL(r.vencidasValor)} (${r.vencidasQtd}), a fatura em aberto do cartão é ${formatBRL(r.faturaCartao)}, as dívidas conhecidas somam ${formatBRL(r.dividasTotal)} e a reserva está ${r.reservaPercentual == null ? 'sem meta cadastrada' : `em ${percentual(r.reservaPercentual)} da meta`}. Pelo degrau atual, o próximo real vai para: ${proximoDegrau}.`,
+        'Dívida do parceiro entra nessa conta como problema do fluxo da casa, sem emprestar nome nem passar a dívida para o CPF do outro: inventário sem julgamento, ataque à de juro maior, teto de ajuda do dinheiro comum e travas até acabar.',
+        'De onde vem isso: Banco Central e Tesouro Direto, orientações oficiais ao investidor (consultadas em 2026); Serasa (2023), pesquisa com casais brasileiros.',
+      ],
+      numeros: [
+        numeroOuSemDado('Fatura em aberto', semDados ? null : formatBRL(r.faturaCartao)),
+        numeroOuSemDado(
+          'Contas vencidas',
+          semDados ? null : `${r.vencidasQtd} (${formatBRL(r.vencidasValor)})`,
+        ),
+        numeroOuSemDado('Dívidas no total', semDados ? null : formatBRL(r.dividasTotal)),
+        numeroOuSemDado(
+          'Reserva guardada',
+          r.reservaPercentual == null ? null : percentual(r.reservaPercentual),
+          'Da meta cadastrada',
+        ),
+        numeroOuSemDado('Próximo degrau', proximoDegrau, 'Para onde vai a próxima sobra'),
+      ],
+      missao: {
+        id: 'casa-casal-proximo-real-decidir',
+        texto:
+          proximoDegrau === 'dívida cara' || proximoDegrau === 'mínimos em dia'
+            ? 'Juntos, montem o plano de ataque à dívida mais cara: valor fixo por mês, teto de ajuda do comum e travas combinadas.'
+            : 'Juntos, decidam o destino da próxima sobra pelo degrau atual e registrem o combinado.',
+        ctaLabel:
+          proximoDegrau === 'dívida cara' || proximoDegrau === 'mínimos em dia'
+            ? 'Abrir planejador de dívidas'
+            : 'Ver metas',
+        ctaTo:
+          proximoDegrau === 'dívida cara' || proximoDegrau === 'mínimos em dia'
+            ? '/planejador-dividas'
+            : '/metas',
+        compartilhada: true,
+      },
+      fontes: [
+        'Banco Central e Tesouro Direto, orientações oficiais (consultadas em 2026)',
+        'Serasa (2023), pesquisa com casais brasileiros',
+      ],
+      simulador: {
+        tipo: 'quitar-cartao',
+        titulo: 'E se pagarem um valor fixo por mês na dívida?',
+        rotuloValor: 'Pagamento por mês (R$)',
+        valorInicial: quitarSugerido,
+        min: 50,
+        max: 5000,
+        passo: 50,
+      },
+    },
+    {
+      slug: 'casa-casal-reserva-da-casa',
+      titulo: 'Reserva da casa de vocês: quanto é um mês, três meses, seis meses',
+      resumo: 'Um colchão só para a casa, calculado pelo custo de vida que o fôlego já estima — e o teste de perder uma renda.',
+      tema: 'casal-reserva',
+      conteudo: [
+        'A reserva do casal é uma só, da casa: gasto essencial mensal vezes os meses que vocês querem cobrir. Não é dobrada por pessoa. Heurística de planejamento: 3 a 6 meses com duas rendas estáveis, 6 a 12 com renda variável ou única.',
+        semDados || custoMes == null
+          ? 'Ainda não dá para estimar o custo mensal essencial da casa com o que está lançado — e sem essa base, qualquer alvo de reserva seria chute. Lancem os gastos essenciais ou os tetos de orçamento e esta aula passa a mostrar o alvo com os números de vocês.'
+          : `O custo mensal que o fôlego usa para a casa de vocês é ${formatBRL(custoMes)}. Então um mês de reserva é ${formatBRL(custoMes)}, três meses são ${formatBRL(custoMes * 3)} e seis meses são ${formatBRL(custoMes * 6)}. Hoje o fôlego é de ${diasTexto(r.folegoDias)}${r.reservaPercentual == null ? ' e ainda não há meta de reserva cadastrada' : ` e a reserva está em ${percentual(r.reservaPercentual)} da meta`}.`,
+        'O teste do casal: se uma renda parar por três meses, a reserva cobre a diferença entre o essencial e a renda que restou? Guardem onde pega rápido, sem trava — reserva não é investimento de risco nem FGTS, cujo saque é restrito.',
+        'De onde vem isso: Banco Central, orientação de guardar alguns meses de gastos com fácil acesso (consultada em 2026); faixas de meses são heurística de planejamento.',
+      ],
+      numeros: [
+        numeroOuSemDado(
+          'Custo mensal da casa',
+          custoMes == null ? null : formatBRL(custoMes),
+          'Base do cálculo do fôlego',
+        ),
+        numeroOuSemDado('Um mês de reserva', custoMes == null ? null : formatBRL(custoMes)),
+        numeroOuSemDado('Três meses', custoMes == null ? null : formatBRL(custoMes * 3)),
+        numeroOuSemDado('Seis meses', custoMes == null ? null : formatBRL(custoMes * 6)),
+        numeroOuSemDado('Fôlego hoje', r.folegoDias == null ? null : diasTexto(r.folegoDias)),
+      ],
+      missao: {
+        id: 'casa-casal-reserva-alvo',
+        texto:
+          r.reservaPercentual == null
+            ? 'Juntos, criem a meta de reserva com o primeiro alvo de um mês de custo da casa.'
+            : 'Juntos, confiram a meta de reserva contra o custo mensal atual e o teste de perder uma renda.',
+        ctaLabel: 'Ver metas',
+        ctaTo: '/metas',
+        compartilhada: true,
+      },
+      fontes: [
+        'Banco Central, orientação sobre reserva (consultada em 2026)',
+        'faixas de meses: heurística de planejamento',
+      ],
+      simulador: {
+        tipo: 'guardar-mes',
+        titulo: 'E se guardarem um valor fixo por mês?',
+        rotuloValor: 'Guardar por mês (R$)',
+        valorInicial: guardarSugerido,
+        min: 25,
+        max: 5000,
+        passo: 25,
+      },
+    },
+    {
+      slug: 'casa-casal-rateio',
+      titulo: 'Rateio de vocês neste mês: quem entrou, quem pagou, o que é comum',
+      resumo: 'Com os titulares lançados, a conta proporcional do gasto compartilhado — sem inventar renda de ninguém.',
+      tema: 'casal-rateio',
+      conteudo: [
+        'Rateio proporcional é cada um contribuir com a mesma fatia da própria renda para a despesa comum. Meio a meio só é neutro quando as rendas são parecidas; com rendas diferentes, pesa mais para quem ganha menos.',
+        semDados
+          ? orientaLancar
+          : pessoas.length === 0
+            ? `Este mês o gasto compartilhado lançado é ${formatBRL(casal?.gastoCompartilhadoMes ?? 0)}, mas nenhum lançamento está no nome de uma pessoa — está tudo como "Casal". Sem titular por pessoa, não dá para calcular rateio nem acerto: cadastrem o titular das contas e dos lançamentos de cada um.`
+            : rateio
+              ? `Com as receitas lançadas neste mês até agora (${pessoas.map((p) => `${p.nome}: ${formatBRL(p.entrouMes)}`).join('; ')}), o gasto compartilhado de ${formatBRL(casal!.gastoCompartilhadoMes)} dividido proporcionalmente fica: ${rateio.map((parte) => `${parte.nome} ${formatBRL(parte.valor)} (${percentual(parte.percentual)})`).join('; ')}. É a mesma fatia da renda dos dois — confira se a receita do mês já entrou toda antes de fechar o acerto.`
+              : `Pessoas identificadas neste mês: ${pessoas.map((p) => `${p.nome} (entrou ${formatBRL(p.entrouMes)}, pagou ${formatBRL(p.pagouMes)})`).join('; ')}. O gasto compartilhado lançado é ${formatBRL(casal?.gastoCompartilhadoMes ?? 0)}. Ainda não dá para calcular o rateio proporcional: ele precisa de exatamente duas pessoas com receita lançada no mês e gasto compartilhado maior que zero — sem isso, a Academia não inventa renda nem divisão.`,
+        'Se um dos dois reduziu a renda para cuidar de filhos ou dos pais, o proporcional sozinho pune duas vezes: combinem compensação do dinheiro comum para a reserva e a previdência de quem cuida. E o dinheiro livre, esse sim, igual para os dois.',
+        'De onde vem isso: Código Civil, artigo 1.568 (contribuição na proporção dos rendimentos); Gladstone, Garbinsky e Mogilner (2022), estudo sobre juntar o dinheiro do casal.',
+      ],
+      numeros: [
+        numeroOuSemDado(
+          'Gasto compartilhado no mês',
+          semDados || casal == null ? null : formatBRL(casal.gastoCompartilhadoMes),
+          'Lançado no titular "Casal"',
+        ),
+        ...pessoas.map((p) =>
+          numeroOuSemDado(
+            `${p.nome}: entrou / pagou`,
+            `${formatBRL(p.entrouMes)} / ${formatBRL(p.pagouMes)}`,
+            'Receitas e despesas realizadas do mês no nome dela(e)',
+          ),
+        ),
+        ...(rateio ?? []).map((parte) =>
+          numeroOuSemDado(
+            `Parte proporcional de ${parte.nome}`,
+            formatBRL(parte.valor),
+            `${percentual(parte.percentual)} do gasto compartilhado`,
+          ),
+        ),
+      ],
+      missao: {
+        id: 'casa-casal-rateio-conferir',
+        texto:
+          rateio != null
+            ? 'Juntos, confiram o acerto do mês contra o rateio proporcional e combinem a regra do próximo mês.'
+            : 'Juntos, confiram os titulares de contas e lançamentos e lancem a receita de cada um para o rateio aparecer.',
+        ctaLabel: 'Ver divisão e acerto',
+        ctaTo: '/casal',
+        compartilhada: true,
+      },
+      fontes: [
+        'Código Civil, artigo 1.568',
+        'Gladstone, Garbinsky e Mogilner (2022)',
+      ],
+    },
+    {
+      slug: 'casa-casal-combinado-e-reuniao',
+      titulo: 'Combinado e reunião de 20 minutos, com a pauta da casa de vocês',
+      resumo: 'Junto no comum, livre no individual — e uma pauta curta montada com os números reais do mês.',
+      tema: 'casal-combinado',
+      conteudo: [
+        'O desenho que a pesquisa mais apoia é "junto no comum, livre no individual": a vida comum sai de um bolso comum transparente, e cada um tem um dinheiro livre igual, sem prestar contas do detalhe. Transparência é os dois saberem renda, dívidas e metas — não vigiar cada compra do outro.',
+        semDados
+          ? orientaLancar
+          : `A pauta da primeira reunião de 20 minutos de vocês, com os números de hoje: entrou ${formatBRL(r.receitaMes)} e saiu ${formatBRL(r.despesaMes)} este mês (${r.resultadoMes >= 0 ? `sobraram ${formatBRL(r.resultadoMes)}` : `faltaram ${formatBRL(-r.resultadoMes)}`}); contas vencidas: ${r.vencidasQtd} (${formatBRL(r.vencidasValor)}); fatura em aberto: ${formatBRL(r.faturaCartao)}; reserva: ${r.reservaPercentual == null ? 'sem meta cadastrada' : `${percentual(r.reservaPercentual)} da meta`}; fôlego: ${diasTexto(r.folegoDias)}. Quatro perguntas: o que mudou, metas no ritmo, decisão pendente acima do limite e um único ajuste para o mês.`,
+        livreSugerido
+          ? `Dinheiro livre, por heurística (régua prática, sem valor ideal comprovado): ${emFaseDeDivida ? 'em fase de dívida, algo como 3% a 5%' : 'em fase estável, algo como 5% a 10%'} da renda de referência de ${formatBRL(r.rendaReferencia)} somando os dois daria entre ${formatBRL(livreSugerido[0])} e ${formatBRL(livreSugerido[1])} no total — metade igual para cada um. É ponto de partida para adaptar, não regra: o valor certo é o que cabe depois dos essenciais e do degrau atual da casa.`
+          : 'Dinheiro livre: combinem um valor igual para os dois que caiba depois dos essenciais. Heurística prática: começar pequeno, algo como 3% a 5% da renda do casal somando os dois em fase de dívida, 5% a 10% em fase estável — ponto de partida, não regra.',
+        'De onde vem isso: Gladstone, Garbinsky e Mogilner (2022); Garbinsky e Gladstone (2019); Fidelity (2024), pesquisa Couples & Money. Duração e frequência da reunião são heurística prática.',
+      ],
+      numeros: [
+        numeroOuSemDado('Entrou este mês', semDados ? null : formatBRL(r.receitaMes)),
+        numeroOuSemDado('Saiu este mês', semDados ? null : formatBRL(r.despesaMes)),
+        numeroOuSemDado(
+          r.resultadoMes >= 0 ? 'Sobrou' : 'Faltou',
+          semDados ? null : formatBRL(Math.abs(r.resultadoMes)),
+        ),
+        numeroOuSemDado('Fôlego hoje', r.folegoDias == null ? null : diasTexto(r.folegoDias)),
+        numeroOuSemDado(
+          'Dinheiro livre (heurística)',
+          livreSugerido == null
+            ? null
+            : `${formatBRL(livreSugerido[0])} a ${formatBRL(livreSugerido[1])}`,
+          'Para os dois somados; metade igual para cada um',
+        ),
+      ],
+      missao: {
+        id: 'casa-casal-reuniao-20min',
+        texto: 'Marquem a reunião de 20 minutos com a pauta acima, rodiziem quem apresenta e registrem um único ajuste para o próximo mês.',
+        ctaLabel: 'Abrir Casal e família',
+        ctaTo: '/casal',
+        compartilhada: true,
+      },
+      fontes: [
+        'Gladstone, Garbinsky e Mogilner (2022)',
+        'Garbinsky e Gladstone (2019)',
+        'Fidelity (2024), pesquisa Couples & Money',
+        'dinheiro livre e reunião: heurísticas práticas rotuladas',
+      ],
     },
     {
       slug: 'casa-salario-ponto',
@@ -633,10 +935,27 @@ export function gerarAulasCasa(r: ResumoCasaAcademia): AulaPersonalizada[] {
 
 /** Ordem da trilha por tema, conforme a saúde da casa. Tema desconhecido vai pro fim, na ordem original. */
 const ORDEM_POR_SAUDE: Record<SaudeAcademia, string[]> = {
-  vermelho: ['dividas', 'folego', 'livre-por-dia', 'orcamento', 'dre', 'comecar', 'reserva', 'salario', 'casal'],
-  amarelo: ['orcamento', 'reserva', 'folego', 'livre-por-dia', 'dre', 'dividas', 'casal', 'salario', 'comecar'],
-  verde: ['reserva', 'dre', 'orcamento', 'casal', 'salario', 'folego', 'livre-por-dia', 'dividas', 'comecar'],
-  'sem-dados': ['comecar', 'salario', 'folego', 'livre-por-dia', 'dre', 'orcamento', 'dividas', 'reserva', 'casal'],
+  vermelho: ['dividas', 'casal-dividas', 'folego', 'livre-por-dia', 'orcamento', 'dre', 'comecar', 'reserva', 'casal-reserva', 'salario', 'casal', 'casal-rateio', 'casal-combinado'],
+  amarelo: ['orcamento', 'reserva', 'casal-reserva', 'folego', 'livre-por-dia', 'dre', 'dividas', 'casal-dividas', 'casal', 'casal-rateio', 'casal-combinado', 'salario', 'comecar'],
+  verde: ['reserva', 'casal-reserva', 'dre', 'orcamento', 'casal', 'casal-combinado', 'casal-rateio', 'salario', 'folego', 'livre-por-dia', 'dividas', 'casal-dividas', 'comecar'],
+  'sem-dados': ['comecar', 'salario', 'folego', 'livre-por-dia', 'dre', 'orcamento', 'dividas', 'casal-dividas', 'reserva', 'casal-reserva', 'casal', 'casal-rateio', 'casal-combinado'],
+}
+
+export type MomentoCasalCasa = 'divida-cara' | 'sem-reserva' | 'rateio-injusto' | 'sem-combinado'
+
+/**
+ * Aula personalizada (modo Sua casa) sugerida para cada momento do casal.
+ * Espelha `SUGESTAO_AULA_CASAL_POR_MOMENTO` do modo zero: aqui os números
+ * são os da casa; lá, o ensinamento do zero. Só slugs — a tela decide.
+ */
+export const SUGESTAO_AULA_CASA_CASAL_POR_MOMENTO: Record<
+  MomentoCasalCasa,
+  { principal: string; tambem: string[] }
+> = {
+  'divida-cara': { principal: 'casa-casal-proximo-real', tambem: ['casa-cartao-dividas'] },
+  'sem-reserva': { principal: 'casa-casal-reserva-da-casa', tambem: ['casa-reserva', 'casa-folego'] },
+  'rateio-injusto': { principal: 'casa-casal-rateio', tambem: ['casa-casal-divisao'] },
+  'sem-combinado': { principal: 'casa-casal-combinado-e-reuniao', tambem: ['casa-casal-divisao'] },
 }
 
 export function ordenarTrilhaCasa(
