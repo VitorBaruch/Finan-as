@@ -507,6 +507,8 @@ export const AJUDAS_TELA: AjudaTela[] = [
   { id: 'simulador', rota: '/simulador', titulo: 'Simulador', oQueE: 'Compara quitar parcelas antes ou guardar o dinheiro rendendo, com o caixa liberado.', primeiroPasso: 'Escolha a compra parcelada e leia o veredito em uma frase.' },
   { id: 'academia', rota: '/academia', titulo: 'Academia CFO', oQueE: 'Aulas com os seus números e trilha do zero, com missões práticas.', primeiroPasso: 'Faça a aula marcada “comece por aqui” e a missão dela.' },
   { id: 'trabalho', rota: '/meu-trabalho', titulo: 'Meu trabalho', oQueE: 'Ponto, extras, holerite e quanto vai cair, ligado ao livre por dia. Na aba Serviços, preço sugerido pelos seus custos, agenda e meta em serviços para quem presta serviço.', primeiroPasso: 'Bata o ponto de hoje, lance o mês pela foto do cartão ou abra a aba Serviços para ver seu preço sugerido.' },
+  { id: 'lancamentos', rota: '/lancamentos', titulo: 'Lançamentos', oQueE: 'Tudo que entrou, saiu ou mudou de conta, mês a mês: buscar, filtrar e editar.', primeiroPasso: 'Toque em um lançamento para corrigir valor, data ou categoria — o app aprende a regra.' },
+  { id: 'contas', rota: '/contas', titulo: 'Contas', oQueE: 'Onde o dinheiro está: bancos, carteira e cartões, com saldo de cada um. Não confundir com Categorias (plano de contas), que é como o gasto se classifica.', primeiroPasso: 'Confira se o saldo de cada conta bate com o app do banco; o livre por dia nasce daqui.' },
   { id: 'configuracoes', rota: '/configuracoes', titulo: 'Configurações', oQueE: 'Família, banco, avisos, segurança e seus dados: exportar ou excluir.', primeiroPasso: 'Ative os avisos e confira quem está na sua família.' },
 ]
 

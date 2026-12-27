@@ -4,6 +4,7 @@ import {
   errosFormularioBanco,
   resumoBancoHoje,
   rotuloStatusBanco,
+  textoResultadoSyncBanco,
   validarFormularioBanco,
   valorCampoBanco,
   type EstadoBancoConectado,
@@ -66,6 +67,28 @@ describe('resumoBancoHoje', () => {
 
   it('pendente avisa que está na primeira sincronização', () => {
     expect(resumoBancoHoje(comConexao('pendente')).tom).toBe('warn')
+  })
+})
+
+describe('textoResultadoSyncBanco (botão da Hoje e Configurações)', () => {
+  const base = {
+    ok: true, novas: 0, conciliadas: 0, atualizadas: 0, ignoradas: 0,
+    erros: [], investimentos: 0, faturas: 0, emprestimos: 0, avisos: [],
+  }
+
+  it('nada novo avisa do prazo de até 1 dia, sem parecer erro', () => {
+    const r = textoResultadoSyncBanco(base)
+    expect(r.tipo).toBe('ok')
+    expect(r.texto).toContain('nada novo')
+    expect(r.texto).toContain('até 1 dia')
+  })
+
+  it('com novidade conta novos e conciliados; erro aparece como erro', () => {
+    expect(textoResultadoSyncBanco({ ...base, novas: 2, conciliadas: 1 }).texto).toContain(
+      '2 lançamento(s) novo(s), 1 conciliado(s)',
+    )
+    const erro = textoResultadoSyncBanco({ ...base, ok: false, erros: ['Banco fora do ar.'] })
+    expect(erro).toEqual({ tipo: 'erro', texto: 'Banco fora do ar.' })
   })
 })
 

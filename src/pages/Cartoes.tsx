@@ -23,8 +23,8 @@ export default function Cartoes() {
   return (
     <div>
       <PageHeader
-        title="Cartões"
-        subtitle="Faturas agrupadas pelo ciclo de fechamento de cada cartão — não pelo mês calendário."
+        title="Faturas de cartão"
+        subtitle="Faturas agrupadas pelo ciclo de fechamento de cada cartão — não pelo mês calendário. Cadastro e saldo do cartão ficam em Contas."
       />
 
       {cartoes.length === 0 ? (

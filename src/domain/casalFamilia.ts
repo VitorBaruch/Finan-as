@@ -35,7 +35,7 @@ export const MODOS_GESTAO: DescricaoModoGestao[] = [
     comoFunciona:
       'As contas são da família, sem separar de quem é cada real. O acerto vira só uma conferência: ninguém precisa transferir nada para o outro.',
     privacidade:
-      'Quem está na família vê tudo o que está lançado. Não há gasto “só meu” dentro do app.',
+      'Quem está na família vê tudo o que está lançado em comum. A exceção é a conta marcada como privada: ela e os lançamentos dela só aparecem para quem a marcou.',
     escopoSugerido: 'tudo',
   },
   {
@@ -45,7 +45,7 @@ export const MODOS_GESTAO: DescricaoModoGestao[] = [
     comoFunciona:
       'Cada um cuida do próprio dinheiro. As despesas da casa são marcadas como compartilhadas e, no fim do mês, o acerto diz quem transfere quanto para quem.',
     privacidade:
-      'O gasto individual fica marcado com o nome de quem gastou, mas quem está na família ainda enxerga o lançamento. Privado de verdade é o que não entra no app.',
+      'O gasto individual fica marcado com o nome de quem gastou, mas quem está na família ainda enxerga o lançamento — titular organiza, não esconde. Para esconder de verdade, marque a conta como privada (Contas): ela e os lançamentos dela somem para o resto da família.',
     escopoSugerido: 'compartilhado',
   },
   {
@@ -55,7 +55,7 @@ export const MODOS_GESTAO: DescricaoModoGestao[] = [
     comoFunciona:
       'Cada um coloca sua parte na conta da casa (transferência marcada aqui) e as contas comuns saem dela. O que sobra de cada um continua individual, e o acerto só aparece se alguém pagar conta da casa do próprio bolso.',
     privacidade:
-      'A conta da casa é de todo mundo e todo mundo vê. As contas individuais aparecem com o nome do dono para quem está na família.',
+      'A conta da casa é de todo mundo e todo mundo vê. As contas individuais aparecem com o nome do titular para quem está na família, salvo se forem marcadas como privadas — aí só quem marcou vê.',
     escopoSugerido: 'compartilhado',
   },
 ]
@@ -225,4 +225,57 @@ export function resumoFamiliaMes(
       if (a.compartilhado !== b.compartilhado) return a.compartilhado ? 1 : -1
       return a.titular.localeCompare(b.titular, 'pt-BR')
     })
+}
+
+/**
+ * Privacidade de verdade (conta/lançamento privado), em linguagem do modelo:
+ * `privadoDe` guarda o login (auth) de quem pode ver. Titular é só um nome
+ * nos dados e NÃO esconde nada; quem esconde é o privado.
+ *
+ * Lançamento em conta privada é privado da mesma pessoa — inclusive
+ * transferência que entra ou sai dela. Sem isso, a família não via a conta,
+ * mas via cada lançamento dela (descrição, valor e data).
+ */
+export function privadoDeLancamento(
+  contas: ContaFinanceira[],
+  lancamento: Pick<Lancamento, 'contaId' | 'contaDestinoId' | 'privadoDe'>,
+): string | undefined {
+  if (lancamento.privadoDe) return lancamento.privadoDe
+  for (const id of [lancamento.contaId, lancamento.contaDestinoId]) {
+    const conta = contas.find((c) => c.id === id)
+    if (conta?.privadoDe) return conta.privadoDe
+  }
+  return undefined
+}
+
+/** O que um login enxerga: tudo em comum + o privado dele; privado de outro, nunca. */
+export function lancamentoVisivelPara(
+  contas: ContaFinanceira[],
+  lancamento: Lancamento,
+  usuarioId: string | null,
+): boolean {
+  const privadoDe = privadoDeLancamento(contas, lancamento)
+  return !privadoDe || privadoDe === usuarioId
+}
+
+export function contaVisivelPara(conta: ContaFinanceira, usuarioId: string | null): boolean {
+  return !conta.privadoDe || conta.privadoDe === usuarioId
+}
+
+/**
+ * Percentuais combinados do acerto: moram na preferência da família
+ * ('casal-familia', junto do modo) para os dois aparelhos mostrarem o
+ * mesmo acerto — antes ficavam só no aparelho e cada um podia ver um
+ * número diferente. Aceita só nome -> número entre 0 e 100.
+ */
+export function normalizarPercentuaisDivisao(valor: unknown): Record<string, number> {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return {}
+  const limpos: Record<string, number> = {}
+  for (const [nome, percentual] of Object.entries(valor as Record<string, unknown>)) {
+    const numero = typeof percentual === 'number' ? percentual : Number(percentual)
+    if (nome.trim() && Number.isFinite(numero) && numero >= 0 && numero <= 100) {
+      limpos[nome] = numero
+    }
+  }
+  return limpos
 }

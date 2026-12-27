@@ -17,6 +17,7 @@ import { AjudaAtalhos, BuscaRapida, type ItemBusca } from './BuscaRapida'
 import { ApresentacaoAutomatica, abrirApresentacao } from './Apresentacao'
 import { TourGuiado, abrirTour } from './TourGuiado'
 import { PedidoAceite } from './PedidoAceite'
+import { useModoSimples } from './useModoSimples'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -26,11 +27,15 @@ interface LinkNav {
   end?: boolean
 }
 
-const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho: string })[] = [
+const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho?: string })[] = [
   { to: '/', label: 'Hoje', end: true, atalho: 'G H', icone: 'M3 10.5L10 4l7 6.5M5.5 9v7h9V9' },
   { to: '/vencimentos', label: 'Vencimentos', atalho: 'G V', icone: 'M4 5.5h12M4 5.5v10h12v-10M4 8.5h12M7 3.5v3M13 3.5v3' },
   { to: '/orcamento', label: 'Orçamento', atalho: 'G O', icone: 'M4 16V9M8 16V5M12 16v-6M16 16V7' },
   { to: '/casal', label: 'Casal e família', atalho: 'G C', icone: 'M10 16s-6-3.6-6-8a3.4 3.4 0 016-2.2A3.4 3.4 0 0116 8c0 4.4-6 8-6 8z' },
+  // Uso diário logo depois das quatro perguntas: sem caçar em "Mais".
+  // A barra inferior do celular segue com as 4 primeiras + lançar + Mais.
+  { to: '/lancamentos', label: 'Lançamentos', atalho: 'G L', icone: 'M7 5h10M7 10h10M7 15h10M3.8 5h.01M3.8 10h.01M3.8 15h.01' },
+  { to: '/contas', label: 'Contas', icone: 'M3.5 6.5A1.5 1.5 0 015 5h10.5v2.5M3.5 6.5V15A1.5 1.5 0 005 16.5h11.5v-9H5A1.5 1.5 0 013.5 6.5zM14.2 12h.01' },
   { to: '/fechamento', label: 'Fechamento', atalho: 'G F', icone: 'M5 3.5h10v13H5zM7.5 7h5M7.5 10h5M7.5 13h3' },
   { to: '/investimentos', label: 'Investimentos', atalho: 'G I', icone: 'M3 14.5l4.5-4.5 3 3L16 7.5M12.5 7.5H16V11' },
   { to: '/meu-trabalho', label: 'Meu trabalho', atalho: 'G T', icone: 'M10 3a7 7 0 107 7 7 7 0 00-7-7zM10 6v4l3 2' },
@@ -38,38 +43,26 @@ const LINKS_PRINCIPAIS: (LinkNav & { icone: string; atalho: string })[] = [
 
 const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
   {
-    titulo: 'Relatórios',
+    titulo: 'Dia a dia',
     links: [
-      { to: '/dre', label: 'DRE' },
-      { to: '/fluxo-de-caixa', label: 'Fluxo de Caixa' },
-      { to: '/projecao', label: 'Projeção de Caixa' },
-      { to: '/comparativo', label: 'Comparativo de Gastos' },
-      { to: '/indicadores', label: 'Indicadores' },
-      { to: '/balanco', label: 'Balanço Patrimonial' },
-      { to: '/folego', label: 'Fôlego do mês' },
-    ],
-  },
-  {
-    titulo: null,
-    links: [{ to: '/dashboard', label: 'Dashboard clássico' }],
-  },
-  {
-    titulo: 'Movimentação',
-    links: [
-      { to: '/lancamentos', label: 'Lançamentos' },
-      { to: '/recorrencias', label: 'Recorrências' },
-      { to: '/cartoes', label: 'Cartões' },
-      { to: '/importar', label: 'Importar Extrato' },
-      { to: '/regras', label: 'Regras de Categorização' },
+      { to: '/recorrencias', label: 'Recorrências e parcelas' },
+      { to: '/cartoes', label: 'Faturas de cartão' },
+      { to: '/importar', label: 'Importar extrato' },
+      { to: '/regras', label: 'Regras de categorização' },
       { to: '/calculadora-salario', label: 'Calculadora CLT' },
     ],
   },
   {
-    titulo: 'Estrutura',
+    titulo: 'Relatórios',
     links: [
-      { to: '/plano-de-contas', label: 'Plano de Contas' },
-      { to: '/contas', label: 'Contas' },
-      { to: '/orcamento-detalhado', label: 'Orçamento detalhado' },
+      { to: '/dre', label: 'DRE' },
+      { to: '/fluxo-de-caixa', label: 'Fluxo de caixa' },
+      { to: '/projecao', label: 'Projeção de caixa' },
+      { to: '/comparativo', label: 'Comparativo de gastos' },
+      { to: '/indicadores', label: 'Indicadores' },
+      { to: '/balanco', label: 'Balanço patrimonial' },
+      { to: '/folego', label: 'Fôlego do mês' },
+      { to: '/dashboard', label: 'Dashboard clássico' },
     ],
   },
   {
@@ -77,10 +70,15 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
     links: [
       { to: '/metas', label: 'Metas' },
       { to: '/patrimonio', label: 'Patrimônio' },
-      { to: '/divisao-despesas', label: 'Divisão de Despesas' },
-      { to: '/simulador', label: 'Simulador de Cenários' },
-      { to: '/planejador-dividas', label: 'Planejador de Dívidas' },
+      { to: '/divisao-despesas', label: 'Divisão de despesas' },
+      { to: '/simulador', label: 'Simulador de cenários' },
+      { to: '/planejador-dividas', label: 'Planejador de dívidas' },
+      { to: '/orcamento-detalhado', label: 'Orçamento detalhado' },
     ],
+  },
+  {
+    titulo: 'Cadastros',
+    links: [{ to: '/plano-de-contas', label: 'Categorias (plano de contas)' }],
   },
   {
     titulo: 'Avançado',
@@ -142,8 +140,20 @@ function itemRecolhidoClasse({ isActive }: { isActive: boolean }) {
 }
 
 function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?: () => void; recolhido?: boolean; abrirAjuda?: () => void }) {
+  const [simples] = useModoSimples()
+  // No modo simples (padrão), Planos e Configurações ficam sempre à
+  // vista; Auditoria (registros) e Painel do Consultor são admin e vão
+  // para dentro de "Mais ferramentas", junto dos grupos avançados.
+  // Nada some: expandir o menu ou abrir "Mais ferramentas" mostra tudo,
+  // e a busca (Ctrl+K) continua achando todas as telas.
+  const secundariosVisiveis = LINKS_SECUNDARIOS.filter(
+    (l) => l.to === '/planos' || l.to === '/configuracoes',
+  )
+  const secundariosAdmin = LINKS_SECUNDARIOS.filter((l) => !secundariosVisiveis.includes(l))
   if (recolhido) {
-    const todos: LinkNav[] = [...LINKS_PRINCIPAIS, ...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
+    const todos: LinkNav[] = simples
+      ? [...LINKS_PRINCIPAIS, ...secundariosVisiveis]
+      : [...LINKS_PRINCIPAIS, ...GRUPOS_NAV.flatMap((g) => g.links), ...LINKS_SECUNDARIOS]
     return (
       <nav className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pb-6">
         {todos.map((link) => (
@@ -162,6 +172,28 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
       </nav>
     )
   }
+  const gruposNav = GRUPOS_NAV.map((grupo, i) => (
+    <div key={i} className="flex flex-col gap-1">
+      {grupo.titulo && (
+        <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">{grupo.titulo}</p>
+      )}
+      {grupo.links.map((link) => (
+        <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar}>
+          {link.label}
+        </NavLink>
+      ))}
+    </div>
+  ))
+  const linkSecundario = (link: LinkNav) => (
+    <NavLink
+      key={link.to}
+      to={link.to}
+      className={(estado) => itemClasse(estado) + ' py-1.5'}
+      onClick={onNavegar}
+    >
+      {link.label}
+    </NavLink>
+  )
   return (
     <>
       <div className="shrink-0 px-3 pb-3">
@@ -171,7 +203,7 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
       <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6" aria-label="Navegação principal e mais ferramentas">
         <div className="flex flex-col gap-1">
           {LINKS_PRINCIPAIS.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar} title={`${link.label} (${link.atalho})`}>
+            <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar} title={link.atalho ? `${link.label} (${link.atalho})` : link.label}>
               <span className="flex items-center gap-2.5">
                 <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                   <path d={link.icone} strokeLinecap="round" strokeLinejoin="round" />
@@ -181,30 +213,32 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
             </NavLink>
           ))}
         </div>
-        <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Mais</p>
-        {GRUPOS_NAV.map((grupo, i) => (
-          <div key={i} className="flex flex-col gap-1">
-            {grupo.titulo && (
-              <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">{grupo.titulo}</p>
-            )}
-            {grupo.links.map((link) => (
-              <NavLink key={link.to} to={link.to} end={link.end} className={itemClasse} onClick={onNavegar}>
-                {link.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
+        {simples ? (
+          <details className="group">
+            <summary className="cursor-pointer list-none rounded-xl px-3 py-2 text-sm font-semibold text-ink-secondary marker:hidden hover:bg-surface-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+              <span aria-hidden="true" className="mr-1.5 inline-block transition-transform group-open:rotate-90">
+                ▸
+              </span>
+              Mais ferramentas
+            </summary>
+            <div className="mt-2 flex flex-col gap-4">
+              {gruposNav}
+              <div className="flex flex-col gap-0.5" aria-label="Administração">
+                <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  Administração
+                </p>
+                {secundariosAdmin.map(linkSecundario)}
+              </div>
+            </div>
+          </details>
+        ) : (
+          <>
+            <p className="mt-1 px-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Mais</p>
+            {gruposNav}
+          </>
+        )}
         <div className="flex flex-col gap-0.5 border-t border-hairline pt-3" aria-label="Links secundários">
-        {LINKS_SECUNDARIOS.map((link) => (
-          <NavLink
-            key={link.to}
-            to={link.to}
-            className={(estado) => itemClasse(estado) + ' py-1.5'}
-            onClick={onNavegar}
-          >
-            {link.label}
-          </NavLink>
-        ))}
+        {(simples ? secundariosVisiveis : LINKS_SECUNDARIOS).map(linkSecundario)}
         {abrirAjuda && (
           <button
             type="button"

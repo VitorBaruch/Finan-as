@@ -59,8 +59,8 @@ export default function Orcamento() {
   return (
     <div>
       <PageHeader
-        title="Orçamento"
-        subtitle="Defina um limite de gastos por categoria e acompanhe em tempo real quanto falta para estourar."
+        title="Orçamento detalhado"
+        subtitle="Limite de gastos por categoria, para definir e acompanhar. A aba Orçamento é a leitura do mês; aqui é o ajuste fino."
         action={
           <div>
             <Label>Mês</Label>

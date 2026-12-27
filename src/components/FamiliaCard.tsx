@@ -115,8 +115,8 @@ export default function FamiliaCard() {
 
   const remover = (userId: string, nome: string, ehVoce: boolean) => {
     const texto = ehVoce
-      ? 'Sair da família? Você volta a ver só os seus dados. Os dados da família continuam com quem criou.'
-      : `Remover ${nome || 'essa pessoa'} da família? Ela deixa de ver os dados na hora.`
+      ? 'Sair da família? Você perde o acesso aos dados comuns na nuvem; os dados continuam com quem criou. A cópia já baixada neste aparelho é apagada na próxima sincronização completa.'
+      : `Remover ${nome || 'essa pessoa'} da família? Ela perde o acesso à nuvem na hora; a cópia já baixada no aparelho dela é apagada na próxima sincronização completa dela.`
     if (!window.confirm(texto)) return
     void agir(async () => {
       const nova = await removerMembro(userId)
@@ -138,8 +138,8 @@ export default function FamiliaCard() {
       <h3 className="mb-2 text-sm font-semibold text-ink">Minha família</h3>
       <p className="mb-3 text-sm text-ink-secondary">
         Convide sua esposa, sua mãe, seu filho ou quem você quiser: cada pessoa entra com o login dela e todo
-        mundo vê os mesmos gastos, contas e orçamento, ao mesmo tempo. Quem entra na sua família vê os gastos,
-        contas e orçamento da família.
+        mundo vê e lança nos mesmos dados da família, ao mesmo tempo. A exceção é a conta marcada como privada:
+        ela e os lançamentos dela só aparecem para quem a marcou.
       </p>
 
       {!configurada || !usuario ? (

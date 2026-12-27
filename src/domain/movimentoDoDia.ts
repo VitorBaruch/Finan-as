@@ -76,6 +76,55 @@ const ROTULO_NATUREZA: Record<NaturezaEntrePessoas, string> = {
 /** Janela do selo "novo do banco": dois dias cobrem sincronização da manhã vista à noite. */
 export const JANELA_NOVO_DO_BANCO_MS = 48 * 60 * 60 * 1000
 
+interface ContextoItem {
+  contaPorId: Map<number, ContaFinanceira>
+  categoriaPorId: Map<number, Categoria>
+  chegouEmPorId?: ReadonlyMap<number, string>
+  agoraMs: number
+}
+
+function contextoItem(
+  contas: ContaFinanceira[],
+  categorias: Categoria[],
+  chegouEmPorId?: ReadonlyMap<number, string>,
+  agora?: Date,
+): ContextoItem {
+  return {
+    contaPorId: new Map(contas.filter((c) => c.id != null).map((c) => [c.id!, c])),
+    categoriaPorId: new Map(categorias.filter((c) => c.id != null).map((c) => [c.id!, c])),
+    chegouEmPorId,
+    agoraMs: (agora ?? new Date()).getTime(),
+  }
+}
+
+/** Um lançamento virando linha de lista (mesma cara no movimento do dia e nos recentes). */
+function montarItem(l: Lancamento, contas: ContaFinanceira[], ctx: ContextoItem): ItemMovimentoDoDia {
+  const direcao: DirecaoMovimento =
+    l.tipo === 'receita' ? 'entrou' : l.tipo === 'despesa' ? 'saiu' : 'transferencia'
+  const natureza = naturezaEntrePessoas(l) ?? undefined
+  const chegouEm = l.id != null ? ctx.chegouEmPorId?.get(l.id) : undefined
+  const chegouMs = chegouEm ? Date.parse(chegouEm) : Number.NaN
+  return {
+    lancamento: l,
+    direcao,
+    valorComSinal: direcao === 'saiu' ? -l.valor : l.valor,
+    contaNome: ctx.contaPorId.get(l.contaId)?.nome ?? 'conta removida',
+    contaDestinoNome:
+      l.contaDestinoId != null ? (ctx.contaPorId.get(l.contaDestinoId)?.nome ?? 'conta removida') : undefined,
+    titular: titularEfetivo(l, contas),
+    categoriaNome: l.categoriaId != null ? ctx.categoriaPorId.get(l.categoriaId)?.nome : undefined,
+    natureza,
+    naturezaRotulo: natureza ? ROTULO_NATUREZA[natureza] : undefined,
+    previsto: l.status !== 'realizado',
+    novoDoBanco:
+      (l.tags ?? []).includes('banco-conectado') &&
+      Number.isFinite(chegouMs) &&
+      ctx.agoraMs - chegouMs >= 0 &&
+      ctx.agoraMs - chegouMs <= JANELA_NOVO_DO_BANCO_MS,
+    chegouEm,
+  }
+}
+
 export function movimentoDoDia(
   lancamentos: Lancamento[],
   contas: ContaFinanceira[],
@@ -87,9 +136,7 @@ export function movimentoDoDia(
     agora?: Date
   } = {},
 ): MovimentoDoDia {
-  const agoraMs = (opcoes.agora ?? new Date()).getTime()
-  const contaPorId = new Map(contas.filter((c) => c.id != null).map((c) => [c.id!, c]))
-  const categoriaPorId = new Map(categorias.filter((c) => c.id != null).map((c) => [c.id!, c]))
+  const ctx = contextoItem(contas, categorias, opcoes.chegouEmPorId, opcoes.agora)
 
   const itens: ItemMovimentoDoDia[] = []
   let entrou = 0
@@ -100,41 +147,17 @@ export function movimentoDoDia(
 
   for (const l of lancamentos) {
     if (l.data !== dataISO) continue
-    const direcao: DirecaoMovimento =
-      l.tipo === 'receita' ? 'entrou' : l.tipo === 'despesa' ? 'saiu' : 'transferencia'
-    const previsto = l.status !== 'realizado'
-    const natureza = naturezaEntrePessoas(l) ?? undefined
-    const chegouEm = l.id != null ? opcoes.chegouEmPorId?.get(l.id) : undefined
-    const chegouMs = chegouEm ? Date.parse(chegouEm) : Number.NaN
-    const novoDoBanco =
-      (l.tags ?? []).includes('banco-conectado') &&
-      Number.isFinite(chegouMs) &&
-      agoraMs - chegouMs >= 0 &&
-      agoraMs - chegouMs <= JANELA_NOVO_DO_BANCO_MS
+    const item = montarItem(l, contas, ctx)
 
-    if (!previsto && direcao !== 'transferencia') {
+    if (!item.previsto && item.direcao !== 'transferencia') {
       quantidadeRealizados++
-      if (direcao === 'entrou') entrou += l.valor
+      if (item.direcao === 'entrou') entrou += l.valor
       else saiu += l.valor
     }
-    if (previsto && direcao === 'entrou') previstoEntrar += l.valor
-    if (previsto && direcao === 'saiu') previstoSair += l.valor
+    if (item.previsto && item.direcao === 'entrou') previstoEntrar += l.valor
+    if (item.previsto && item.direcao === 'saiu') previstoSair += l.valor
 
-    itens.push({
-      lancamento: l,
-      direcao,
-      valorComSinal: direcao === 'saiu' ? -l.valor : l.valor,
-      contaNome: contaPorId.get(l.contaId)?.nome ?? 'conta removida',
-      contaDestinoNome:
-        l.contaDestinoId != null ? (contaPorId.get(l.contaDestinoId)?.nome ?? 'conta removida') : undefined,
-      titular: titularEfetivo(l, contas),
-      categoriaNome: l.categoriaId != null ? categoriaPorId.get(l.categoriaId)?.nome : undefined,
-      natureza,
-      naturezaRotulo: natureza ? ROTULO_NATUREZA[natureza] : undefined,
-      previsto,
-      novoDoBanco,
-      chegouEm,
-    })
+    itens.push(item)
   }
 
   itens.sort((a, b) => {
@@ -164,4 +187,27 @@ export function movimentoDoDia(
 export function filtrarMovimento(itens: ItemMovimentoDoDia[], filtro: FiltroMovimento): ItemMovimentoDoDia[] {
   if (filtro === 'tudo') return itens
   return itens.filter((i) => i.direcao === filtro)
+}
+
+/**
+ * "E antes de hoje, o que aconteceu?" — os lançamentos recentes que
+ * complementam o movimento do dia na tela Hoje, sem repetir o dia:
+ * só realizado com data anterior a hoje, do mais novo para o mais
+ * antigo (data, depois id = ordem de criação, já que lançamento não
+ * guarda hora). Previsto fica fora: vencido/a vencer é assunto de
+ * Vencimentos, não de histórico. Transferência entra, como no dia.
+ */
+export function lancamentosRecentes(
+  lancamentos: Lancamento[],
+  contas: ContaFinanceira[],
+  categorias: Categoria[],
+  hojeISO: string,
+  limite = 5,
+): ItemMovimentoDoDia[] {
+  const ctx = contextoItem(contas, categorias)
+  return lancamentos
+    .filter((l) => l.status === 'realizado' && l.data < hojeISO)
+    .sort((a, b) => (a.data !== b.data ? (a.data < b.data ? 1 : -1) : (b.id ?? 0) - (a.id ?? 0)))
+    .slice(0, Math.max(0, limite))
+    .map((l) => montarItem(l, contas, ctx))
 }

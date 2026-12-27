@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { db } from '../db/db'
 import { formatBRL, hojeISO } from '../domain/format'
@@ -12,6 +12,7 @@ import {
 } from '../domain/movimentoDoDia'
 import type { Categoria, ContaFinanceira, Lancamento } from '../domain/types'
 import { Card } from './ui'
+import { LinhaLancamento } from './LinhaLancamento'
 
 /**
  * "O que entrou e o que saiu hoje?" — logo abaixo do livre por dia, sem
@@ -29,7 +30,6 @@ export function MovimentoDoDiaCard({
   categorias: Categoria[]
   lancamentos: Lancamento[]
 }) {
-  const navigate = useNavigate()
   const [filtro, setFiltro] = useState<FiltroMovimento>('tudo')
   const hoje = hojeISO()
 
@@ -77,7 +77,7 @@ export function MovimentoDoDiaCard({
           </p>
         </div>
         <Link to="/lancamentos" className="text-sm font-semibold text-accent hover:underline">
-          Ver o mês
+          Ver todos os lançamentos
         </Link>
       </div>
 
@@ -121,8 +121,8 @@ export function MovimentoDoDiaCard({
       {movimento.itens.length === 0 ? (
         <p className="mt-4 text-sm text-ink-secondary">
           Nenhum lançamento com a data de hoje por aqui. Se você recebeu uma transferência e ela não aparece, ela
-          ainda não foi lançada nem sincronizou do banco conectado — sincronize em Configurações ou lance em um
-          toque aqui embaixo.
+          ainda não foi lançada nem chegou do banco conectado — toque em “Sincronizar banco” logo abaixo (se o
+          banco estiver conectado) ou lance pelo botão +.
         </p>
       ) : (
         <>
@@ -157,57 +157,11 @@ export function MovimentoDoDiaCard({
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-hairline">
-              {itensVisiveis.map((item) => {
-                const l = item.lancamento
-                const detalhes = [
-                  item.direcao === 'transferencia' && item.contaDestinoNome
-                    ? `${item.contaNome} → ${item.contaDestinoNome}`
-                    : item.contaNome,
-                  item.titular,
-                  item.naturezaRotulo ?? item.categoriaNome,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-                return (
-                  <li key={l.id ?? `${l.descricao}-${l.valor}`}>
-                    <button
-                      type="button"
-                      onClick={() => l.id != null && navigate('/lancamentos', { state: { editarId: l.id } })}
-                      className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:opacity-80"
-                      aria-label={`Editar lançamento ${l.descricao}`}
-                    >
-                      <span className="min-w-0">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-medium text-ink">{l.descricao}</span>
-                          {item.novoDoBanco && (
-                            <span className="inline-flex items-center rounded-full bg-[var(--c-good-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--c-good)]">
-                              novo do banco
-                            </span>
-                          )}
-                          {item.previsto && (
-                            <span className="inline-flex items-center rounded-full bg-[var(--c-warn-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--c-warn)]">
-                              previsto
-                            </span>
-                          )}
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-ink-muted">{detalhes}</span>
-                      </span>
-                      <span
-                        className={clsx(
-                          'shrink-0 font-semibold tabular-nums',
-                          item.direcao === 'entrou' && 'text-[var(--c-good)]',
-                          item.direcao === 'saiu' && 'text-[var(--c-bad)]',
-                          item.direcao === 'transferencia' && 'text-ink-secondary',
-                          item.previsto && 'opacity-60',
-                        )}
-                      >
-                        {item.direcao === 'entrou' ? '+' : item.direcao === 'saiu' ? '−' : ''}
-                        {formatBRL(l.valor)}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
+              {itensVisiveis.map((item) => (
+                <li key={item.lancamento.id ?? `${item.lancamento.descricao}-${item.lancamento.valor}`}>
+                  <LinhaLancamento item={item} />
+                </li>
+              ))}
             </ul>
           )}
           <p className="mt-2 text-xs text-ink-muted">

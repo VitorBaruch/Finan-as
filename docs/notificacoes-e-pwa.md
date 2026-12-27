@@ -85,6 +85,19 @@ vezes.
   só assumir na próxima abertura. Notificação com texto de versão antiga
   se resolve fechando e reabrindo o app.
 
+## Não confundir: aviso do app ≠ leitura de notificação do banco
+
+Este documento é sobre o app **avisar** a pessoa (push/local). A
+**leitura** das notificações que o app do banco mostra — complemento
+que adianta o lançamento provisório antes de o Pluggy sincronizar —
+só existe no **app Android instalado**, com permissão explícita do
+Android e bancos marcados pela pessoa. Na web/PWA o navegador não
+permite ler notificação de outro aplicativo (nem com o app na tela
+inicial), e no iOS também não há esse acesso; nesses casos o card em
+Configurações explica o limite e o Pluggy continua sendo o caminho
+automático. Desenho e conciliação sem duplicar:
+`docs/banco-conectado-pluggy.md` e `docs/nativo-android-e-riscos.md`.
+
 ## Arquivos
 
 - `src/pwa/avisosPush.ts` — estados, ativação/desativação neste aparelho.

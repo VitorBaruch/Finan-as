@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { formatBRL, hojeISO } from '../domain/format'
+import { formatBRL } from '../domain/format'
 import { ehNativo } from '../nativo/capacitor'
 import {
   abrirConfiguracaoAcessoNotificacoes,
   BANCOS_SUPORTADOS,
   categorizarNotificacaoBanco,
+  encontrarJaLancadoNotificacao,
   escutarNotificacoesBanco,
+  leituraNotificacoesBancoDisponivel,
   listarNotificacoesBancoPendentes,
+  montarLancamentoProvisorio,
   obterConfigNotificacoesBanco,
   removerNotificacaoBancoPendente,
   salvarConfigNotificacoesBanco,
+  sugerirContaNotificacao,
   type ConfigNotificacoesBanco,
   type TransacaoNotificacaoExtraida,
 } from '../nativo/notificacoesBanco'
@@ -23,10 +27,17 @@ import {
 import { Button, Card } from './ui'
 
 /**
- * Controles nativos do Android (só aparecem no app instalável, nunca na web/PWA):
+ * Controles nativos do Android:
  * 1. Lembretes locais de reunião financeira e esquecimento de ponto.
- * 2. Leitura opcional (opt-in) de notificações apenas de apps bancários escolhidos,
- *    com categorização pelo motor existente (`sugerirCategoriaComConfianca`).
+ * 2. Leitura opcional (opt-in) de notificações apenas de apps bancários
+ *    escolhidos, com categorização pelo motor existente
+ *    (`sugerirCategoriaComConfianca`). É COMPLEMENTO do Pluggy, não
+ *    alternativa: o Pluggy atualiza uma vez por dia (transação pode levar
+ *    até 1 dia); a notificação adianta o lançamento como provisório
+ *    confirmado e, quando o Pluggy sincronizar, concilia sem duplicar.
+ * Na web/PWA (e iOS) a leitura não existe — o navegador/sistema não deixa
+ * ler notificação de outro app — então o card explica o limite em vez de
+ * sumir. Só o app Android instalado, com permissão explícita, lê.
  */
 export default function NotificacoesBancoCard() {
   const [config, setConfig] = useState<ConfigNotificacoesBanco>({
@@ -39,6 +50,8 @@ export default function NotificacoesBancoCard() {
     lerConfigLembretesNativos(),
   )
   const [aviso, setAviso] = useState('')
+  const [contaPorPendente, setContaPorPendente] = useState<Record<string, number>>({})
+  const [confirmando, setConfirmando] = useState<Set<string>>(new Set())
 
   const categorias = useLiveQuery(() => db.categorias.toArray(), []) ?? []
   const regras = useLiveQuery(() => db.regrasCategorizacao.toArray(), []) ?? []
@@ -46,7 +59,7 @@ export default function NotificacoesBancoCard() {
   const contas = useLiveQuery(() => db.contas.toArray(), []) ?? []
 
   useEffect(() => {
-    if (!ehNativo()) return
+    if (!leituraNotificacoesBancoDisponivel()) return
     let vivo = true
     const carregar = async () => {
       const [cfg, itens] = await Promise.all([
@@ -73,25 +86,31 @@ export default function NotificacoesBancoCard() {
     }
   }, [])
 
-  if (!ehNativo()) {
-    // Na web/PWA o navegador não permite ler notificação de outro app.
-    // O card continua visível para a pessoa saber que a alternativa ao
-    // Pluggy existe no app instalado, em vez de simplesmente sumir.
+  if (!leituraNotificacoesBancoDisponivel()) {
+    // Na web/PWA o navegador não permite ler notificação de outro app, e no
+    // iOS também não existe esse acesso. O card continua visível para a
+    // pessoa saber que o complemento existe no app Android instalado, em
+    // vez de simplesmente sumir.
     return (
       <Card id="notificacoes-banco">
         <h3 className="mb-2 text-sm font-semibold text-ink">
-          Alternativa sem Pluggy: leitura de notificações do banco
+          Complemento do Pluggy: leitura de notificações do banco (Android)
         </h3>
         <p className="text-sm text-ink-secondary">
-          Quem não quer conectar a conta pelo Pluggy/Open Finance pode, no{' '}
-          <strong>app instalado no Android</strong>, ligar a leitura das notificações do banco:
-          a compra ou o Pix que o banco avisa vira sugestão de lançamento já categorizada, e só
-          entra depois que <strong>você confirmar</strong>. É opcional, desligado por padrão,
-          só lê os bancos que você marcar e nunca lê WhatsApp, SMS, e-mail ou conversa pessoal.
+          O Pluggy atualiza o banco uma vez por dia, então uma compra ou Pix pode levar{' '}
+          <strong>até 1 dia</strong> para aparecer aqui. No <strong>app instalado no Android</strong>,
+          a leitura das notificações do banco <strong>adianta</strong> esse lançamento: o aviso do
+          banco vira um lançamento <strong>provisório</strong> já categorizado, que só entra depois
+          que <strong>você confirmar</strong> — e quando o Pluggy sincronizar, ele concilia com o
+          provisório em vez de lançar de novo, sem duplicar saldo nem acerto. É opcional, desligado
+          por padrão, só lê os bancos que você marcar e nunca lê WhatsApp, SMS, e-mail ou conversa
+          pessoal.
         </p>
         <p className="mt-2 text-sm text-ink-secondary">
-          Aqui no navegador essa leitura não existe, porque o navegador não permite. Instale o
-          aplicativo no celular e volte em Configurações para ligar.
+          Aqui {ehNativo() ? 'neste aparelho' : 'no navegador/PWA'} essa leitura não existe: o{' '}
+          {ehNativo() ? 'sistema' : 'navegador'} não permite ler a notificação de outro aplicativo.
+          Instale o aplicativo no Android e volte em Configurações para ligar — o Pluggy continua
+          funcionando normalmente nos dois.
         </p>
       </Card>
     )
@@ -118,30 +137,55 @@ export default function NotificacoesBancoCard() {
     setConfig((c) => ({ ...c, allowedPackages: novaLista }))
   }
 
+  function contaDoPendente(item: TransacaoNotificacaoExtraida): number | null {
+    return contaPorPendente[item.id] ?? sugerirContaNotificacao(item, contas)
+  }
+
   async function lancarPendente(item: TransacaoNotificacaoExtraida) {
-    const contaPadrao = contas[0]
-    if (!contaPadrao?.id) {
-      setAviso('Cadastre uma conta antes de lançar uma notificação.')
+    if (confirmando.has(item.id)) return
+    const contaId = contaDoPendente(item)
+    if (contaId == null) {
+      setAviso(
+        `Escolha em qual conta do ${item.banco} este lançamento entra — é nela que o Pluggy ` +
+          'vai conciliar depois, sem duplicar.',
+      )
       return
     }
-    const { sugestaoCategoria } = categorizarNotificacaoBanco(item, {
-      categorias,
-      regras,
-      historico,
-    })
-    await db.lancamentos.add({
-      data: hojeISO(new Date(item.recebidoEm)),
-      descricao: item.estabelecimento,
-      valor: item.valor,
-      tipo: item.tipo,
-      status: 'realizado',
-      contaId: contaPadrao.id,
-      categoriaId: sugestaoCategoria.categoriaId ?? undefined,
-      observacao: `Capturado de notificação ${item.banco}`,
-    })
-    await removerNotificacaoBancoPendente(item.id)
-    setPendentes((atual) => atual.filter((x) => x.id !== item.id))
-    setAviso(`Lançado: ${item.estabelecimento} (${formatBRL(item.valor)}).`)
+    setConfirmando((atual) => new Set(atual).add(item.id))
+    try {
+      // Dedupe reverso: se o Pluggy já sincronizou (ou você já lançou na
+      // mão / já confirmou esta notificação), não nasce provisório.
+      const jaLancado = encontrarJaLancadoNotificacao(item, historico, contaId)
+      if (jaLancado) {
+        await removerNotificacaoBancoPendente(item.id)
+        setPendentes((atual) => atual.filter((x) => x.id !== item.id))
+        setAviso(
+          `Já estava lançado ("${jaLancado.descricao}", ${formatBRL(jaLancado.valor)}) — ` +
+            'não lancei de novo para não duplicar.',
+        )
+        return
+      }
+      const { sugestaoCategoria } = categorizarNotificacaoBanco(item, {
+        categorias,
+        regras,
+        historico,
+      })
+      await db.lancamentos.add(
+        montarLancamentoProvisorio(item, contaId, sugestaoCategoria.categoriaId ?? undefined),
+      )
+      await removerNotificacaoBancoPendente(item.id)
+      setPendentes((atual) => atual.filter((x) => x.id !== item.id))
+      setAviso(
+        `Lançado como provisório: ${item.estabelecimento} (${formatBRL(item.valor)}). ` +
+          'Já conta no saldo; quando o Pluggy sincronizar, concilia sem duplicar.',
+      )
+    } finally {
+      setConfirmando((atual) => {
+        const proximo = new Set(atual)
+        proximo.delete(item.id)
+        return proximo
+      })
+    }
   }
 
   async function ignorarPendente(id: string) {
@@ -189,25 +233,32 @@ export default function NotificacoesBancoCard() {
 
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-ink">
-          Alternativa sem Pluggy: leitura de notificações do banco (opcional)
+          Complemento do Pluggy: leitura de notificações do banco (opcional)
         </h3>
         <p className="mb-3 text-sm text-ink-secondary">
-          Para quem não quer conectar a conta pelo Pluggy/Open Finance: quando o app do seu
-          banco avisa uma compra ou um Pix, este app reconhece o valor e a loja,{' '}
-          <strong>sugere a categoria sozinho</strong> (pelo nome da loja, pelo CNPJ e pelo que
-          você já classificou antes) e espera <strong>você confirmar</strong> antes de lançar.
-          Nada entra sem a sua confirmação, e dá para usar junto com o Pluggy ou só isto.
+          O Pluggy atualiza o banco uma vez por dia — uma compra ou Pix pode levar{' '}
+          <strong>até 1 dia</strong> para aparecer. Esta leitura <strong>adianta</strong> o
+          lançamento: quando o app do seu banco avisa, este app reconhece valor e loja (ou quem
+          enviou o Pix), <strong>sugere a categoria sozinho</strong> e espera{' '}
+          <strong>você confirmar</strong>. Confirmado, entra como lançamento{' '}
+          <strong>provisório</strong> já contando no saldo; quando o Pluggy sincronizar a mesma
+          transação, ele <strong>concilia com o provisório em vez de lançar de novo</strong> —
+          sem duplicar saldo nem acerto. Sem Pluggy, o provisório confirmado vale como lançamento
+          normal.
         </p>
         <p className="mb-3 text-sm text-ink-secondary">
-          Desligado por padrão e só com a sua permissão no Android. Lê apenas alertas com valor
-          em R$ dos <strong>bancos que você marcar abaixo</strong>. Nunca lê WhatsApp, SMS,
+          Só existe neste <strong>app Android instalado</strong>: na web/PWA o navegador não
+          permite ler notificação de outro app. Desligado por padrão e só com a sua permissão
+          explícita no Android (Acesso a notificações). Lê apenas alertas com valor em R$ dos{' '}
+          <strong>bancos que você marcar abaixo</strong> — se o banco não avisar, ou o aviso
+          estiver desligado/silenciado no app dele, nada é capturado. Nunca lê WhatsApp, SMS,
           e-mail ou conversas pessoais, o reconhecimento acontece neste aparelho e você pode
           desligar quando quiser.
         </p>
         <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-ink-secondary">
           <li>Marque abaixo só os bancos que você quer permitir.</li>
           <li>Libere o acesso às notificações nas configurações do Android.</li>
-          <li>Volte aqui e ligue a leitura. As compras aparecem para você confirmar.</li>
+          <li>Volte aqui e ligue a leitura. Compras e Pix aparecem para você confirmar.</li>
         </ol>
 
         <div className="mb-4 flex flex-wrap gap-2">
@@ -260,26 +311,65 @@ export default function NotificacoesBancoCard() {
               const nomeCat =
                 categorias.find((c) => c.id === sugestaoCategoria.categoriaId)?.nome ??
                 'Sem categoria'
+              const contaId = contaDoPendente(item)
+              const contasAtivas = contas.filter((c) => c.id != null && !c.arquivada)
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm"
                 >
-                  <div>
-                    <div className="font-medium text-ink">
-                      {item.estabelecimento} · {formatBRL(item.valor)}
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="font-medium text-ink">
+                        {item.estabelecimento} · {formatBRL(item.valor)}
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        {item.banco} · {item.tipo === 'receita' ? 'Receita' : 'Despesa'}
+                        {item.meio === 'pix'
+                          ? ' · Pix'
+                          : item.meio === 'credito'
+                            ? ' · Cartão de crédito'
+                            : item.meio === 'debito'
+                              ? ' · Débito'
+                              : ''}{' '}
+                        · Categoria sugerida: {nomeCat}
+                      </div>
                     </div>
-                    <div className="text-xs text-ink-muted">
-                      {item.banco} · {item.tipo === 'receita' ? 'Receita' : 'Despesa'} · Categoria
-                      sugerida: {nomeCat}
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => void lancarPendente(item)}
+                        disabled={confirmando.has(item.id)}
+                      >
+                        Lançar provisório
+                      </Button>
+                      <Button variant="secondary" onClick={() => void ignorarPendente(item.id)}>
+                        Ignorar
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <Button onClick={() => void lancarPendente(item)}>Lançar</Button>
-                    <Button variant="secondary" onClick={() => void ignorarPendente(item.id)}>
-                      Ignorar
-                    </Button>
-                  </div>
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted sm:flex-row sm:items-center sm:gap-2">
+                    Conta em que entra (a mesma do Pluggy, para conciliar sem duplicar):
+                    <select
+                      className="rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-ink"
+                      value={contaId ?? ''}
+                      onChange={(e) =>
+                        setContaPorPendente((atual) => ({
+                          ...atual,
+                          [item.id]: Number(e.target.value),
+                        }))
+                      }
+                    >
+                      <option value="" disabled>
+                        Escolha a conta
+                      </option>
+                      {contasAtivas.map((conta) => (
+                        <option key={conta.id} value={conta.id}>
+                          {conta.nome}
+                          {conta.titular ? ` · ${conta.titular}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
               )
             })}

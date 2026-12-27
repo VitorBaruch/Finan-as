@@ -1,9 +1,13 @@
 # Família: todo mundo vendo os mesmos gastos, ao mesmo tempo
 
 Esposa, mãe, filho ou qualquer pessoa entra com **login próprio** e vê/lança
-nos **mesmos dados** (gastos, contas, orçamento). Na tela, em
-Configurações → **Minha família**, com a frase de privacidade:
-*"Quem entra na sua família vê os gastos, contas e orçamento da família."*
+nos **mesmos dados** — contas, lançamentos, orçamento, metas,
+recorrentes, titulares, ponto/empresas, plano de dívidas e o combinado
+do casal (modo + percentuais). Preferências pessoais não compartilham.
+Exceção: **conta privada** e os lançamentos dela só aparecem para o
+login que a marcou (ver docs/casal-e-familia.md). Na tela, em Casal e
+família e em Configurações → **Minha família**, com a explicação
+completa de como funciona para os dois.
 
 ## Como a pessoa entra (ex.: a Nicole)
 
@@ -53,7 +57,12 @@ Configurações → **Minha família**, com a frase de privacidade:
   (coluna)` onde era `SET NULL`. A migração também reparou 14 regras de
   categorização duplicadas que apontavam para categoria de outro dono
   (resto da colisão antiga) e aborta se sobrar referência cruzada.
-- **Tempo real:** as 8 tabelas entraram na publicação
+- **Remover/sair** corta o acesso à nuvem na hora (RLS); a cópia já
+  baixada no aparelho da pessoa é apagada na próxima sincronização
+  completa dela e nunca sobe como dado próprio (marcador
+  `financas:dono-dos-dados` + `deveLimparCopiaLocal`). O dono não sai
+  nem é removido e não há transferência de dono.
+- **Tempo real:** as tabelas sincronizadas entraram na publicação
   `supabase_realtime`; o cliente assina filtrando `user_id = dono` e
   aplica no Dexie. O Realtime confere o RLS de cada assinante. Reserva:
   recarregar ao focar a aba e a cada minuto, com indicador

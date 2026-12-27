@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { db } from '../db/db'
 import { interpretarTextoLancamento } from '../domain/parseTexto'
 import { titularesDisponiveis } from '../domain/reports'
+import { privadoDeLancamento } from '../domain/casalFamilia'
 import { atalhosFrequentes, descricoesRecentes, padroesMaisUsados, ultimoLancamentoComDescricao } from '../domain/sugestaoLancamento'
 import { formatBRL, hojeISO } from '../domain/format'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
@@ -146,6 +147,10 @@ export function EntradaRapida({
         contaId,
         status: 'realizado',
         ...(titular ? { titular } : {}),
+        // Conta privada: lançamento privado da mesma pessoa.
+        ...(privadoDeLancamento(contas ?? [], { contaId })
+          ? { privadoDe: privadoDeLancamento(contas ?? [], { contaId }) }
+          : {}),
       }),
     )
     try {

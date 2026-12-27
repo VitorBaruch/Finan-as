@@ -9,7 +9,9 @@ import {
   buscarTodasTransacoes,
   categorizar,
   dataInicialSync,
+  ehProvisorioNotificacaoBanco,
   encontrarConciliacao,
+  montarPatchConciliacao,
   escolherContaExistente,
   extrairCreditData,
   mascararNumero,
@@ -265,6 +267,98 @@ describe('encontrarConciliacao (sem duplicar o que já foi lançado)', () => {
 
   it('outra conta ou data longe não concilia', () => {
     expect(encontrarConciliacao(tx, 99, lancamentos, new Set())).toBeNull()
+  })
+})
+
+describe('coexistência notificação Android + Pluggy (provisório concilia, sem duplicar)', () => {
+  const provisorioPix = {
+    id: 20,
+    data: '2026-12-20',
+    descricao: 'JOAO SANTOS',
+    valor: 300,
+    tipo: 'receita',
+    conta_id: 7,
+    status: 'realizado',
+    tags: ['notificacao-banco', 'provisorio-aguardando-pluggy'],
+    observacao: 'Notificação do banco (provisório) · Nubank · notificação abc',
+  }
+  const txPixRecebido = normalizarTransacao({
+    id: 'tx-pix-1',
+    date: '2026-12-21T15:00:00.000Z',
+    description: 'PIX RECEBIDO DE JOAO SANTOS',
+    amount: 300,
+    type: 'CREDIT',
+    status: 'POSTED',
+  })
+
+  it('Pix recebido: provisório concilia por valor/data/contraparte/conta/tipo', () => {
+    expect(encontrarConciliacao(txPixRecebido, 7, [provisorioPix], new Set())?.id).toBe(20)
+    // Pix enviado de mesmo valor nunca casa com o provisório de receita.
+    const txPixEnviado = { ...txPixRecebido, tipo: 'despesa' as const, valor: -300 }
+    expect(encontrarConciliacao(txPixEnviado, 7, [provisorioPix], new Set())).toBeNull()
+    // Outra pessoa, mesmo valor/conta/data, com concorrente: não funde.
+    const outraPessoa = { ...provisorioPix, id: 21, descricao: 'PEDRO LIMA' }
+    expect(
+      encontrarConciliacao(txPixRecebido, 7, [outraPessoa, { ...outraPessoa, id: 22 }], new Set()),
+    ).toBeNull()
+  })
+
+  it('provisório vence previsto e manual: saldo/acerto contam uma vez', () => {
+    const previsto = {
+      id: 23, data: '2026-12-21', descricao: 'JOAO SANTOS', valor: 300,
+      tipo: 'receita', conta_id: 7, status: 'previsto', tags: null, observacao: null,
+    }
+    const manual = { ...previsto, id: 24, status: 'realizado' }
+    expect(
+      encontrarConciliacao(txPixRecebido, 7, [manual, previsto, provisorioPix], new Set())?.id,
+    ).toBe(20)
+  })
+
+  it('dois Pix iguais da mesma pessoa casam um a um (jaUsados)', () => {
+    const segundo = { ...provisorioPix, id: 25 }
+    const usados = new Set<number>()
+    const primeiro = encontrarConciliacao(txPixRecebido, 7, [provisorioPix, segundo], usados)
+    usados.add(Number(primeiro?.id))
+    const outro = encontrarConciliacao(txPixRecebido, 7, [provisorioPix, segundo], usados)
+    expect(new Set([primeiro?.id, outro?.id])).toEqual(new Set([20, 25]))
+  })
+
+  it('provisório confirmado em outra conta, único e com contraparte, concilia e move', () => {
+    const emOutraConta = { ...provisorioPix, conta_id: 8 }
+    expect(encontrarConciliacao(txPixRecebido, 7, [emOutraConta], new Set())?.id).toBe(20)
+    const patch = montarPatchConciliacao(txPixRecebido, emOutraConta, 7, 'Nubank')
+    expect(patch).toMatchObject({ status: 'realizado', conta_id: 7 })
+    expect(patch?.tags).toEqual(['notificacao-banco', 'banco-conectado'])
+    expect(String(patch?.observacao)).toContain('transação tx-pix-1')
+    // Manual de outra conta nunca é sequestrado.
+    const manualOutraConta = { ...emOutraConta, tags: null, observacao: null }
+    expect(encontrarConciliacao(txPixRecebido, 7, [manualOutraConta], new Set())).toBeNull()
+  })
+
+  it('patch do provisório preserva data/valor/categoria e limpa só o estado', () => {
+    const patch = montarPatchConciliacao(txPixRecebido, provisorioPix, 7, 'Nubank')
+    expect(patch).not.toHaveProperty('data')
+    expect(patch).not.toHaveProperty('valor')
+    expect(patch).not.toHaveProperty('descricao')
+    expect(ehProvisorioNotificacaoBanco(provisorioPix)).toBe(true)
+    expect(
+      ehProvisorioNotificacaoBanco({ tags: ['notificacao-banco', 'banco-conectado'] }),
+    ).toBe(false)
+    // Provisório antigo, sem tag, só com observação: também concilia.
+    const antigo = { ...provisorioPix, tags: null, observacao: 'Capturado de notificação Nubank' }
+    expect(ehProvisorioNotificacaoBanco(antigo)).toBe(true)
+    expect(montarPatchConciliacao(txPixRecebido, antigo, 7, 'Nubank')?.tags).toEqual([
+      'notificacao-banco',
+      'banco-conectado',
+    ])
+  })
+
+  it('descrição genérica do banco casa com provisório único colado na data', () => {
+    const txGenerica = { ...txPixRecebido, descricao: 'PIX RECEBIDO', data: '2026-12-20' }
+    expect(encontrarConciliacao(txGenerica, 7, [provisorioPix], new Set())?.id).toBe(20)
+    // Longe (3 dias) e sem contraparte: não funde no escuro.
+    const txLonge = { ...txGenerica, data: '2026-12-23' }
+    expect(encontrarConciliacao(txLonge, 7, [provisorioPix], new Set())).toBeNull()
   })
 })
 

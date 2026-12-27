@@ -1,0 +1,275 @@
+/**
+ * Índice das Configurações: grupos e itens na ordem em que a tela mostra.
+ *
+ * A tela era uma grade única de ~20 cartões misturados (aparência antes
+ * de família, segurança no meio, backup no fim) e a pessoa tinha que
+ * caçar. Aqui fica a ordem combinada, numa fonte só para a tela, a busca
+ * e os testes concordarem:
+ *
+ * 1. Essencial primeiro, aberto: conta/segurança, família, banco/avisos.
+ * 2. Depois aparência/ajuda e dados/backup.
+ * 3. Avançado/administração por último, recolhido.
+ *
+ * Nada foi removido: todo cartão que existia é um item deste índice, com
+ * palavras do dia a dia ("convidar", "trocar senha", "excel") para a
+ * busca achar mesmo quem não sabe o nome técnico. Cartões que só
+ * aparecem em certas situações (biometria no app instalado, cotações
+ * com conta em moeda estrangeira...) levam `nota`, para a busca avisar
+ * em vez de levar a pessoa a um espaço vazio.
+ */
+
+export interface GrupoConfiguracoes {
+  id: string
+  titulo: string
+  descricao: string
+  /** Essencial nasce aberto; o resto nasce recolhido (nada some: o índice abre). */
+  abertoPorPadrao: boolean
+}
+
+export interface ItemConfiguracoes {
+  /** Âncora na tela: o cartão mora em `config-<id>`. */
+  id: string
+  grupoId: string
+  titulo: string
+  /** Sinônimos em português comum, além do título. */
+  palavrasChave: string
+  /** Quando o cartão só aparece em certas situações. */
+  nota?: string
+}
+
+export const GRUPOS_CONFIGURACOES: GrupoConfiguracoes[] = [
+  {
+    id: 'conta-seguranca',
+    titulo: 'Sua conta e segurança',
+    descricao: 'Senha, aparelhos conectados e proteção do aparelho.',
+    abertoPorPadrao: true,
+  },
+  {
+    id: 'familia-pessoas',
+    titulo: 'Família e pessoas',
+    descricao: 'Quem vê os números com você — e quem pode ajudar.',
+    abertoPorPadrao: true,
+  },
+  {
+    id: 'banco-avisos',
+    titulo: 'Banco e avisos',
+    descricao: 'Banco conectado, lembretes e avisos de vencimento.',
+    abertoPorPadrao: true,
+  },
+  {
+    id: 'aparencia-ajuda',
+    titulo: 'Aparência e ajuda',
+    descricao: 'Modo simples, tema e o passeio de boas-vindas.',
+    abertoPorPadrao: false,
+  },
+  {
+    id: 'dados-backup',
+    titulo: 'Seus dados e backup',
+    descricao: 'Cópia de segurança, planilha e revisão dos números.',
+    abertoPorPadrao: false,
+  },
+  {
+    id: 'avancado-admin',
+    titulo: 'Avançado e administração',
+    descricao: 'Moedas, IA, painel do consultor e ações delicadas. Abra só se precisar.',
+    abertoPorPadrao: false,
+  },
+]
+
+export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
+  // Sua conta e segurança
+  {
+    id: 'seguranca',
+    grupoId: 'conta-seguranca',
+    titulo: 'Segurança e senha',
+    palavrasChave: 'conta e-mail email trocar senha sair de todos os aparelhos sessões login proteção checklist',
+  },
+  {
+    id: 'biometria',
+    grupoId: 'conta-seguranca',
+    titulo: 'Segurança do aparelho (biometria)',
+    palavrasChave: 'biometria digital rosto face id desbloqueio pin trava aparelho',
+    nota: 'só aparece no app instalado',
+  },
+  // Família e pessoas
+  {
+    id: 'familia',
+    grupoId: 'familia-pessoas',
+    titulo: 'Minha família',
+    palavrasChave: 'convidar convite esposa marido casal membro acesso remover pessoa compartilhar link código família',
+  },
+  {
+    id: 'titulares',
+    grupoId: 'familia-pessoas',
+    titulo: 'Titulares',
+    palavrasChave: 'titular quem paga dono da conta casal divisão acerto',
+  },
+  {
+    id: 'consultor',
+    grupoId: 'familia-pessoas',
+    titulo: 'Meu consultor',
+    palavrasChave: 'consultor ajuda profissional código vínculo revogar acesso reunião',
+    nota: 'aparece quando você está logado',
+  },
+  // Banco e avisos
+  {
+    id: 'banco-conectado',
+    grupoId: 'banco-avisos',
+    titulo: 'Banco conectado',
+    palavrasChave: 'banco pluggy conectar sincronizar extrato pix cartão conta automática revogar atualizar',
+  },
+  {
+    id: 'notificacoes-banco',
+    grupoId: 'banco-avisos',
+    titulo: 'Lembretes e notificações do banco',
+    palavrasChave: 'notificação lembrete android aviso reunião ponto push leitura do banco',
+  },
+  {
+    id: 'avisos-vencimento',
+    grupoId: 'banco-avisos',
+    titulo: 'Avisos de vencimento',
+    palavrasChave: 'vencimento alerta conta a pagar lembrete aviso push notificação boleto',
+  },
+  // Aparência e ajuda
+  {
+    id: 'modo-simples',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Modo simples',
+    palavrasChave: 'simples avançado detalhes técnicos tela limpa administração mostrar tudo',
+  },
+  {
+    id: 'aparencia',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Aparência (tema e cores)',
+    palavrasChave: 'tema escuro claro cor colorido essencial visual aparência',
+  },
+  {
+    id: 'apresentacao',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Apresentação e primeiros passos',
+    palavrasChave: 'apresentação tour passeio guiado ajuda primeiros passos checklist boas-vindas como usar',
+  },
+  // Seus dados e backup
+  {
+    id: 'onde-ficam',
+    grupoId: 'dados-backup',
+    titulo: 'Onde ficam seus dados',
+    palavrasChave: 'dados nuvem aparelho sincronização quantos lançamentos contas categorias',
+  },
+  {
+    id: 'backup',
+    grupoId: 'dados-backup',
+    titulo: 'Backup (baixar cópia)',
+    palavrasChave: 'backup cópia baixar exportar guardar arquivo segurança',
+  },
+  {
+    id: 'planilha',
+    grupoId: 'dados-backup',
+    titulo: 'Planilha (Excel)',
+    palavrasChave: 'excel planilha xlsx exportar compartilhar baixar',
+  },
+  {
+    id: 'revisao-dados',
+    grupoId: 'dados-backup',
+    titulo: 'Revisão de dados',
+    palavrasChave: 'revisão duplicidade duplicado pix vai-e-vem conferir limpar erro categorizar',
+  },
+  // Avançado e administração
+  {
+    id: 'cotacoes',
+    grupoId: 'avancado-admin',
+    titulo: 'Moedas e cotações',
+    palavrasChave: 'moeda dólar euro cotação câmbio estrangeira converter',
+    nota: 'aparece quando há conta em moeda estrangeira',
+  },
+  {
+    id: 'conectar-ia',
+    grupoId: 'avancado-admin',
+    titulo: 'Conectar IA',
+    palavrasChave: 'ia inteligência artificial claude chatgpt mcp chave acesso conectar',
+  },
+  {
+    id: 'painel-consultor',
+    grupoId: 'avancado-admin',
+    titulo: 'Administração: painel do consultor',
+    palavrasChave: 'consultor painel administração clientes plano',
+    nota: 'só para quem é consultor',
+  },
+  {
+    id: 'operador',
+    grupoId: 'avancado-admin',
+    titulo: 'Quem está usando agora (auditoria)',
+    palavrasChave: 'operador auditoria registro quem mexeu nome histórico',
+  },
+  {
+    id: 'backup-automatico',
+    grupoId: 'avancado-admin',
+    titulo: 'Backup automático do servidor',
+    palavrasChave: 'backup automático servidor agendado administração',
+    nota: 'só administração',
+  },
+  {
+    id: 'restaurar-backup',
+    grupoId: 'avancado-admin',
+    titulo: 'Restaurar backup',
+    palavrasChave: 'restaurar importar arquivo recuperar voltar cópia',
+  },
+  {
+    id: 'meus-dados',
+    grupoId: 'avancado-admin',
+    titulo: 'Meus dados (exportar e excluir conta)',
+    palavrasChave: 'excluir conta apagar conta privacidade lgpd exportar dados sair da família',
+  },
+  {
+    id: 'comecar-do-zero',
+    grupoId: 'avancado-admin',
+    titulo: 'Começar do zero',
+    palavrasChave: 'zerar limpar recomeçar apagar lançamentos preservar categorias começar de novo',
+  },
+  {
+    id: 'zona-de-risco',
+    grupoId: 'avancado-admin',
+    titulo: 'Zona de risco (apagar tudo do aparelho)',
+    palavrasChave: 'apagar tudo excluir dados aparelho reset zerar aparelho',
+  },
+]
+
+export function grupoDoItem(item: ItemConfiguracoes): GrupoConfiguracoes {
+  return GRUPOS_CONFIGURACOES.find((g) => g.id === item.grupoId) ?? GRUPOS_CONFIGURACOES[0]
+}
+
+export function itensDoGrupo(grupoId: string): ItemConfiguracoes[] {
+  return ITENS_CONFIGURACOES.filter((item) => item.grupoId === grupoId)
+}
+
+/** Minúsculas e sem acento: "notificacao" acha "notificações". */
+export function normalizarBuscaConfiguracoes(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
+/**
+ * Busca do índice: cada palavra digitada precisa aparecer no título, nas
+ * palavras-chave ou no nome do grupo. Termo vazio devolve tudo, na ordem
+ * da tela (essencial primeiro). Quem casa no título vem antes de quem só
+ * casa nas palavras-chave.
+ */
+export function buscarItensConfiguracoes(termo: string): ItemConfiguracoes[] {
+  const palavras = normalizarBuscaConfiguracoes(termo).split(/\s+/).filter(Boolean)
+  if (palavras.length === 0) return ITENS_CONFIGURACOES
+
+  const pontuados: { item: ItemConfiguracoes; pontos: number; ordem: number }[] = []
+  ITENS_CONFIGURACOES.forEach((item, ordem) => {
+    const titulo = normalizarBuscaConfiguracoes(item.titulo)
+    const resto = normalizarBuscaConfiguracoes(`${item.palavrasChave} ${grupoDoItem(item).titulo}`)
+    if (!palavras.every((p) => titulo.includes(p) || resto.includes(p))) return
+    const pontos = palavras.filter((p) => titulo.includes(p)).length
+    pontuados.push({ item, pontos, ordem })
+  })
+  return pontuados
+    .sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem)
+    .map(({ item }) => item)
+}

@@ -10,8 +10,9 @@ import { EntradaRapida } from '../../components/EntradaRapida'
 import { CardDadosVelhos } from '../../components/CardDadosVelhos'
 import { DicaSegurancaCard } from '../../components/DicaSegurancaCard'
 import { PrimeirosPassosCard } from '../../components/PrimeirosPassosCard'
-import { BancoConectadoHojeCard } from '../../components/BancoConectadoCard'
+import { BancoConectadoHojeCard, BotaoSincronizarBancoHoje } from '../../components/BancoConectadoCard'
 import { MovimentoDoDiaCard } from '../../components/MovimentoDoDiaCard'
+import { LancamentosRecentesCard } from '../../components/LancamentosRecentesCard'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
@@ -202,35 +203,38 @@ export default function Hoje() {
             </p>
           </Card></div>
 
+
+          {/* Caminhos curtos: as duas telas de uso diário a um toque do hero,
+              sem caçar no menu "Mais". */}
+          <nav className="animar-subir animar-subir-1 mt-4 grid grid-cols-2 gap-3" aria-label="Atalhos da tela Hoje">
+            <Link to="/lancamentos" className="block">
+              <Card className="h-full transition hover:shadow-lg">
+                <p className="flex items-center justify-between gap-2 text-base font-semibold text-ink">
+                  Lançamentos <span aria-hidden="true" className="text-accent">→</span>
+                </p>
+                <p className="mt-0.5 text-sm text-ink-secondary">Ver, buscar e editar tudo que entrou e saiu.</p>
+              </Card>
+            </Link>
+            <Link to="/contas" className="block">
+              <Card className="h-full transition hover:shadow-lg">
+                <p className="flex items-center justify-between gap-2 text-base font-semibold text-ink">
+                  Contas <span aria-hidden="true" className="text-accent">→</span>
+                </p>
+                <p className="mt-0.5 text-sm text-ink-secondary">Bancos, carteira e cartões: saldos e cadastro.</p>
+              </Card>
+            </Link>
+          </nav>
+
           <MovimentoDoDiaCard contas={contas} categorias={categorias} lancamentos={lancamentos} />
 
-          <PrimeirosPassosCard />
+          {/* Ação fácil colada no movimento do dia; o status do banco é
+              discreto e fica no fim da tela, não aqui no topo. */}
+          <BotaoSincronizarBancoHoje />
+
+          <LancamentosRecentesCard contas={contas} categorias={categorias} lancamentos={lancamentos} />
 
           <CardDadosVelhos lancamentos={lancamentos} />
 
-          <DicaSegurancaCard />
-
-          <BancoConectadoHojeCard />
-
-          <Link to="/meu-trabalho?aba=hoje" className="animar-subir animar-subir-2 mt-4 block">
-            <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">
-              <div>
-                <p className="text-sm font-medium text-ink-secondary">Meu trabalho</p>
-                <p className="mt-0.5 text-base font-semibold text-ink">
-                  {trabalho.ajustes
-                    ? `Você já ganhou ${formatBRL(trabalho.ganhoMes)} este mês${
-                        trabalho.proximoPagamento
-                          ? ` · próximo pagamento ${formatDataCurta(trabalho.proximoPagamento.data)}: ${formatBRL(trabalho.proximoPagamento.valor)} (estimativa)`
-                          : ''
-                      }.`
-                    : 'Bata o ponto, veja as horas extras e saiba quanto vai cair e quando.'}
-                </p>
-              </div>
-              <span className="text-sm font-semibold text-accent">
-                {trabalho.ajustes ? 'Bater ponto →' : 'Começar →'}
-              </span>
-            </Card>
-          </Link>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card className="animar-subir animar-subir-2">
@@ -309,7 +313,7 @@ export default function Hoje() {
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-display text-lg font-semibold text-ink">O que vence e ainda não paguei?</h3>
                 <Link to="/vencimentos" className="text-sm font-semibold text-accent hover:underline">
-                  Ver tudo
+                  Ver vencimentos
                 </Link>
               </div>
               {pagar.total === 0 ? (
@@ -358,10 +362,30 @@ export default function Hoje() {
             </Link>
           )}
 
+          <Link to="/meu-trabalho?aba=hoje" className="animar-subir animar-subir-2 mt-4 block">
+            <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-lg">
+              <div>
+                <p className="text-sm font-medium text-ink-secondary">Meu trabalho</p>
+                <p className="mt-0.5 text-base font-semibold text-ink">
+                  {trabalho.ajustes
+                    ? `Você já ganhou ${formatBRL(trabalho.ganhoMes)} este mês${
+                        trabalho.proximoPagamento
+                          ? ` · próximo pagamento ${formatDataCurta(trabalho.proximoPagamento.data)}: ${formatBRL(trabalho.proximoPagamento.valor)} (estimativa)`
+                          : ''
+                      }.`
+                    : 'Bata o ponto, veja as horas extras e saiba quanto vai cair e quando.'}
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-accent">
+                {trabalho.ajustes ? 'Bater ponto →' : 'Começar →'}
+              </span>
+            </Card>
+          </Link>
+
           <Card className="animar-subir animar-subir-3 mt-4">
-            <h3 className="font-display text-lg font-semibold text-ink">Lançar em um toque</h3>
+            <h3 className="font-display text-lg font-semibold text-ink">Novo lançamento rápido</h3>
             <p className="mb-3 text-sm text-ink-secondary">
-              Fala ou escreve do seu jeito: "Uber vinte reais", "Mercado 180 Nicole", "+Salário 3260".
+              Sem sair da Hoje (o botão + faz o mesmo, de qualquer tela). Fala ou escreve do seu jeito: "Uber vinte reais", "Mercado 180 Nicole", "+Salário 3260".
             </p>
             <EntradaRapida />
           </Card>
@@ -374,7 +398,12 @@ export default function Hoje() {
             </Card>
 
             <Card className="animar-subir animar-subir-3">
+              <div className="flex items-center justify-between gap-3">
               <h3 className="font-display text-lg font-semibold text-ink">Cartões: quanto já está comprometido</h3>
+              <Link to="/contas" className="shrink-0 text-sm font-semibold text-accent hover:underline">
+                Contas
+              </Link>
+            </div>
               {cartoes.length === 0 ? (
                 <p className="mt-3 text-sm text-ink-secondary">
                   Nenhum cartão cadastrado. Se você usa cartão, cadastre em{' '}
@@ -448,6 +477,13 @@ export default function Hoje() {
             </Card>
           </div>
 
+          <PrimeirosPassosCard />
+
+          <DicaSegurancaCard />
+
+          {/* Status do banco conectado: discreto, no fim da tela. A ação
+              (sincronizar) fica lá em cima, perto do movimento do dia. */}
+          <BancoConectadoHojeCard />
           <p className="mt-4 text-xs text-ink-muted">
             Hoje é {formatDataCurta(hojeISO())}. Números dos seus lançamentos reais, neste aparelho e sincronizados
             quando você está logado.

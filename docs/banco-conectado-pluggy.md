@@ -94,8 +94,11 @@ de outra pessoa).
   `banco_transacoes`; sincronizar de novo não duplica. Transação
   pendente que compensa atualiza o lançamento para realizado.
 - **Conciliação:** transação com lançamento existente na **mesma
-  conta**, mesmo tipo/valor e data a até 3 dias é marcada
-  conciliada (previsto vira realizado) em vez de duplicar.
+  conta**, mesmo tipo/valor, data a até 3 dias e **contraparte
+  parecida** (loja ou quem enviou/recebeu o Pix) é marcada conciliada
+  em vez de duplicar. Sem contraparte reconhecível (descrição genérica
+  do banco), só casa candidato único a até 1 dia. Cada lançamento
+  concilia uma vez — dois Pix iguais casam um a um.
 - **Categorização:** regras do usuário (`regras_categorizacao`),
   mesma lógica da importação OFX/CSV; sem regra, "Outras
   Despesas"/"Outras Receitas". Regra de tipo trocado é ignorada.
@@ -112,6 +115,63 @@ de outra pessoa).
 - **Janela de leitura:** primeira sincronização lê 90 dias; as
   seguintes, desde a última menos 7 dias de sobreposição (o dedup
   segura a repetição e captura correções/compensações).
+
+## Coexistência com a leitura de notificações (Android): complemento que adianta
+
+A leitura opt-in de notificações bancárias do app Android
+(`src/nativo/notificacoesBanco.ts`, `docs/nativo-android-e-riscos.md`)
+**não é alternativa ao Pluggy — é complemento**: o Pluggy atualiza uma
+vez por dia (transação pode levar até 1 dia); a notificação adianta o
+lançamento para o momento em que o banco avisa.
+
+Fluxo, sem duplicar saldo nem acerto em nenhum passo:
+
+1. Banco avisa compra/Pix → app Android (só com permissão explícita e
+   bancos marcados) extrai valor, tipo, meio (Pix/crédito/débito) e
+   contraparte, sugere categoria e conta (nome do banco + meio; na
+   dúvida a pessoa escolhe — nunca cai na primeira conta sozinho).
+2. Pessoa confirma → nasce lançamento **provisório já realizado** (o
+   dinheiro se moveu: saldo, orçamento e acerto contam na hora, uma
+   vez), com tags `notificacao-banco` (origem, permanente) e
+   `provisorio-aguardando-pluggy` (estado), observação com o id da
+   notificação e titular herdado da conta escolhida. Confirmar a mesma
+   notificação de novo, ou confirmar depois que o Pluggy já lançou,
+   não cria outro (dedupe reverso no cliente,
+   `encontrarJaLancadoNotificacao`).
+3. Sincronização do Pluggy traz a mesma transação → `encontrarConciliacao`
+   casa por **valor, data (até 3 dias), contraparte, conta e tipo**
+   (Pix recebido nunca casa com Pix enviado), com o provisório tendo
+   preferência sobre previsto/manual. Em vez de criar lançamento novo,
+   marca conciliado em `banco_transacoes`, troca a tag de estado por
+   `banco-conectado` e anota a referência na observação. Data, valor,
+   descrição, categoria e titular do provisório **não mudam** — o mês
+   do acerto não anda. Se o provisório foi confirmado em outra conta e
+   é o único candidato forte, concilia e a conta é corrigida para a do
+   banco. Transação ainda `PENDING` no Pluggy também concilia; quando
+   compensar, só o estado provisório é limpo.
+4. Sem Pluggy (ou transação que o Pluggy nunca traz), o provisório
+   confirmado continua valendo como lançamento normal — a tag só
+   registra a origem. Desconectar o Pluggy apagando importados não
+   apaga provisório conciliado (ele é lançamento da pessoa).
+
+Limites honestos da coexistência:
+
+- **Só Android instalado.** Na web/PWA o navegador não permite ler
+  notificação de outro app; no iOS também não há esse acesso. O card
+  explica isso em vez de sumir, e o Pluggy funciona nos dois.
+- **Permissão e aviso do banco mandam.** Sem liberar "Acesso a
+  notificações" no Android, sem marcar o banco, ou com aviso desligado/
+  silenciado no app do banco, nada é capturado. Notificação de saldo,
+  limite, fatura ou Pix agendado não vira lançamento.
+- **Confirmação humana sempre.** Nada entra sozinho; provisório só
+  nasce no toque da pessoa, na conta que ela conferiu. Conta errada
+  com concorrente de mesmo valor pode não conciliar e duplicar — por
+  isso a tela pede a conta do mesmo banco/vinculada ao Pluggy.
+- **Provisório precisa chegar à nuvem antes do sync** para o servidor
+  enxergar e conciliar (o sync do app envia ao confirmar, logado e
+  online). Confirmado offline e o Pluggy sincronizar antes de o app
+  reconectar, os dois podem coexistir até a pessoa apagar um — o
+  dedupe reverso cobre o caminho inverso (confirmar depois do Pluggy).
 
 ## Ampliado em 2026-12-27: investimentos, faturas, empréstimos, consentimento
 

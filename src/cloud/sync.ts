@@ -13,6 +13,7 @@ import {
 import { CATEGORIAS_PADRAO, REGRAS_PADRAO } from '../db/seed'
 import {
   buscarMinhaFamilia,
+  deveLimparCopiaLocal,
   donoDosDados,
   linhasDivergem,
   podeEscrever,
@@ -679,12 +680,33 @@ export async function sincronizarInicial(userId: string): Promise<number> {
   usuarioAtual = userId
   falhas.clear()
   definirEstado('sincronizando')
+  let familiaConfirmada = true
   try {
     familiaAtual = await buscarMinhaFamilia()
   } catch {
     familiaAtual = null // servidor sem a família ainda: uso individual
+    familiaConfirmada = false
   }
   const dono = donoDosDados(userId, familiaAtual)
+  // Saiu/foi removido da família (ou trocou de login/família): a cópia
+  // local era do espaço de outra pessoa. Sem limpar, ela continuava
+  // visível e ainda subia como dado próprio no próximo sync.
+  let donoAnterior: string | null = null
+  try {
+    donoAnterior = localStorage.getItem('financas:dono-dos-dados')
+  } catch {
+    // sem localStorage, segue o comportamento de sempre
+  }
+  if (deveLimparCopiaLocal({ donoAnterior, usuarioId: userId, donoNovo: dono, familiaConfirmada })) {
+    aplicandoRemoto = true
+    try {
+      for (const tabela of ORDEM_TABELAS) await tabelaLocal(tabela).clear()
+      await db.anexos.clear()
+    } finally {
+      aplicandoRemoto = false
+    }
+    idsConhecidos.clear()
+  }
   // Marca de limpeza antes de mesclar/subir: dado financeiro antigo
   // só-local não pode ressuscitar depois de um "começar do zero".
   await verificarEAplicarLimpeza(dono)
@@ -737,6 +759,11 @@ export async function sincronizarInicial(userId: string): Promise<number> {
 
   // Espera a fila drenar, incluindo reenvios enfileirados por remaps.
   while (pendentes > 0) await fila
+  try {
+    localStorage.setItem('financas:dono-dos-dados', dono)
+  } catch {
+    // marcador é proteção extra; sem ele, o sync continua igual
+  }
   ultimaAtualizacao = Date.now()
   atualizarEstado()
   assinarTempoReal(dono)

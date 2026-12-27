@@ -44,7 +44,18 @@ Segurança de manifesto: `android:allowBackup="false"` e `android:usesCleartextT
 - **Whitelist explícita**: o `BankNotificationService` só inspeciona pacotes que o usuário marcou na tela de Configurações.
 - **Bloqueio fixo (hardcoded) de mensageiros pessoais**: WhatsApp, WhatsApp Business, Telegram, Signal, Instagram, Messenger, Discord, SMS, Gmail, Outlook, Slack, Teams etc. são descartados na primeira linha antes de ler título ou texto.
 - **Filtro monetário**: só captura notificações contendo valor em reais (`R$ ...`).
-- **Processamento local**: extrai valor, tipo (despesa/receita) e estabelecimento no aparelho e entrega ao motor existente `sugerirCategoriaComConfianca` (`src/domain/categorizacao.ts`), sempre aguardando toque em **Lançar** ou **Ignorar**.
+- **Processamento local**: extrai valor, tipo (despesa/receita), meio (Pix/crédito/débito) e contraparte (loja ou quem enviou o Pix) no aparelho e entrega ao motor existente `sugerirCategoriaComConfianca` (`src/domain/categorizacao.ts`), sempre aguardando toque em **Lançar provisório** ou **Ignorar**. Saldo, limite, fatura e Pix agendado não viram lançamento.
+- **Complemento do Pluggy, não alternativa**: confirmado, o lançamento nasce **provisório já realizado** (tags `notificacao-banco` + `provisorio-aguardando-pluggy`, conta conferida/sugerida pelo banco+meio), adiantando o até-1-dia do Pluggy. Quando a sincronização trouxer a mesma transação, concilia por valor/data/contraparte/conta/tipo e troca a tag de estado por `banco-conectado` — sem duplicar saldo nem acerto (desenho completo em `docs/banco-conectado-pluggy.md`). Confirmar depois que o Pluggy já lançou também não duplica (dedupe reverso no cliente).
+
+### Limites por plataforma (dito na tela)
+
+| Onde | Leitura de notificação do banco | Por quê |
+|---|---|---|
+| App Android instalado | Sim, opt-in | `NotificationListenerService` com permissão explícita "Acesso a notificações" + bancos marcados |
+| Web / PWA (navegador, tela inicial) | **Não** | Navegador não permite ler notificação de outro aplicativo; o card explica e o Pluggy segue valendo |
+| iOS (web/PWA ou app) | **Não** | iOS não expõe leitura de notificações de outros apps |
+
+Mesmo no Android: sem a permissão do sistema, sem marcar o banco, ou com o aviso desligado/silenciado no app do banco, nada é capturado; e nada entra sem a pessoa confirmar cada lançamento.
 
 ### Risco de revisão na Google Play Store (LEIA ANTES DE PUBLICAR)
 > **Atenção:** A declaração de `BIND_NOTIFICATION_LISTENER_SERVICE` costuma disparar revisão manual rigorosa na Google Play Store (Política de Permissões Sensíveis / Dados do Usuário).

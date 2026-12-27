@@ -23,8 +23,9 @@
  * GET /v2/transactions?accountId=&dateFrom= seguindo o cursor `next`
  * até null. Grava em banco_conexoes/banco_contas/banco_transacoes
  * (dedup por id da transação Pluggy), concilia com lançamento existente
- * da mesma conta/valor/data próxima (marca conciliado, sem duplicar) e,
- * quando não concilia, cria o lançamento no espaço do dono dos dados da
+ * da mesma conta/tipo/valor, data próxima e contraparte parecida (marca
+ * conciliado, sem duplicar) e, quando não concilia, cria o lançamento no
+ * espaço do dono dos dados da
  * família (PK (user_id,id)), categorizado pelas regras do usuário
  * (regras_categorizacao) com titular = quem conectou. Cada execução
  * vira linha em banco_sincronizacoes, com erro honesto quando falha.
@@ -43,8 +44,13 @@
  *
  * Limites honestos: o Passport atualiza o banco uma vez por dia — uma
  * transação pode levar até 1 dia para aparecer aqui. "Sincronizar
- * agora" relê o que a Pluggy já tem; não força o banco. Dados de
- * clientes da consultoria estão FORA (exige plano pago da Pluggy).
+ * agora" relê o que a Pluggy já tem; não força o banco. Quem usa o app
+ * Android pode adiantar esse dia com a leitura opt-in de notificações
+ * do banco: a compra/Pix confirmado vira lançamento provisório realizado
+ * (tags `notificacao-banco` + `provisorio-aguardando-pluggy`) e esta
+ * sincronização concilia com ele em vez de duplicar — saldo e acerto
+ * contam uma vez só, antes e depois da conciliação. Dados de clientes
+ * da consultoria estão FORA (exige plano pago da Pluggy).
  *
  * Secrets esperados: BANCO_CRON_SECRET.
  * SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY são injetados pelo Supabase.
@@ -791,6 +797,30 @@ export interface LancamentoExistente {
   tipo: string
   conta_id: number
   status: string
+  tags?: string[] | null
+  observacao?: string | null
+}
+
+/** Tags do provisório de notificação Android (espelho de src/nativo/notificacoesBanco.ts). */
+export const TAG_ORIGEM_NOTIFICACAO_BANCO = 'notificacao-banco'
+export const TAG_PROVISORIO_AGUARDANDO_PLUGGY = 'provisorio-aguardando-pluggy'
+export const TAG_BANCO_CONECTADO = 'banco-conectado'
+
+/**
+ * Provisório de notificação aguardando esta conciliação? Vale a tag nova
+ * ou, para provisórios antigos sem tag, a observação "Capturado de
+ * notificação". Já conciliado (tag banco-conectado) não é mais provisório.
+ */
+export function ehProvisorioNotificacaoBanco(
+  lancamento: Pick<LancamentoExistente, 'tags' | 'observacao'>,
+): boolean {
+  const tags = lancamento.tags ?? []
+  if (tags.includes(TAG_PROVISORIO_AGUARDANDO_PLUGGY)) return true
+  if (tags.includes(TAG_BANCO_CONECTADO)) return false
+  return (
+    tags.includes(TAG_ORIGEM_NOTIFICACAO_BANCO) ||
+    /capturado de notifica/i.test(lancamento.observacao ?? '')
+  )
 }
 
 function diasEntre(a: string, b: string): number {
@@ -800,11 +830,33 @@ function diasEntre(a: string, b: string): number {
 }
 
 /**
- * Conciliação: lançamento existente na MESMA conta, mesmo tipo e valor,
- * data a até 3 dias — é a mesma transação que a pessoa já lançou na mão
- * (ou previu). Marca conciliado em vez de duplicar. Cada lançamento só
- * concilia uma vez; previsto tem preferência (vira realizado), depois a
- * data mais próxima.
+ * Conciliação sem duplicar saldo nem acerto: a transação do Pluggy casa
+ * com lançamento existente de mesma CONTA, mesmo TIPO (receita/despesa —
+ * Pix recebido nunca casa com Pix enviado de mesmo valor), mesmo VALOR,
+ * DATA a até 3 dias (notificação é no ato; o banco pode postar no dia
+ * útil seguinte) e CONTRAPARTE parecida (loja ou quem enviou/recebeu o
+ * Pix, via mesmoEstabelecimento). Cada lançamento concilia uma vez só
+ * (jaUsados) — duas compras/Pix iguais no mesmo dia casam um a um.
+ *
+ * Preferência: provisório de notificação primeiro (ele já contou no saldo
+ * como realizado; se o Pluggy casasse com um previsto e criasse outro
+ * realizado, duplicaria), depois previsto (vira realizado), depois
+ * realizado manual. Dentro da classe, contraparte parecida e data mais
+ * próxima vencem.
+ *
+ * Contraparte diferente não casa — duas compras de mesmo valor em lojas
+ * diferentes não se fundem. Exceção: candidato ÚNICO a até 1 dia casa
+ * mesmo sem contraparte reconhecível (descrição do banco genérica, tipo
+ * "PIX RECEBIDO" sem nome, ou loja abreviada irreconhecível): mesma
+ * conta/tipo/valor/data sem concorrente é evidência forte o bastante, e
+ * não casar duplicaria o saldo.
+ *
+ * Fora da conta, só um caso casa: provisório de notificação com
+ * contraparte parecida, único, a até 2 dias — a pessoa confirmou a
+ * notificação numa conta e o Pluggy vinculou outra (ex.: conta "(Pluggy)"
+ * criada agora). Conciliar e mover para a conta do banco corrige a conta
+ * sem duplicar; lançamento manual/previsto de outra conta nunca é
+ * sequestrado assim.
  */
 export function encontrarConciliacao(
   tx: TransacaoNormalizada,
@@ -813,22 +865,94 @@ export function encontrarConciliacao(
   jaUsados: Set<number>,
 ): LancamentoExistente | null {
   const valorAbs = Math.abs(tx.valor)
-  const candidatos = lancamentos.filter(
-    (l) =>
-      !jaUsados.has(Number(l.id)) &&
-      Number(l.conta_id) === contaLocalId &&
-      l.tipo === tx.tipo &&
-      Math.abs(Number(l.valor) - valorAbs) < 0.005 &&
-      Math.abs(diasEntre(l.data, tx.data)) <= 3,
+  const compativel = (l: LancamentoExistente, janelaDias: number) =>
+    !jaUsados.has(Number(l.id)) &&
+    l.tipo === tx.tipo &&
+    Math.abs(Number(l.valor) - valorAbs) < 0.005 &&
+    Math.abs(diasEntre(l.data, tx.data)) <= janelaDias
+
+  const naConta = lancamentos.filter(
+    (l) => Number(l.conta_id) === contaLocalId && compativel(l, 3),
   )
-  if (candidatos.length === 0) return null
-  candidatos.sort((a, b) => {
-    const previstoA = a.status === 'previsto' ? 0 : 1
-    const previstoB = b.status === 'previsto' ? 0 : 1
-    if (previstoA !== previstoB) return previstoA - previstoB
-    return Math.abs(diasEntre(a.data, tx.data)) - Math.abs(diasEntre(b.data, tx.data))
-  })
-  return candidatos[0]
+  if (naConta.length > 0) {
+    const classe = (l: LancamentoExistente) =>
+      ehProvisorioNotificacaoBanco(l) ? 0 : l.status === 'previsto' ? 1 : 2
+    const pontuar = (l: LancamentoExistente) =>
+      classe(l) * 100 -
+      (mesmoEstabelecimento(tx.descricao, l.descricao) ? 50 : 0) +
+      Math.abs(diasEntre(l.data, tx.data)) * 5
+    const ordenados = [...naConta].sort((a, b) => pontuar(a) - pontuar(b))
+    const melhor = ordenados[0]
+    if (mesmoEstabelecimento(tx.descricao, melhor.descricao)) return melhor
+    // Sem contraparte reconhecível: só o candidato único e colado na data.
+    const unicosPerto = naConta.filter((l) => Math.abs(diasEntre(l.data, tx.data)) <= 1)
+    if (naConta.length === 1 && unicosPerto.length === 1) return melhor
+    // Há concorrente ou está longe: não funde no escuro. Mas um provisório
+    // com contraparte parecida mais abaixo na fila ainda pode casar.
+    const provisorioComContraparte = ordenados.find(
+      (l) =>
+        ehProvisorioNotificacaoBanco(l) && mesmoEstabelecimento(tx.descricao, l.descricao),
+    )
+    if (provisorioComContraparte) return provisorioComContraparte
+    const comContraparte = ordenados.find((l) =>
+      mesmoEstabelecimento(tx.descricao, l.descricao),
+    )
+    if (comContraparte) return comContraparte
+    return null
+  }
+
+  // Provisório confirmado em outra conta (ver doc acima): único e forte.
+  const provisoriosOutraConta = lancamentos.filter(
+    (l) =>
+      Number(l.conta_id) !== contaLocalId &&
+      compativel(l, 2) &&
+      ehProvisorioNotificacaoBanco(l) &&
+      mesmoEstabelecimento(tx.descricao, l.descricao),
+  )
+  return provisoriosOutraConta.length === 1 ? provisoriosOutraConta[0] : null
+}
+
+/**
+ * O que gravar no lançamento quando o Pluggy concilia com ele. Provisório
+ * de notificação: sai a tag de provisório, entra `banco-conectado`, a
+ * origem (`notificacao-banco`) fica, a observação ganha a referência da
+ * transação e a conta é corrigida se o provisório estava em outra. Data,
+ * valor, descrição, categoria e titular NÃO mudam — o que a pessoa
+ * confirmou (e o acerto do mês já viu) continua igual, só deixa de ser
+ * provisório; status fica realizado mesmo se o Pluggy ainda diz PENDING
+ * (a notificação do banco já confirmou o movimento). Previsto manual que
+ * compensou vira realizado. Realizado manual não é tocado.
+ * Devolve null quando não há nada para gravar.
+ */
+export function montarPatchConciliacao(
+  tx: TransacaoNormalizada,
+  lancamento: LancamentoExistente,
+  contaLocalId: number,
+  instituicao: string,
+): Record<string, unknown> | null {
+  if (ehProvisorioNotificacaoBanco(lancamento)) {
+    const tags = [
+      ...new Set([
+        ...(lancamento.tags ?? []).filter((t) => t !== TAG_PROVISORIO_AGUARDANDO_PLUGGY),
+        TAG_ORIGEM_NOTIFICACAO_BANCO,
+        TAG_BANCO_CONECTADO,
+      ]),
+    ]
+    const referencia = `Conciliado com o Pluggy · ${instituicao} · transação ${tx.pluggyId}`
+    const observacaoAtual = lancamento.observacao?.trim()
+    return {
+      status: 'realizado',
+      conta_id: contaLocalId,
+      tags,
+      observacao: observacaoAtual?.includes(tx.pluggyId)
+        ? observacaoAtual
+        : [observacaoAtual, referencia].filter(Boolean).join(' · '),
+    }
+  }
+  if (lancamento.status === 'previsto' && tx.status === 'realizado') {
+    return { status: 'realizado' }
+  }
+  return null
 }
 
 /** Data inicial da leitura: 90 dias na primeira vez, sobreposição depois. */
@@ -1558,9 +1682,16 @@ if (deno?.serve) {
             const dateFrom = dataInicialSync(conexao.ultima_sincronizacao)
 
             // Lançamentos existentes na janela, para conciliar sem duplicar.
+            // 4 dias a mais para trás: provisório de notificação pode ter
+            // data até 3 dias antes da transação que o Pluggy postou.
+            const janelaConciliacao = new Date(
+              new Date(`${dateFrom}T12:00:00.000Z`).getTime() - 4 * 86_400_000,
+            )
+              .toISOString()
+              .slice(0, 10)
             const lancamentosExistentes = await rest<LancamentoExistente[]>(
-              `lancamentos?user_id=eq.${donoDados}&data=gte.${dateFrom}` +
-                '&select=id,data,descricao,valor,tipo,conta_id,status&order=data.asc',
+              `lancamentos?user_id=eq.${donoDados}&data=gte.${janelaConciliacao}` +
+                '&select=id,data,descricao,valor,tipo,conta_id,status,tags,observacao&order=data.asc',
             )
             // Lançamentos já ligados a uma transação do banco não conciliam de novo.
             const jaLigados = await rest<{ lancamento_id: number | null }[]>(
@@ -1714,6 +1845,26 @@ if (deno?.serve) {
                           }),
                         },
                       )
+                    } else if (existente.lancamento_id != null && tx.status === 'realizado') {
+                      // Provisório de notificação conciliado ainda PENDING no
+                      // Pluggy: quando compensa, só limpa o estado provisório
+                      // (data/valor/descrição confirmados ficam como estão).
+                      const ligado = lancamentosExistentes.find(
+                        (l) => Number(l.id) === Number(existente.lancamento_id),
+                      )
+                      if (ligado && ehProvisorioNotificacaoBanco(ligado)) {
+                        const patch = montarPatchConciliacao(tx, ligado, contaLocalId, instituicao)
+                        if (patch) {
+                          await rest(
+                            `lancamentos?user_id=eq.${donoDados}&id=eq.${existente.lancamento_id}`,
+                            { method: 'PATCH', body: JSON.stringify(patch) },
+                          )
+                          ligado.tags = patch.tags as string[]
+                          ligado.observacao = patch.observacao as string
+                          ligado.conta_id = contaLocalId
+                          ligado.status = 'realizado'
+                        }
+                      }
                     }
                     contadores.atualizadas++
                   } else {
@@ -1734,12 +1885,20 @@ if (deno?.serve) {
                   lancamentoId = Number(conciliacao.id)
                   conciliado = true
                   lancamentosUsados.add(lancamentoId)
-                  if (conciliacao.status === 'previsto' && tx.status === 'realizado') {
+                  // Provisório de notificação: limpa o estado provisório sem
+                  // mexer em data/valor/categoria (saldo e acerto já contaram
+                  // uma vez e continuam contando uma vez). Previsto que
+                  // compensou vira realizado. Manual realizado: intocado.
+                  const patch = montarPatchConciliacao(tx, conciliacao, contaLocalId, instituicao)
+                  if (patch) {
                     await rest(`lancamentos?user_id=eq.${donoDados}&id=eq.${lancamentoId}`, {
                       method: 'PATCH',
-                      body: JSON.stringify({ status: 'realizado' }),
+                      body: JSON.stringify(patch),
                     })
-                    conciliacao.status = 'realizado'
+                    if (patch.status) conciliacao.status = String(patch.status)
+                    if (patch.tags) conciliacao.tags = patch.tags as string[]
+                    if (patch.observacao) conciliacao.observacao = String(patch.observacao)
+                    conciliacao.conta_id = contaLocalId
                   }
                   contadores.conciliadas++
                 } else {

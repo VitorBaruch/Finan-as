@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { chaveMes, formatMesAno } from '../domain/format'
@@ -7,6 +7,10 @@ import { formatBRL } from '../domain/format'
 import { apenasContasBRL, contaTemMoedaEstrangeira } from '../domain/moeda'
 import { dividirProporcional } from '../domain/dinheiro'
 import { calcularAcerto } from '../domain/divisaoCasal'
+import {
+  salvarPercentuaisDivisao,
+  usePercentuaisDivisao,
+} from '../cloud/preferenciasCasalFamilia'
 import { ehMovimentoEntrePessoas } from '../domain/revisaoDados'
 import { exportarDivisaoPdf } from '../domain/exportarPdf'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
@@ -27,6 +31,19 @@ export default function DivisaoDespesas() {
       return {}
     }
   })
+
+  // Percentual combinado da família manda (mesmo acerto nos dois
+  // aparelhos); o guardado neste aparelho é só ponto de partida.
+  const percentuaisCombinados = usePercentuaisDivisao()
+  useEffect(() => {
+    if (percentuaisCombinados && Object.keys(percentuaisCombinados).length > 0) {
+      setPercentuais((atuais) =>
+        JSON.stringify(atuais) === JSON.stringify(percentuaisCombinados)
+          ? atuais
+          : percentuaisCombinados,
+      )
+    }
+  }, [percentuaisCombinados])
 
   const titulares = titularesDisponiveis(contas ?? [], lancamentos ?? [])
 
@@ -72,8 +89,9 @@ export default function DivisaoDespesas() {
     try {
       localStorage.setItem('divisao-percentuais', JSON.stringify(novos))
     } catch {
-      // sem localStorage o percentual vale só nesta visita
+      // sem localStorage, o combinado sincronizado abaixo continua valendo
     }
+    void salvarPercentuaisDivisao(novos)
   }
 
   const somaPercentuais = titulares.reduce((a, t) => a + percentualDe(t), 0)

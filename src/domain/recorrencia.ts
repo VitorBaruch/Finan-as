@@ -1,5 +1,6 @@
 import { db } from '../db/db'
 import type { Lancamento, LancamentoRecorrente } from './types'
+import { privadoDeLancamento } from './casalFamilia'
 
 function pad(n: number): string {
   return String(n).padStart(2, '0')
@@ -57,6 +58,7 @@ const HORIZONTE_MESES = 3
  * recorrência ativa, sem duplicar o que já foi gerado antes. Roda toda vez que o app abre.
  */
 export async function gerarLancamentosPendentes(hoje = new Date()): Promise<number> {
+  const contas = await db.contas.toArray()
   const todasRecorrentes = await db.recorrentes.toArray()
   const recorrentes = todasRecorrentes.filter((r) => r.ativo)
   let criados = 0
@@ -80,6 +82,8 @@ export async function gerarLancamentosPendentes(hoje = new Date()): Promise<numb
         contaId: rec.contaId,
         status: 'previsto',
         titular: rec.titular,
+        // Recorrência em conta privada gera lançamento privado.
+        privadoDe: privadoDeLancamento(contas, { contaId: rec.contaId }),
         recorrenteId: rec.id,
         numeroParcela: oc.numeroParcela,
       }

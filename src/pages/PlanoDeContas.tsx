@@ -63,8 +63,8 @@ export default function PlanoDeContas() {
   return (
     <div>
       <PageHeader
-        title="Plano de Contas"
-        subtitle="A estrutura de categorias da família — como o plano de contas de uma empresa."
+        title="Categorias (plano de contas)"
+        subtitle="Como o gasto se classifica — a estrutura de categorias da família, como o plano de contas de uma empresa. Onde o dinheiro está é em Contas."
       />
 
       <div className="grid gap-6 lg:grid-cols-3">

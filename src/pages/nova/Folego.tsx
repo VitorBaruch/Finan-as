@@ -41,7 +41,7 @@ export default function Folego() {
         {titulo}
         <EstadoVazio
           titulo="Ainda não dá para medir o fôlego"
-          texto="Não encontrei contas fixas cadastradas, nem gasto em categoria marcada como essencial, nem limite de orçamento — sem isso, qualquer número aqui seria chute. Cadastre as contas que se repetem todo mês (aluguel, luz, internet) ou marque as categorias essenciais no Plano de Contas."
+          texto="Não encontrei contas fixas cadastradas, nem gasto em categoria marcada como essencial, nem limite de orçamento — sem isso, qualquer número aqui seria chute. Cadastre as contas que se repetem todo mês (aluguel, luz, internet) ou marque as categorias essenciais em Categorias (plano de contas)."
           acao={
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/recorrencias" className="rounded-xl bg-gradient-to-b from-accent to-accent-hover px-4 py-2 text-sm font-semibold text-white">
@@ -191,7 +191,7 @@ export default function Folego() {
           {f.fonteVariavel === 'orcamento' && (
             <p className="mt-4 text-xs leading-relaxed text-ink-muted">
               O gasto do dia a dia foi estimado pelos limites de orçamento. Marque as categorias essenciais no{' '}
-              <Link to="/plano-de-contas" className="font-semibold text-accent hover:underline">Plano de Contas</Link>{' '}
+              <Link to="/plano-de-contas" className="font-semibold text-accent hover:underline">Categorias (plano de contas)</Link>{' '}
               para o cálculo usar seu gasto real.
             </p>
           )}

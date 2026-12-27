@@ -11,7 +11,9 @@ import {
   resumoBancoHoje,
   rotuloStatusBanco,
   errosFormularioBanco,
+  EVENTO_BANCO_SINCRONIZADO,
   sincronizarBancoAgora,
+  textoResultadoSyncBanco,
   valorCampoBanco,
   vincularContaBanco,
   type ErrosFormularioBanco,
@@ -24,6 +26,8 @@ import { CampoSenha } from './CampoSenha'
 import { registrarAceite } from '../cloud/aceites'
 import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
 import FilaCategorizacao from './FilaCategorizacao'
+import { DetalhesTecnicos } from './DetalhesTecnicos'
+import { useModoSimples } from './useModoSimples'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -62,10 +66,20 @@ function useEstadoBanco(usuarioId: string | undefined) {
   useEffect(() => {
     void recarregar()
   }, [recarregar])
+  // Botão da Hoje sincronizou (ou conectou/desconectou aqui): relê o
+  // estado para o status discreto e este card não ficarem velhos.
+  useEffect(() => {
+    function aoSincronizar() {
+      void recarregar()
+    }
+    window.addEventListener(EVENTO_BANCO_SINCRONIZADO, aoSincronizar)
+    return () => window.removeEventListener(EVENTO_BANCO_SINCRONIZADO, aoSincronizar)
+  }, [recarregar])
   return { estado, carregando, recarregar }
 }
 
 export default function BancoConectadoCard() {
+  const [simples] = useModoSimples()
   const { configurada, usuario } = useAuthNuvem()
   const { estado, carregando, recarregar } = useEstadoBanco(usuario?.id)
   const contasApp = useLiveQuery(() => db.contas.toArray(), [])
@@ -110,8 +124,9 @@ export default function BancoConectadoCard() {
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-ink">Banco conectado</h3>
         <p className="text-sm text-ink-secondary">
-          Entre na sua conta da nuvem para conectar seu banco pelo Pluggy Passport (grátis para uso
-          pessoal, só leitura) e os lançamentos entrarem sozinhos, todo dia.
+          {simples
+            ? 'Entre na sua conta para conectar seu banco e os lançamentos entrarem sozinhos, todo dia. É grátis e só leitura: ninguém movimenta seu dinheiro.'
+            : 'Entre na sua conta da nuvem para conectar seu banco pelo Pluggy Passport (grátis para uso pessoal, só leitura) e os lançamentos entrarem sozinhos, todo dia.'}
         </p>
       </Card>
     )
@@ -197,16 +212,9 @@ export default function BancoConectadoCard() {
     setMensagem(null)
     try {
       const resultado = await sincronizarBancoAgora()
-      setMensagem({
-        tipo: resultado.erros.length > 0 ? 'erro' : 'ok',
-        texto:
-          resultado.erros.length > 0
-            ? resultado.erros.join(' · ')
-            : resultado.novas + resultado.conciliadas === 0
-              ? 'Sincronizado: nada novo por enquanto. Lembre que uma transação pode levar até 1 dia para aparecer.'
-              : `Sincronizado: ${resultado.novas} lançamento(s) novo(s), ${resultado.conciliadas} conciliado(s).`,
-      })
+      setMensagem(textoResultadoSyncBanco(resultado))
       await recarregar()
+      window.dispatchEvent(new Event(EVENTO_BANCO_SINCRONIZADO))
     } catch (e) {
       setMensagem({ tipo: 'erro', texto: e instanceof Error ? e.message : 'A sincronização falhou.' })
     } finally {
@@ -268,37 +276,73 @@ export default function BancoConectadoCard() {
   return (
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Banco conectado</h3>
-      <p className="mb-3 text-sm text-ink-secondary">
-        Conecte seu banco pelo <strong>Pluggy Passport</strong> e os lançamentos entram sozinhos, todo
-        dia de manhã, já categorizados pelas suas regras e conciliados com o que você lançou na mão
-        (sem duplicar). É <strong>grátis para uso pessoal</strong> (até 5 conexões, todas do mesmo
-        titular), <strong>só leitura</strong> — ninguém movimenta seu dinheiro — e a autorização é
-        feita no app do seu banco, pelo Open Finance. <strong>Cliente da consultoria não entra
-        aqui</strong>: banco de outra pessoa exige plano pago da Pluggy e está fora deste recurso.
-      </p>
+      {simples ? (
+        <p className="mb-3 text-sm text-ink-secondary">
+          Conecte seu banco e os lançamentos entram sozinhos, todo dia de manhã, já na categoria
+          certa e sem duplicar o que você lançou na mão. É <strong>grátis</strong> e{' '}
+          <strong>só leitura</strong> — ninguém movimenta seu dinheiro, e você autoriza no app do
+          próprio banco. Cada pessoa conecta o próprio banco, no próprio nome.
+        </p>
+      ) : (
+        <p className="mb-3 text-sm text-ink-secondary">
+          Conecte seu banco pelo <strong>Pluggy Passport</strong> e os lançamentos entram sozinhos, todo
+          dia de manhã, já categorizados pelas suas regras e conciliados com o que você lançou na mão
+          (sem duplicar). É <strong>grátis para uso pessoal</strong> (até 5 conexões, todas do mesmo
+          titular), <strong>só leitura</strong> — ninguém movimenta seu dinheiro — e a autorização é
+          feita no app do seu banco, pelo Open Finance. <strong>Cliente da consultoria não entra
+          aqui</strong>: banco de outra pessoa exige plano pago da Pluggy e está fora deste recurso.
+        </p>
+      )}
       <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
         Aviso honesto: o banco atualiza uma vez por dia, então{' '}
-        <strong>uma transação pode levar até 1 dia para aparecer</strong> aqui. O botão “Sincronizar
-        agora” relê o que já chegou; não força o banco.
+        <strong>uma transação pode levar até 1 dia para aparecer</strong> aqui. O botão de
+        sincronizar relê o que já chegou; não força o banco.
       </p>
-      <div className="mb-3 rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
-        <p className="font-semibold text-ink">Não quer conectar pelo Pluggy/Open Finance? Tem outro caminho</p>
-        <p className="mt-1">
-          No <strong>app instalado no Android</strong>, você pode ligar a{' '}
-          <strong>leitura de notificações do banco</strong>: quando o app do seu banco avisa uma
-          compra ou um Pix, este app reconhece o valor e a loja, sugere a categoria sozinho
-          (pelo nome da loja, pelo CNPJ e pelo que você já classificou antes) e espera{' '}
-          <strong>você confirmar</strong> antes de lançar. Nada entra sem a sua confirmação.
+      {simples && (
+        <p className="mb-3 text-sm text-ink-secondary">
+          No <strong>app Android</strong>, dá para adiantar: a leitura de notificações do banco
+          sugere o lançamento na hora e espera você confirmar.{' '}
+          <a href="#notificacoes-banco" className="font-medium text-accent underline">
+            Ver aqui embaixo
+          </a>
+          .
+        </p>
+      )}
+      <div className="mb-3">
+        <DetalhesTecnicos titulo="Detalhes técnicos: como a conexão funciona e notificações do banco">
+          {simples && (
+            <p className="text-sm text-ink-secondary">
+              A conexão é pelo <strong>Pluggy Passport</strong> (grátis para uso pessoal, até 5
+              conexões do mesmo titular), com autorização no app do seu banco pelo Open Finance. A
+              credencial fica guardada criptografada no servidor, nunca neste aparelho. Banco de
+              cliente da consultoria não entra aqui: outra pessoa exige plano pago da Pluggy e está
+              fora deste recurso.
+            </p>
+          )}
+          <div className="rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
+        <p className="font-semibold text-ink">
+          Complemento que adianta: leitura de notificações do banco (Android)
         </p>
         <p className="mt-1">
-          É opcional e desligado por padrão: só lê os <strong>bancos que você marcar</strong>,
-          nunca WhatsApp, SMS, e-mail ou conversa pessoal, e dá para desligar quando quiser.
-          Na versão do navegador isso não existe, porque o navegador não permite ler notificação
-          de outro aplicativo. Dá para usar os dois juntos ou só um deles.
+          Como o Pluggy atualiza uma vez por dia, no <strong>app instalado no Android</strong>{' '}
+          você pode ligar também a <strong>leitura de notificações do banco</strong>: quando o
+          app do seu banco avisa uma compra ou um Pix, este app reconhece o valor e a loja (ou
+          quem enviou), sugere a categoria sozinho e espera <strong>você confirmar</strong>.
+          Confirmado, entra como lançamento <strong>provisório</strong> já contando no saldo —
+          e quando o Pluggy sincronizar a mesma transação, ele concilia com o provisório em vez
+          de lançar de novo, sem duplicar saldo nem acerto.
+        </p>
+        <p className="mt-1">
+          É opcional e desligado por padrão, com permissão explícita no Android: só lê os{' '}
+          <strong>bancos que você marcar</strong>, nunca WhatsApp, SMS, e-mail ou conversa
+          pessoal, e dá para desligar quando quiser. Na web/PWA isso não existe, porque o
+          navegador não permite ler notificação de outro aplicativo — lá, vale o Pluggy.
         </p>
         <a href="#notificacoes-banco" className="mt-2 inline-block font-medium text-accent underline">
           Ver a leitura de notificações aqui embaixo
         </a>
+          </div>
+        </DetalhesTecnicos>
       </div>
       <FilaCategorizacao />
 
@@ -382,13 +426,17 @@ export default function BancoConectadoCard() {
           )}
 
           {estado?.ultimaSincronizacao && (
-            <p className="mb-3 text-xs text-ink-muted">
-              Última execução ({estado.ultimaSincronizacao.origem === 'agendado' ? 'automática' : 'manual'}):{' '}
-              {formatarQuando(estado.ultimaSincronizacao.iniciadaEm)} ·{' '}
-              {estado.ultimaSincronizacao.novas} novo(s), {estado.ultimaSincronizacao.conciliadas}{' '}
-              conciliado(s)
-              {estado.ultimaSincronizacao.erro ? ` · erro: ${estado.ultimaSincronizacao.erro}` : ''}
-            </p>
+            <div className="mb-3">
+              <DetalhesTecnicos titulo="Registro da última sincronização">
+                <p className="text-xs text-ink-muted">
+                  Última execução ({estado.ultimaSincronizacao.origem === 'agendado' ? 'automática' : 'manual'}):{' '}
+                  {formatarQuando(estado.ultimaSincronizacao.iniciadaEm)} ·{' '}
+                  {estado.ultimaSincronizacao.novas} novo(s), {estado.ultimaSincronizacao.conciliadas}{' '}
+                  conciliado(s)
+                  {estado.ultimaSincronizacao.erro ? ` · erro: ${estado.ultimaSincronizacao.erro}` : ''}
+                </p>
+              </DetalhesTecnicos>
+            </div>
           )}
 
           {estado?.tenhoCredencial && (
@@ -401,7 +449,7 @@ export default function BancoConectadoCard() {
                 onClick={() => setMostrarFormulario(!mostrarFormulario)}
                 disabled={acaoEmCurso !== null}
               >
-                Trocar credencial / bancos
+                {simples ? 'Trocar bancos conectados' : 'Trocar credencial / bancos'}
               </Button>
               <Button variant="danger" onClick={desconectar} disabled={acaoEmCurso !== null}>
                 {acaoEmCurso === 'desconectar' ? 'Desconectando…' : 'Desconectar'}
@@ -419,6 +467,13 @@ export default function BancoConectadoCard() {
 
           {formularioAberto && (
             <div className="space-y-3 border-t border-hairline pt-4">
+              {simples && (
+                <p className="text-sm text-ink-secondary">
+                  Para conectar são <strong>4 passos</strong>, uma vez só. Alguns nomes aparecem em
+                  inglês porque é assim que estão no site onde você cria a conta gratuita — é só
+                  seguir o passo a passo abaixo, sem pressa. Você pode parar e voltar depois.
+                </p>
+              )}
               <div aria-label="Progresso da conexão do banco">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Passo {passo} de 4</p>
                 <div className="mt-1.5 flex gap-1.5" aria-hidden>
@@ -630,7 +685,92 @@ export default function BancoConectadoCard() {
   )
 }
 
-/** Card enxuto da Hoje: só aparece com banco conectado/pendente/com erro. */
+/**
+ * Botão fácil da Hoje, colado no movimento do dia: sincronizar o banco
+ * sem caçar em Configurações. Só aparece para quem tem banco conectado
+ * no próprio nome (só o dono sincroniza a própria conexão); sem banco,
+ * a Hoje não ganha botão morto. O resultado aparece aqui mesmo, em
+ * português comum, e o status discreto lá embaixo se atualiza junto.
+ */
+export function BotaoSincronizarBancoHoje() {
+  const { configurada, usuario } = useAuthNuvem()
+  const { estado, recarregar } = useEstadoBanco(usuario?.id)
+  const [sincronizando, setSincronizando] = useState(false)
+  const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+
+  if (!configurada || !usuario || !estado?.tenhoCredencial) return null
+  const resumo = resumoBancoHoje(estado)
+
+  async function sincronizar() {
+    setSincronizando(true)
+    setMensagem(null)
+    try {
+      setMensagem(textoResultadoSyncBanco(await sincronizarBancoAgora()))
+      await recarregar()
+      window.dispatchEvent(new Event(EVENTO_BANCO_SINCRONIZADO))
+    } catch (e) {
+      setMensagem({
+        tipo: 'erro',
+        texto: e instanceof Error ? e.message : 'A sincronização falhou. Tente de novo daqui a pouco.',
+      })
+    } finally {
+      setSincronizando(false)
+    }
+  }
+
+  return (
+    <div className="animar-subir animar-subir-1 mt-3">
+      <button
+        type="button"
+        onClick={() => void sincronizar()}
+        disabled={sincronizando}
+        aria-label="Sincronizar banco conectado agora"
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-accent to-accent-hover px-4 py-3 text-base font-semibold text-accent-ink shadow-md shadow-blue-500/20 transition hover:opacity-90 disabled:opacity-50 sm:w-auto sm:min-w-64"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+          className={sincronizando ? 'animate-spin' : undefined}
+        >
+          <path d="M16.5 10a6.5 6.5 0 11-1.9-4.6M16.7 2.8v3.4h-3.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        {sincronizando
+          ? 'Sincronizando…'
+          : resumo.tom === 'bad'
+            ? 'Sincronizar banco de novo'
+            : 'Sincronizar banco'}
+      </button>
+      {mensagem ? (
+        <p
+          role={mensagem.tipo === 'erro' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={
+            mensagem.tipo === 'erro'
+              ? 'mt-2 text-sm font-medium text-[var(--c-bad)]'
+              : 'mt-2 text-sm font-medium text-[var(--c-good)]'
+          }
+        >
+          {mensagem.texto}
+        </p>
+      ) : (
+        <p className="mt-1.5 text-xs text-ink-muted">
+          Busca o que já chegou do banco. Compra nova pode levar até 1 dia para aparecer.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Status discreto da Hoje, para o fim da tela (não o topo): uma linha
+ * pequena com a situação do banco e o caminho para os detalhes. Só
+ * aparece com banco conectado/pendente/com erro de alguém da família.
+ */
 export function BancoConectadoHojeCard() {
   const { configurada, usuario } = useAuthNuvem()
   const { estado } = useEstadoBanco(usuario?.id)
@@ -638,19 +778,24 @@ export function BancoConectadoHojeCard() {
   const resumo = resumoBancoHoje(estado)
   if (!resumo.mostrar) return null
   return (
-    <Link to="/configuracoes" className="mt-4 block">
-      <Card className="transition hover:shadow-lg">
-        <p className="text-sm font-medium text-ink-secondary">{resumo.titulo}</p>
-        <p
-          className={
-            resumo.tom === 'bad'
-              ? 'mt-0.5 text-base font-semibold text-[var(--c-bad)]'
-              : 'mt-0.5 text-base font-semibold text-ink'
-          }
-        >
-          {resumo.texto}
-        </p>
-      </Card>
-    </Link>
+    <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5 text-xs text-ink-muted">
+      <span
+        aria-hidden="true"
+        className={
+          resumo.tom === 'bad'
+            ? 'inline-block h-2 w-2 shrink-0 translate-y-px rounded-full bg-[var(--c-bad)]'
+            : resumo.tom === 'warn'
+              ? 'inline-block h-2 w-2 shrink-0 translate-y-px rounded-full bg-[var(--c-warn)]'
+              : 'inline-block h-2 w-2 shrink-0 translate-y-px rounded-full bg-[var(--c-good)]'
+        }
+      />
+      <span className={resumo.tom === 'bad' ? 'font-semibold text-[var(--c-bad)]' : 'font-semibold text-ink-secondary'}>
+        {resumo.titulo}:
+      </span>
+      <span>{resumo.texto}</span>
+      <Link to="/configuracoes" className="font-semibold text-accent hover:underline">
+        Detalhes
+      </Link>
+    </p>
   )
 }

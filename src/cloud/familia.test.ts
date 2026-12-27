@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ALFABETO_CODIGO,
   codigoValido,
+  deveLimparCopiaLocal,
   donoDosDados,
   gerarCodigoConvite,
   linhasDivergem,
@@ -106,5 +107,19 @@ describe('colisão de id ao entrar na família', () => {
   it('nulo e ausente contam como iguais', () => {
     expect(linhasDivergem({ id: 7, observacao: null }, { id: 7 })).toBe(false)
     expect(linhasDivergem({ id: 7, observacao: 'oi' }, { id: 7, observacao: null })).toBe(true)
+  })
+})
+
+describe('troca de espaço de dados no aparelho', () => {
+  it('saiu da família: limpa a cópia para não subir como dado próprio', () => {
+    expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: true })).toBe(true)
+  })
+  it('entrou na família vindo dos próprios dados: junta, não limpa', () => {
+    expect(deveLimparCopiaLocal({ donoAnterior: 'nicole', usuarioId: 'nicole', donoNovo: 'vitor', familiaConfirmada: true })).toBe(false)
+  })
+  it('mesmo espaço ou falha ao confirmar a família: não limpa', () => {
+    expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'vitor', familiaConfirmada: true })).toBe(false)
+    expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: false })).toBe(false)
+    expect(deveLimparCopiaLocal({ donoAnterior: null, usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: true })).toBe(false)
   })
 })

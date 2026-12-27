@@ -5,7 +5,14 @@ import clsx from 'clsx'
 import { Card } from '../../components/ui'
 import FamiliaCard from '../../components/FamiliaCard'
 import CasalProsperar from './CasalProsperar'
-import { salvarModoGestao, useModoGestao } from '../../cloud/preferenciasCasalFamilia'
+import {
+  salvarModoGestao,
+  salvarPercentuaisDivisao,
+  useModoGestao,
+  usePercentuaisDivisao,
+} from '../../cloud/preferenciasCasalFamilia'
+import { useAuthNuvem } from '../../cloud/AuthContext'
+import { buscarMinhaFamilia, type MinhaFamilia } from '../../cloud/familia'
 import { db } from '../../db/db'
 import {
   MODOS_GESTAO,
@@ -37,6 +44,23 @@ export default function Casal() {
   const { contas, lancamentos, carregando } = useDados()
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const modoSalvo = useModoGestao()
+  const percentuaisCombinados = usePercentuaisDivisao()
+  const { usuario } = useAuthNuvem()
+  const [familia, setFamilia] = useState<MinhaFamilia | null>(null)
+  useEffect(() => {
+    let vivo = true
+    if (usuario) {
+      buscarMinhaFamilia()
+        .then((f) => { if (vivo) setFamilia(f) })
+        .catch(() => { if (vivo) setFamilia(null) })
+    } else {
+      setFamilia(null)
+    }
+    return () => { vivo = false }
+  }, [usuario])
+  // 'Só vê' enxerga o combinado, mas não muda modo nem percentual:
+  // o banco barra a escrita, então a tela nem oferece.
+  const soVe = familia?.meuAcesso === 'so_ver'
   const [mes, setMes] = useState(hojeISO().slice(0, 7))
   const [escopo, setEscopo] = useState<Escopo>('tudo')
   const [copiado, setCopiado] = useState(false)
@@ -47,6 +71,16 @@ export default function Casal() {
       return {}
     }
   })
+
+  useEffect(() => {
+    if (percentuaisCombinados && Object.keys(percentuaisCombinados).length > 0) {
+      setPercentuais((atuais) =>
+        JSON.stringify(atuais) === JSON.stringify(percentuaisCombinados)
+          ? atuais
+          : percentuaisCombinados,
+      )
+    }
+  }, [percentuaisCombinados])
 
   const modo: ModoGestao = modoSalvo ?? 'hibrido'
   const descricaoModo = descricaoModoGestao(modo)
@@ -150,8 +184,11 @@ export default function Casal() {
     try {
       localStorage.setItem('divisao-percentuais', JSON.stringify(novos))
     } catch {
-      // vale só nesta visita
+      // sem localStorage, o combinado sincronizado abaixo continua valendo
     }
+    // O percentual é do combinado da família: sincroniza para os dois
+    // aparelhos mostrarem o mesmo acerto.
+    void salvarPercentuaisDivisao(novos)
   }
 
   async function copiar() {
@@ -185,8 +222,68 @@ export default function Casal() {
         </label>
       </div>
 
+      {/* Como o modelo funciona de verdade, sem promessa falsa. */}
+      <Card className="animar-subir animar-subir-1 mt-4">
+        <h3 className="font-display text-lg font-semibold text-ink">Como funciona para vocês</h3>
+        <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink-secondary">
+          <li>
+            <strong className="text-ink">Cada um com o seu login, um espaço só.</strong> Quem cria a família é o
+            dono do espaço onde os dados moram; quem entra pelo convite usa o e-mail e a senha dela(e) e passa a
+            ver e lançar nesses mesmos dados — não é uma cópia separada. Uma pessoa só pode estar em uma família
+            por vez, e o dono não sai nem é removido (não há transferência de dono).
+          </li>
+          <li>
+            <strong className="text-ink">O que é compartilhado:</strong> contas, lançamentos, orçamento, metas,
+            recorrentes, titulares, ponto e empresas de trabalho, plano de dívidas e este combinado (modo e
+            percentuais). Preferências pessoais (segurança, apresentação) continuam só de cada login.
+          </li>
+          <li>
+            <strong className="text-ink">Titular não é login.</strong> Titular é o nome marcado na conta ou no
+            lançamento (ex: Vitor, Nicole, Casal) e é ele que conta no acerto: sem titular no lançamento, vale o
+            titular da conta; sem os dois, conta como da casa. Quem está logado não muda isso — quem pode lançar
+            pode lançar, editar e apagar em nome de qualquer titular, e o app não registra quem digitou. Por isso
+            o combinado importa: lancem cada gasto na conta/titular de quem pagou.
+          </li>
+          <li>
+            <strong className="text-ink">Quem pode o quê:</strong> o dono convida, muda o acesso e remove;{' '}
+            <em>pode lançar</em> vê e escreve em tudo que é comum; <em>só vê</em> enxerga, mas o banco barra
+            qualquer escrita dela(e) — lançamento feito nesse aparelho não vai para a família. Remover corta o
+            acesso à nuvem na hora; a cópia já baixada no aparelho dela é apagada na próxima sincronização
+            completa dela (não sobe como dado dela).
+          </li>
+          <li>
+            <strong className="text-ink">Conta privada é a exceção.</strong> Em Contas, marcar “conta privada”
+            esconde aquela conta e os lançamentos dela do resto da família e do consultor — nem o dono do espaço
+            vê o privado de outra pessoa. Gasto com titular individual, sem ser privado, continua visível para a
+            família: o nome organiza, não esconde. Lançamento privado também fica fora do acerto que a outra
+            pessoa enxerga.
+          </li>
+          <li>
+            <strong className="text-ink">Tempo real, com reserva.</strong> O que um lança aparece para o outro em
+            segundos; se o tempo real cair, o app recarrega ao focar a tela e a cada minuto. Sem internet, lança
+            no aparelho e sobe quando voltar. Se os dois editarem o mesmo lançamento ao mesmo tempo, vale a última
+            edição que chegar.
+          </li>
+          <li>
+            <strong className="text-ink">O acerto</strong> considera só despesa realizada em conta de real, no
+            mês e escopo escolhidos, com os percentuais combinados aqui (iguais nos dois aparelhos). Pix ou
+            transferência entre vocês conta como repasse, não como gasto novo; despesa da conta compartilhada já
+            é creditada aos dois. Ele mostra quem transfere quanto — a transferência em si vocês fazem no banco.
+          </li>
+        </ul>
+        {familia && (
+          <p className="mt-3 rounded-xl bg-surface-2/60 px-3 py-2 text-xs text-ink-secondary">
+            {familia.souDono
+              ? 'Você criou esta família: os dados moram no seu espaço e você administra quem entra.'
+              : familia.meuAcesso === 'so_ver'
+                ? 'Seu acesso é só ver: você enxerga o comum, mas não altera lançamentos nem o combinado.'
+                : 'Seu acesso é pode lançar: você vê e escreve nos dados comuns da família.'}
+          </p>
+        )}
+      </Card>
+
       {/* Modo de gestão: integrada, separada com acerto ou híbrida. */}
-      <Card className="animar-subir animar-subir-1">
+      <Card className="animar-subir animar-subir-1 mt-4">
         <h3 className="font-display text-lg font-semibold text-ink">O combinado de vocês</h3>
         <p className="mt-1 text-sm text-ink-secondary">
           Como o dinheiro da casa é gerido? Escolha o jeito que combina com a família; dá para mudar quando
@@ -201,6 +298,7 @@ export default function Casal() {
                 type="button"
                 role="radio"
                 aria-checked={ativo}
+                disabled={soVe}
                 onClick={() => escolherModo(opcao.modo)}
                 className={clsx(
                   'rounded-2xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
@@ -221,8 +319,8 @@ export default function Casal() {
         </div>
         <p className="mt-3 text-xs leading-relaxed text-ink-muted">
           <strong className="text-ink-secondary">Privacidade neste modo:</strong> {descricaoModo.privacidade}{' '}
-          Quem entra na família vê os gastos, contas e orçamento lançados aqui; o nível de acesso de cada pessoa
-          (pode lançar ou só vê) fica logo abaixo.
+          Quem entra na família vê o que está lançado em comum; conta marcada como privada só aparece para quem
+          a marcou. O nível de acesso de cada pessoa (pode lançar ou só vê) fica logo abaixo.
         </p>
       </Card>
 
@@ -345,6 +443,7 @@ export default function Casal() {
                         max={100}
                         step={5}
                         value={percentualDe(t)}
+                        disabled={soVe}
                         onChange={(e) => definirPercentual(t, Number(e.target.value))}
                         className="mt-1 w-full accent-[#2563eb]"
                         aria-label={`Percentual de ${t} na divisão`}

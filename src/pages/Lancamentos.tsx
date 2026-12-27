@@ -1,9 +1,10 @@
-﻿import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../db/db'
 import type { Lancamento, StatusLancamento, TipoLancamento } from '../domain/types'
 import { categoriaPermitidaNaConta, contaRestrita, filtrarPorVisao, titularesDisponiveis } from '../domain/reports'
+import { privadoDeLancamento } from '../domain/casalFamilia'
 import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { formatBRL } from '../domain/format'
@@ -197,6 +198,9 @@ export default function Lancamentos() {
       categoriaId: form.tipo === 'transferencia' ? undefined : form.categoriaId,
       contaDestinoId: form.tipo === 'transferencia' ? form.contaDestinoId : undefined,
       titular: form.titular?.trim() || undefined,
+      // Conta privada: o lançamento nasce privado da mesma pessoa,
+      // senão a família via o gasto sem ver a conta.
+      privadoDe: privadoDeLancamento(contas ?? [], form),
       tags: parseTags(tagsTexto),
       divisaoPersonalizada,
     }

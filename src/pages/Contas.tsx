@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { ClassificacaoPatrimonial, ContaFinanceira, Moeda, TipoConta } from '../domain/types'
@@ -66,9 +66,25 @@ export default function Contas() {
       titular: form.titular?.trim() || undefined,
       categoriasPermitidasIds: restringir ? form.categoriasPermitidasIds : [],
     }
-    await db.transaction('rw', [db.contas, db.auditoria], async () => {
+    await db.transaction('rw', [db.contas, db.lancamentos, db.auditoria], async () => {
       if (editandoId != null) {
+        const anterior = await db.contas.get(editandoId)
         await db.contas.update(editandoId, payload)
+        // Conta privada esconde também os lançamentos dela (origem ou
+        // destino); desmarcar devolve os que estavam privados dela.
+        // Sem a cascata, a família não via a conta, mas via cada gasto.
+        if (anterior && anterior.privadoDe !== payload.privadoDe) {
+          const dela = await db.lancamentos
+            .filter((l) => l.contaId === editandoId || l.contaDestinoId === editandoId)
+            .toArray()
+          for (const l of dela) {
+            if (payload.privadoDe && !l.privadoDe) {
+              await db.lancamentos.update(l.id!, { privadoDe: payload.privadoDe })
+            } else if (!payload.privadoDe && l.privadoDe === anterior.privadoDe) {
+              await db.lancamentos.update(l.id!, { privadoDe: undefined })
+            }
+          }
+        }
       } else {
         await db.contas.add(payload)
       }
@@ -301,7 +317,7 @@ export default function Contas() {
             </div>
             <label className="flex items-start gap-2 text-sm text-ink-secondary">
               <input type="checkbox" className="mt-1" disabled={!usuario} checked={!!form.privadoDe} onChange={(e) => setForm({ ...form, privadoDe: e.target.checked ? usuario?.id : undefined })} />
-              <span>Conta privada: só eu vejo na nuvem. Família e consultor não veem esta conta nem lançamentos marcados privados. Sem login, fica só neste aparelho.</span>
+              <span>Conta privada: só eu vejo na nuvem. Família e consultor não veem esta conta nem os lançamentos dela (marcar/desmarcar vale também para os que já existem). Cópia já baixada em outro aparelho some na próxima atualização dele. Sem login, fica só neste aparelho.</span>
             </label>
             <div>
               <Label>Cor</Label>

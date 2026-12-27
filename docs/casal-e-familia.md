@@ -32,14 +32,36 @@ sendo o gasto compartilhado, não uma pessoa.
 
 ## Privacidade, sem promessa falsa
 
-Quem está na família vê os gastos, contas e orçamento lançados no app,
-inclusive o gasto marcado como individual — a marca organiza, não
-esconde. Privado de verdade é o que não entra no app, ou não convidar.
-O nível "só vê" barra escrita no banco, não a leitura.
+Quem está na família vê o que está lançado em comum, inclusive o gasto
+marcado como individual — titular organiza, não esconde. A exceção é a
+**conta privada** (Contas): ela e os lançamentos dela (origem ou
+destino) só aparecem para o login que a marcou, nem o dono do espaço
+vê o privado de outra pessoa, e consultor também não. Marcar/desmarcar
+vale em cascata para os lançamentos que já existem; o banco fecha a
+porta com `20261227_privacidade_lancamento_conta_privada.sql` (lançamento
+de conta privada de outro não é lido nem escrito por ele, venha de onde
+vier). Lançamento privado fica fora do acerto que a outra pessoa vê.
+Cópia já baixada em outro aparelho some na próxima atualização dele
+(recarregar ao focar/minuto), não no ato de marcar. O nível "só vê"
+barra escrita no banco, não a leitura; remover alguém corta a nuvem na
+hora e a cópia já baixada no aparelho dela é apagada na próxima
+sincronização completa dela (marcador de dono em `sync.ts`: cópia de
+outro espaço nunca sobe como dado próprio).
+
+## Quem lança em nome de quem
+
+Login e titular são coisas separadas: o acerto conta pelo titular do
+lançamento (sem ele, o da conta; sem os dois, casa), não por quem
+digitou. Quem pode lançar lança/edita/apaga em nome de qualquer
+titular e não há registro de autor no lançamento — o combinado é lançar
+na conta/titular de quem pagou. Os percentuais do acerto moram no
+mesmo combinado sincronizado do modo (`casal-familia`), então os dois
+aparelhos mostram o mesmo acerto; "só vê" não altera modo nem
+percentual (tela desabilita e o banco barra).
 
 ## Onde o modo fica salvo
 
-Dexie + `preferencias_usuario`, chave `casal-familia`
+Dexie + `preferencias_usuario`, chave `casal-familia` (modo + percentuais)
 (`src/cloud/preferenciasCasalFamilia.ts`), sincronizando como as
 outras preferências; modo local funciona. Como o combinado é da
 família, a migração `20261226_casal_familia_modo.sql` abre **só esta

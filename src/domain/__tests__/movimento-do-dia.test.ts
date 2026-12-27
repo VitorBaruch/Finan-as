@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filtrarMovimento, movimentoDoDia } from '../movimentoDoDia'
+import { filtrarMovimento, lancamentosRecentes, movimentoDoDia } from '../movimentoDoDia'
 import type { Categoria, ContaFinanceira, Lancamento } from '../types'
 
 const HOJE = '2026-12-27'
@@ -135,5 +135,42 @@ describe('movimentoDoDia', () => {
     )
     expect(filtrarMovimento(m.itens, 'entrou').map((i) => i.lancamento.id)).toEqual([1])
     expect(filtrarMovimento(m.itens, 'saiu').map((i) => i.lancamento.id)).toEqual([2])
+  })
+})
+
+describe('lancamentosRecentes', () => {
+  it('complementa o movimento do dia: só realizado anterior a hoje, mais novo primeiro', () => {
+    const recentes = lancamentosRecentes(
+      [
+        lanc({ id: 1, descricao: 'Hoje', data: HOJE }),
+        lanc({ id: 2, descricao: 'Ontem cedo', data: '2026-12-26' }),
+        lanc({ id: 3, descricao: 'Ontem depois', data: '2026-12-26', tipo: 'despesa', categoriaId: 11 }),
+        lanc({ id: 4, descricao: 'Semana passada', data: '2026-12-20' }),
+        lanc({ id: 5, descricao: 'Previsto vencido', data: '2026-12-25', status: 'previsto' }),
+        lanc({ id: 6, descricao: 'Futuro realizado', data: '2026-12-28' }),
+      ],
+      contas,
+      categorias,
+      HOJE,
+    )
+    expect(recentes.map((i) => i.lancamento.id)).toEqual([3, 2, 4])
+    expect(recentes[0].direcao).toBe('saiu')
+    expect(recentes[0].valorComSinal).toBe(-100)
+    expect(recentes[0].contaNome).toBe('Nubank')
+    expect(recentes.every((i) => !i.previsto)).toBe(true)
+  })
+
+  it('respeita o limite e inclui transferência entre contas', () => {
+    const lista = [
+      lanc({ id: 1, data: '2026-12-26', tipo: 'transferencia', categoriaId: undefined, contaDestinoId: 2 }),
+      lanc({ id: 2, data: '2026-12-25' }),
+      lanc({ id: 3, data: '2026-12-24' }),
+    ]
+    const recentes = lancamentosRecentes(lista, contas, categorias, HOJE, 2)
+    expect(recentes.map((i) => i.lancamento.id)).toEqual([1, 2])
+    expect(recentes[0].direcao).toBe('transferencia')
+    expect(recentes[0].contaDestinoNome).toBe('Carteira')
+    expect(lancamentosRecentes(lista, contas, categorias, HOJE, 0)).toEqual([])
+    expect(lancamentosRecentes([], contas, categorias, HOJE)).toEqual([])
   })
 })

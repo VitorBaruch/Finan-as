@@ -428,6 +428,32 @@ export async function sincronizarBancoAgora(): Promise<ResultadoSyncBanco> {
   return converterResultado(await chamarFuncao({ acao: 'sincronizar' }))
 }
 
+/**
+ * Aviso para as outras telas relerem o estado do banco: o botão da Hoje
+ * sincroniza e o status discreto (mais embaixo) e o card de
+ * Configurações atualizam sem recarregar a página.
+ */
+export const EVENTO_BANCO_SINCRONIZADO = 'financas-familia:banco-sincronizado'
+
+/** Resultado da sincronização em português comum, igual em toda tela. */
+export function textoResultadoSyncBanco(resultado: ResultadoSyncBanco): {
+  tipo: 'ok' | 'erro'
+  texto: string
+} {
+  if (resultado.erros.length > 0) return { tipo: 'erro', texto: resultado.erros.join(' · ') }
+  if (resultado.novas + resultado.conciliadas === 0) {
+    return {
+      tipo: 'ok',
+      texto:
+        'Sincronizado: nada novo por enquanto. Lembre que uma transação pode levar até 1 dia para aparecer.',
+    }
+  }
+  return {
+    tipo: 'ok',
+    texto: `Sincronizado: ${resultado.novas} lançamento(s) novo(s), ${resultado.conciliadas} conciliado(s).`,
+  }
+}
+
 export interface ResultadoDesconectar { itensExcluidos: number; lancamentosApagados: number[]; avisos: string[] }
 /** Saída limpa: credencial apagada; opcional excluir item na Pluggy e apagar importados. */
 export async function desconectarBanco(opcoes: { excluirItemPluggy?: boolean; apagarImportados?: boolean } = {}): Promise<ResultadoDesconectar> {

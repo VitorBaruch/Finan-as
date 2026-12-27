@@ -59,6 +59,27 @@ export function donoDosDados(usuarioId: string, familia: MinhaFamilia | null): s
 }
 
 /**
+ * Troca de espaço de dados neste aparelho. Se a cópia local era da
+ * família de outra pessoa e agora o espaço é outro (saiu/foi removido,
+ * entrou em outra família, outro login neste aparelho), a cópia antiga
+ * NÃO pode subir como se fosse sua nem continuar visível: limpa antes
+ * de baixar. Entrar na família vindo dos próprios dados continua
+ * juntando o que já tinha (comportamento combinado). Sem confirmação
+ * da família no servidor (falha de rede/servidor antigo), não limpa:
+ * pode ser só um tropeço, não uma saída.
+ */
+export function deveLimparCopiaLocal(opcoes: {
+  donoAnterior: string | null
+  usuarioId: string
+  donoNovo: string
+  familiaConfirmada: boolean
+}): boolean {
+  const { donoAnterior, usuarioId, donoNovo, familiaConfirmada } = opcoes
+  if (!familiaConfirmada || !donoAnterior) return false
+  return donoAnterior !== donoNovo && donoAnterior !== usuarioId
+}
+
+/**
  * Alfabeto sem caracteres confundíveis (sem 0/O, 1/I/L): código de 8
  * caracteres em dois blocos, ex.: "K7QX-4MNP". São 31^8 ≈ 8,5e11
  * combinações, com validade de 7 dias e uso único no banco.
