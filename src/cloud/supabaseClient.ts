@@ -19,7 +19,10 @@ export const supabase: SupabaseClient | null = nuvemConfigurada
   ? createClient(url!, anonKey!, {
       auth: {
         persistSession: true,
-        autoRefreshToken: true,
+        // Refresh manual só com rede (AuthContext): o automático tentava
+        // renovar offline, falhava e podia apagar a sessão guardada,
+        // derrubando o acesso aos dados locais sem internet.
+        autoRefreshToken: false,
         detectSessionInUrl: true,
         storage: storageSessaoSegura,
       },

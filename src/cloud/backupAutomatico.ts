@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { exigirOnlineParaAcaoSensivel } from './offline'
 
 /**
  * Backup automático na nuvem (Edge Function `backup-automatico` +
@@ -115,6 +116,7 @@ async function chamarFuncao(acao: 'executar' | 'baixar'): Promise<Record<string,
 
 /** "Fazer backup agora": roda a mesma exportação do agendamento, na hora. */
 export async function executarBackupAgora(): Promise<{ totalLinhas: number; tamanhoBytes: number }> {
+  exigirOnlineParaAcaoSensivel('fazer backup no servidor')
   const resposta = await chamarFuncao('executar')
   return {
     totalLinhas: Number(resposta.totalLinhas ?? 0),
@@ -127,6 +129,7 @@ export async function executarBackupAgora(): Promise<{ totalLinhas: number; tama
  * baixa o arquivo para o aparelho — é a cópia que sai do Supabase.
  */
 export async function baixarCopiaBackup(): Promise<string> {
+  exigirOnlineParaAcaoSensivel('baixar a cópia do servidor')
   const resposta = await chamarFuncao('baixar')
   const url = String(resposta.url ?? '')
   const arquivo = String(resposta.arquivo ?? 'backup.json')

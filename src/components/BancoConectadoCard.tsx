@@ -28,6 +28,8 @@ import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
 import FilaCategorizacao from './FilaCategorizacao'
 import { DetalhesTecnicos } from './DetalhesTecnicos'
 import { useModoSimples } from './useModoSimples'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -52,13 +54,27 @@ function formatarQuando(iso: string | null): string {
 
 function useEstadoBanco(usuarioId: string | undefined) {
   const [estado, setEstado] = useState<EstadoBancoConectado | null>(null)
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
   const [carregando, setCarregando] = useState(true)
   const recarregar = useCallback(async () => {
     if (!usuarioId) { setCarregando(false); return }
+    const chave = `banco-estado:${usuarioId}`
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const retrato = await lerRetratoNuvem<EstadoBancoConectado>(chave, usuarioId)
+      setEstado(retrato?.dados ?? null)
+      setRetratoEm(retrato?.atualizadoEm ?? null)
+      setCarregando(false)
+      return
+    }
     try {
-      setEstado(await buscarEstadoBanco())
+      const novo = await buscarEstadoBanco()
+      setEstado(novo)
+      setRetratoEm(null)
+      void guardarRetratoNuvem(chave, usuarioId, novo)
     } catch {
-      setEstado(null)
+      const retrato = await lerRetratoNuvem<EstadoBancoConectado>(chave, usuarioId)
+      setEstado(retrato?.dados ?? null)
+      setRetratoEm(retrato?.atualizadoEm ?? null)
     } finally {
       setCarregando(false)
     }
@@ -75,13 +91,14 @@ function useEstadoBanco(usuarioId: string | undefined) {
     window.addEventListener(EVENTO_BANCO_SINCRONIZADO, aoSincronizar)
     return () => window.removeEventListener(EVENTO_BANCO_SINCRONIZADO, aoSincronizar)
   }, [recarregar])
-  return { estado, carregando, recarregar }
+  return { estado, carregando, recarregar, retratoEm }
 }
 
 export default function BancoConectadoCard() {
   const [simples] = useModoSimples()
   const { configurada, usuario } = useAuthNuvem()
-  const { estado, carregando, recarregar } = useEstadoBanco(usuario?.id)
+  const { estado, carregando, recarregar, retratoEm } = useEstadoBanco(usuario?.id)
+  const online = useRede()
   const contasApp = useLiveQuery(() => db.contas.toArray(), [])
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const lancamentosApp = useLiveQuery(() => db.lancamentos.toArray(), [])
@@ -276,6 +293,7 @@ export default function BancoConectadoCard() {
   return (
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Banco conectado</h3>
+      <AvisoNuvemOffline oQue="o banco conectado" retratoEm={retratoEm} />
       {simples ? (
         <p className="mb-3 text-sm text-ink-secondary">
           Conecte seu banco e os lançamentos entram sozinhos, todo dia de manhã, já na categoria
@@ -400,7 +418,7 @@ export default function BancoConectadoCard() {
                               <Select
                                 className="max-w-56"
                                 value={conta.contaLocalId ?? ''}
-                                disabled={acaoEmCurso !== null}
+                                disabled={acaoEmCurso !== null || !online}
                                 onChange={(e) => void vincular(conta.id, e.target.value)}
                                 aria-label={`Conta do app para ${conta.nome}`}
                               >
@@ -441,17 +459,17 @@ export default function BancoConectadoCard() {
 
           {estado?.tenhoCredencial && (
             <div className="mb-4 flex flex-wrap gap-2">
-              <Button onClick={sincronizarAgora} disabled={acaoEmCurso !== null}>
+              <Button onClick={sincronizarAgora} disabled={acaoEmCurso !== null || !online}>
                 {acaoEmCurso === 'sincronizar' ? 'Sincronizando…' : 'Sincronizar agora'}
               </Button>
               <Button
                 variant="secondary"
                 onClick={() => setMostrarFormulario(!mostrarFormulario)}
-                disabled={acaoEmCurso !== null}
+                disabled={acaoEmCurso !== null || !online}
               >
                 {simples ? 'Trocar bancos conectados' : 'Trocar credencial / bancos'}
               </Button>
-              <Button variant="danger" onClick={desconectar} disabled={acaoEmCurso !== null}>
+              <Button variant="danger" onClick={desconectar} disabled={acaoEmCurso !== null || !online}>
                 {acaoEmCurso === 'desconectar' ? 'Desconectando…' : 'Desconectar'}
               </Button>
             </div>
@@ -650,7 +668,7 @@ export default function BancoConectadoCard() {
                   próprio nome.
                 </p>
               </div>
-              <Button onClick={conectar} disabled={acaoEmCurso !== null}>
+              <Button onClick={conectar} disabled={acaoEmCurso !== null || !online}>
                 {acaoEmCurso === 'conectar'
                   ? 'Testando e sincronizando…'
                   : minhasConexoes.length > 0
@@ -693,6 +711,7 @@ export default function BancoConectadoCard() {
  * português comum, e o status discreto lá embaixo se atualiza junto.
  */
 export function BotaoSincronizarBancoHoje() {
+  const online = useRede()
   const { configurada, usuario } = useAuthNuvem()
   const { estado, recarregar } = useEstadoBanco(usuario?.id)
   const [sincronizando, setSincronizando] = useState(false)
@@ -723,7 +742,7 @@ export function BotaoSincronizarBancoHoje() {
       <button
         type="button"
         onClick={() => void sincronizar()}
-        disabled={sincronizando}
+        disabled={sincronizando || !online}
         aria-label="Sincronizar banco conectado agora"
         className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-accent to-accent-hover px-4 py-3 text-base font-semibold text-accent-ink shadow-md shadow-blue-500/20 transition hover:opacity-90 disabled:opacity-50 sm:w-auto sm:min-w-64"
       >
@@ -739,8 +758,10 @@ export function BotaoSincronizarBancoHoje() {
         >
           <path d="M16.5 10a6.5 6.5 0 11-1.9-4.6M16.7 2.8v3.4h-3.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        {sincronizando
-          ? 'Sincronizando…'
+        {!online
+          ? 'Sincronizar banco (precisa de internet)'
+          : sincronizando
+            ? 'Sincronizando…'
           : resumo.tom === 'bad'
             ? 'Sincronizar banco de novo'
             : 'Sincronizar banco'}

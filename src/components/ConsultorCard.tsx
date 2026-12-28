@@ -10,6 +10,8 @@ import {
 } from '../cloud/consultor'
 import { Button, Input, Label, Select } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
  * "Meu consultor": a família aceita o convite do consultor financeiro
@@ -26,15 +28,26 @@ export default function ConsultorCard() {
   const [codigo, setCodigo] = useState('')
   const [acesso, setAcesso] = useState<AcessoConsultor>('so_ver')
   const [nomeFamilia, setNomeFamilia] = useState('')
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const online = useRede()
 
   const recarregar = useCallback(async () => {
     if (!usuario) return
+    const chave = `meu-consultor:${usuario.id}`
+    const usarRetrato = async () => {
+      const retrato = await lerRetratoNuvem<MeuConsultor>(chave, usuario.id)
+      if (!retrato) return false
+      setDados(retrato.dados); setRetratoEm(retrato.atualizadoEm); setErro('')
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { await usarRetrato(); return }
     setCarregando(true)
     try {
-      setDados(await buscarMeuConsultor())
-      setErro('')
+      const novo = await buscarMeuConsultor()
+      setDados(novo); setRetratoEm(null); setErro('')
+      void guardarRetratoNuvem(chave, usuario.id, novo)
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível carregar.')
+      if (!(await usarRetrato())) setErro(e instanceof Error ? e.message : 'Não foi possível carregar.')
     } finally {
       setCarregando(false)
     }
@@ -65,6 +78,7 @@ export default function ConsultorCard() {
 
   return (
     <CardRecolhivel id="consultor">
+      <AvisoNuvemOffline oQue="o consultor" retratoEm={retratoEm} />
       <p className="mb-3 text-sm text-ink-secondary">
         Se você tem um consultor financeiro, ele pode acompanhar os gastos, contas e orçamento da
         família para ajudar vocês. Você escolhe se ele só vê ou também pode lançar, e pode cortar o
@@ -91,7 +105,7 @@ export default function ConsultorCard() {
             </div>
             <Button
               variant="danger"
-              disabled={carregando}
+              disabled={carregando || !online}
               onClick={() => {
                 if (window.confirm('Cortar o acesso do consultor agora? Ele deixa de ver os dados da família na hora.')) {
                   void agir(() => revogarMeuConsultor(v.id), 'Acesso cortado.')

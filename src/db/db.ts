@@ -22,6 +22,7 @@ import type {
 } from '../domain/types'
 import type { EstadoPlanoDividas } from '../domain/planejadorDividas'
 import type { EstadoCasalProsperar } from '../domain/casalProsperarEstado'
+import type { OperacaoOutbox } from '../cloud/outbox'
 import type {
   AjustesTrabalho,
   EmpresaTrabalho,
@@ -67,6 +68,20 @@ export interface CasalProsperarLocal {
   dados: EstadoCasalProsperar
 }
 
+/**
+ * Último retrato de uma tela de nuvem (banco conectado, investimentos
+ * do banco), para mostrar offline com a data em vez de travar ou fingir
+ * saldo atual. Fica no Dexie, na mesma sandbox dos dados financeiros,
+ * vinculado ao dono; logout/troca de usuário apaga junto.
+ */
+export interface CacheNuvemLocal {
+  id?: number
+  chave: string
+  donoId: string
+  atualizadoEm: number
+  dados: unknown
+}
+
 export const db = new Dexie('financas-familiares') as Dexie & {
   contas: EntityTable<ContaFinanceira, 'id'>
   categorias: EntityTable<Categoria, 'id'>
@@ -104,6 +119,10 @@ export const db = new Dexie('financas-familiares') as Dexie & {
   // Planejador de Dívidas: estado do plano (linha única, jsonb na nuvem).
   planoDividas: EntityTable<PlanoDividasLocal, 'id'>
   casalProsperar: EntityTable<CasalProsperarLocal, 'id'>
+  // Fila durável de alterações offline aguardando subir (ver cloud/outbox.ts).
+  syncOutbox: EntityTable<OperacaoOutbox, 'id'>
+  // Retratos de telas de nuvem para leitura offline com data.
+  cacheNuvem: EntityTable<CacheNuvemLocal, 'id'>
 }
 
 db.version(1).stores({
@@ -438,4 +457,39 @@ db.version(17).stores({
   preferenciasUsuario: '++id, chave',
   planoDividas: '++id',
   casalProsperar: '++id',
+})
+
+// Offline seguro: fila durável de sincronização (outbox) e retratos de
+// telas de nuvem. Só acrescenta as duas tabelas novas; nenhuma existente muda.
+db.version(18).stores({
+  contas: '++id, nome, tipo, arquivada',
+  categorias: '++id, nome, tipo, grupo, ordem',
+  lancamentos: '++id, data, tipo, categoriaId, contaId, contaDestinoId, status, recorrenteId',
+  metas: '++id, nome, contaId',
+  itensPatrimoniais: '++id, nome, tipo, categoria, classificacao',
+  configuracoesImpostos: '++id',
+  recorrentes: '++id, categoriaId, contaId',
+  orcamentos: '++id, categoriaId',
+  regrasCategorizacao: '++id, categoriaId',
+  anexos: '++id, lancamentoId',
+  cotacoes: '++id, moeda',
+  auditoria: '++id, entidade, entidadeId, quando',
+  cfoDiagnosticos: '++id, mes',
+  cfoAulas: '++id, slug',
+  cfoSimulacoes: '++id',
+  consultorTenants: '++id',
+  consultorMetas: '++id, tenantId',
+  consultorConfig: '++id',
+  pontoRegistros: '++id, data',
+  freelances: '++id, data',
+  ajustesTrabalho: '++id',
+  pontoPagamentos: '++id, dataPagamento, competencia',
+  academiaProgresso: '++id, [modo+aulaSlug], modo, aulaSlug',
+  titulares: '++id, nome',
+  empresasTrabalho: '++id, nome, atual',
+  preferenciasUsuario: '++id, chave',
+  planoDividas: '++id',
+  casalProsperar: '++id',
+  syncOutbox: '++id, &chave, donoId, tabela, proximaTentativaEm',
+  cacheNuvem: '++id, &chave, donoId',
 })

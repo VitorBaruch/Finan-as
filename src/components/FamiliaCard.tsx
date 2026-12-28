@@ -25,6 +25,8 @@ import { linkConvite, textoConviteFamilia } from '../cloud/conviteLink'
 import { BotoesConvite } from './BotoesConvite'
 import { Button, Input, Label, Select } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
  * "Minha família": convidar por link (o código vai dentro dele e é
@@ -40,6 +42,8 @@ export default function FamiliaCard() {
   const [aviso, setAviso] = useState('')
   const [codigoGerado, setCodigoGerado] = useState('')
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState<number | null>(lerUltimaAtualizacao())
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const online = useRede()
 
   // Formulário de convite (dono) e de entrada (convidado).
   const [nomeConvidado, setNomeConvidado] = useState('')
@@ -50,12 +54,21 @@ export default function FamiliaCard() {
 
   const recarregar = useCallback(async () => {
     if (!usuario) return
+    const chave = `familia:${usuario.id}`
+    const usarRetrato = async () => {
+      const retrato = await lerRetratoNuvem<MinhaFamilia | null>(chave, usuario.id)
+      if (!retrato) return false
+      setFamilia(retrato.dados); setRetratoEm(retrato.atualizadoEm); setErro('')
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { await usarRetrato(); return }
     setCarregando(true)
     try {
-      setFamilia(await buscarMinhaFamilia())
-      setErro('')
+      const nova = await buscarMinhaFamilia()
+      setFamilia(nova); setRetratoEm(null); setErro('')
+      void guardarRetratoNuvem(chave, usuario.id, nova)
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível carregar a família.')
+      if (!(await usarRetrato())) setErro(e instanceof Error ? e.message : 'Não foi possível carregar a família.')
     } finally {
       setCarregando(false)
     }
@@ -136,6 +149,7 @@ export default function FamiliaCard() {
 
   return (
     <CardRecolhivel id="familia">
+      <AvisoNuvemOffline oQue="a família e os convites" retratoEm={retratoEm} />
       <p className="mb-3 text-sm text-ink-secondary">
         Convide sua esposa, sua mãe, seu filho ou quem você quiser: cada pessoa entra com o login dela e todo
         mundo vê e lança nos mesmos dados da família, ao mesmo tempo. A exceção é a conta marcada como privada:
@@ -180,7 +194,7 @@ export default function FamiliaCard() {
                           aria-label={`Acesso de ${membro.nome || 'membro'}`}
                           className="w-auto"
                           value={membro.acesso}
-                          disabled={carregando}
+                          disabled={carregando || !online}
                           onChange={(e) =>
                             void mudarAcesso(membro.userId, e.target.value as Exclude<AcessoFamilia, 'dono'>)
                           }
@@ -190,7 +204,7 @@ export default function FamiliaCard() {
                         </Select>
                         <Button
                           variant="danger"
-                          disabled={carregando}
+                          disabled={carregando || !online}
                           onClick={() => remover(membro.userId, membro.nome, false)}
                         >
                           Remover
@@ -200,7 +214,7 @@ export default function FamiliaCard() {
                     {membro.ehVoce && membro.acesso !== 'dono' && (
                       <Button
                         variant="secondary"
-                        disabled={carregando}
+                        disabled={carregando || !online}
                         onClick={() => remover(membro.userId, membro.nome, true)}
                       >
                         Sair da família
@@ -253,7 +267,7 @@ export default function FamiliaCard() {
                   <Input value={meuNome} onChange={(e) => setMeuNome(e.target.value)} placeholder="Ex: Vitor" />
                 </div>
               </div>
-              <Button disabled={carregando} onClick={() => void convidar()}>
+              <Button disabled={carregando || !online} onClick={() => void convidar()}>
                 Enviar convite
               </Button>
               {codigoGerado && (
@@ -286,7 +300,7 @@ export default function FamiliaCard() {
                 </p>
               )}
               {familia?.conviteAtivo && (
-                <Button variant="secondary" disabled={carregando} onClick={() => void cancelar()}>
+                <Button variant="secondary" disabled={carregando || !online} onClick={() => void cancelar()}>
                   Cancelar convite ativo
                 </Button>
               )}
@@ -317,7 +331,7 @@ export default function FamiliaCard() {
                   <Input value={meuNome} onChange={(e) => setMeuNome(e.target.value)} placeholder="Ex: Nicole" />
                 </div>
               </div>
-              <Button disabled={carregando || !codigoDigitado.trim()} onClick={() => void entrar()}>
+              <Button disabled={carregando || !online || !codigoDigitado.trim()} onClick={() => void entrar()}>
                 Entrar na família
               </Button>
             </div>

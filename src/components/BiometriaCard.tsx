@@ -41,14 +41,17 @@ export default function BiometriaCard() {
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Segurança do aparelho</h3>
       <p className="mb-3 text-sm text-ink-secondary">
-        Trava de abertura com digital, rosto ou PIN do aparelho. É proteção para celular
-        desbloqueado na mão de outra pessoa — não substitui a senha da sua conta e não
-        criptografa os dados guardados no aparelho.
+        Trava de abertura com digital, rosto ou PIN do aparelho, ao abrir e ao voltar de
+        segundo plano. Recomendamos ativar: como o app abre sem internet com os dados já
+        guardados, esta trava é a barreira para celular desbloqueado na mão de outra
+        pessoa — e sem internet ela nunca é contornada. Não substitui a senha da sua
+        conta e não criptografa os dados guardados no aparelho.
       </p>
       {disponivel === false ? (
         <p className="text-sm text-ink-secondary">
           Este aparelho não tem biometria nem PIN configurado, então a trava não pode ser
-          ativada aqui.
+          ativada aqui. Configure um PIN ou a digital nas configurações do Android e
+          volte aqui — é o que protege o acesso sem internet.
         </p>
       ) : (
         <Button onClick={alternar} disabled={mexendo || disponivel === null}>

@@ -6,6 +6,7 @@ import { Button, Input, Label } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { Logo } from './Logo'
 import { AceiteTermos } from './AceiteTermos'
+import { useRede } from './estadoOfflineUtil'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
 
@@ -27,6 +28,7 @@ export function TelaLogin({
   modoInicial = 'entrar',
   mostrarModoLocal = true,
   avisoConfirmacao,
+  avisoInicial,
   embutida = false,
 }: {
   onModoLocal: () => void
@@ -37,8 +39,11 @@ export function TelaLogin({
   embutida?: boolean
   /** Texto extra quando o cadastro pede confirmação de e-mail. */
   avisoConfirmacao?: string
+  /** Ex.: acesso offline vencido/revogado (cópia local já apagada). */
+  avisoInicial?: string | null
 }) {
   const { entrar, cadastrar, recuperarSenha, reenviarConfirmacao } = useAuthNuvem()
+  const online = useRede()
   const [modo, setModo] = useState<Modo>(modoInicial)
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
@@ -144,6 +149,14 @@ export function TelaLogin({
           }
         >
           <p className="text-sm text-ink-secondary">{TITULOS[modo]}</p>
+          {avisoInicial && (
+            <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{avisoInicial}</p>
+          )}
+          {!online && (
+            <p role="status" className="rounded-xl bg-surface-2 px-3 py-2 text-xs font-medium text-ink-secondary">
+              Sem internet: entrar, criar conta e recuperar senha precisam de conexão. Quem já entrou e sincronizou neste aparelho abre direto nos dados guardados.
+            </p>
+          )}
           <div aria-hidden className="absolute -left-[9999px] h-0 overflow-hidden">
             <label>Não preencha<input tabIndex={-1} autoComplete="off" value={armadilha} onChange={(e) => setArmadilha(e.target.value)} /></label>
           </div>
@@ -185,7 +198,7 @@ export function TelaLogin({
               {reenviando ? 'Reenviando…' : espera > 0 ? `Reenviar em ${espera}s` : 'Reenviar e-mail de confirmação'}
             </Button>
           )}
-          <Button type="submit" className="w-full py-2.5" disabled={enviando}>
+          <Button type="submit" className="w-full py-2.5" disabled={enviando || !online}>
             {enviando
               ? 'Aguarde…'
               : modo === 'entrar'

@@ -6,6 +6,7 @@ import { Button, Input } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
 import { AceiteTermos } from './AceiteTermos'
+import { formatarDataHora, useRede } from './estadoOfflineUtil'
 
 /**
  * Bloco de conta na nuvem (rodapé da navegação). Sem login o app funciona
@@ -13,7 +14,8 @@ import { AceiteTermos } from './AceiteTermos'
  * a sincronizar automaticamente.
  */
 export function LoginNuvem() {
-  const { configurada, usuario, carregando, entrar, cadastrar, sair, reenviarConfirmacao } = useAuthNuvem()
+  const { configurada, usuario, carregando, acessoOffline, entrar, cadastrar, sair, reenviarConfirmacao } = useAuthNuvem()
+  const online = useRede()
   const [aberto, setAberto] = useState(false)
   const [modo, setModo] = useState<'entrar' | 'cadastrar'>('entrar')
   const [email, setEmail] = useState('')
@@ -37,8 +39,10 @@ export function LoginNuvem() {
   }
   if (carregando) return <div className="px-3 py-3 text-xs text-ink-muted">Verificando conta…</div>
 
-  const { estado, ultimoErro } = lerEstadoSync()
+  const { estado, ultimoErro, pendencias, ultimaAtualizacao } = lerEstadoSync()
   const rotuloEstado =
+    !online || estado === 'offline' ? `Sem internet — dados deste aparelho · última sincronização: ${formatarDataHora(ultimaAtualizacao)}` :
+    acessoOffline ? 'Conexão com a conta pendente — dados deste aparelho' :
     estado === 'sincronizando' ? 'Sincronizando…' :
     estado === 'sincronizado' ? 'Sincronizado com a nuvem' :
     estado === 'erro' ? `Erro de sincronização${ultimoErro ? `: ${ultimoErro}` : ''}` : 'Modo local'
@@ -47,7 +51,10 @@ export function LoginNuvem() {
     return (
       <div className="space-y-1 px-3 py-2">
         <p className="truncate text-xs font-medium text-ink" title={usuario.email}>{usuario.email}</p>
-        <p className={estado === 'erro' ? 'text-xs text-red-600 dark:text-red-300' : 'text-xs text-ink-muted'}>{rotuloEstado}</p>
+        <p className={estado === 'erro' && online ? 'text-xs text-red-600 dark:text-red-300' : 'text-xs text-ink-muted'}>{rotuloEstado}</p>
+        {pendencias > 0 && (
+          <p className="text-xs text-ink-muted">{pendencias} {pendencias === 1 ? 'alteração aguarda' : 'alterações aguardam'} para subir.</p>
+        )}
         {estado !== 'erro' && lerAjustesSync().length > 0 && (
           <p className="text-xs text-ink-muted" title={lerAjustesSync().join('\n')}>
             Ajuste automático feito para sincronizar ({lerAjustesSync().length})
@@ -57,8 +64,18 @@ export function LoginNuvem() {
           variant="secondary"
           className="w-full"
           onClick={() => {
-            try { localStorage.removeItem(CHAVE_MODO_LOCAL) } catch { /* segue */ }
-            void sair().then(() => window.location.reload())
+            void (async () => {
+              const resultado = await sair()
+              if (!resultado.saiu) {
+                const confirmar = window.confirm(
+                  `Você tem ${resultado.pendencias} alteração(ões) ainda não sincronizada(s). Sair agora apaga os dados deste aparelho e perde essas alterações. Sair mesmo assim?`,
+                )
+                if (!confirmar) return
+                await sair(true)
+              }
+              try { localStorage.removeItem(CHAVE_MODO_LOCAL) } catch { /* segue */ }
+              window.location.reload()
+            })()
           }}
         >
           Sair da conta

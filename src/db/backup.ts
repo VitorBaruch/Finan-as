@@ -265,52 +265,19 @@ export async function restaurarBackup(json: unknown): Promise<void> {
   })
 }
 
+/**
+ * Apaga TODOS os dados locais do app (todas as tabelas do Dexie,
+ * incluindo outbox offline, retratos de nuvem, auditoria, academia e
+ * consultor). Usado na zona de risco e no logout/expiração/troca de
+ * usuário: dado sincronizado não pode continuar visível no modo local.
+ * A auditoria é limpa por último porque os hooks de exclusão gravam
+ * nela durante a limpeza das outras tabelas.
+ */
 export async function limparTodosOsDados(): Promise<void> {
-  const tabelas = [
-    db.contas,
-    db.categorias,
-    db.lancamentos,
-    db.metas,
-    db.itensPatrimoniais,
-    db.configuracoesImpostos,
-    db.recorrentes,
-    db.orcamentos,
-    db.regrasCategorizacao,
-    db.anexos,
-    db.cotacoes,
-    db.pontoRegistros,
-    db.freelances,
-    db.ajustesTrabalho,
-    db.pontoPagamentos,
-    db.auditoria,
-    db.titulares,
-    db.empresasTrabalho,
-    db.planoDividas,
-    db.casalProsperar,
-  ]
-
+  const tabelas = [...db.tables].sort((a, b) =>
+    a.name === 'auditoria' ? 1 : b.name === 'auditoria' ? -1 : 0,
+  )
   await db.transaction('rw', tabelas, async () => {
-    await Promise.all([
-      db.contas.clear(),
-      db.categorias.clear(),
-      db.lancamentos.clear(),
-      db.metas.clear(),
-      db.itensPatrimoniais.clear(),
-      db.configuracoesImpostos.clear(),
-      db.recorrentes.clear(),
-      db.orcamentos.clear(),
-      db.regrasCategorizacao.clear(),
-      db.anexos.clear(),
-      db.cotacoes.clear(),
-      db.pontoRegistros.clear(),
-      db.freelances.clear(),
-      db.ajustesTrabalho.clear(),
-      db.pontoPagamentos.clear(),
-      db.auditoria.clear(),
-      db.titulares.clear(),
-    db.empresasTrabalho.clear(),
-      db.planoDividas.clear(),
-      db.casalProsperar.clear(),
-    ])
+    for (const tabela of tabelas) await tabela.clear()
   })
 }

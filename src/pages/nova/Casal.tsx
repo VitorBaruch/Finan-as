@@ -45,19 +45,25 @@ export default function Casal() {
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const modoSalvo = useModoGestao()
   const percentuaisCombinados = usePercentuaisDivisao()
-  const { usuario } = useAuthNuvem()
+  const { usuario, autorizacaoOffline, acessoOffline } = useAuthNuvem()
   const [familia, setFamilia] = useState<MinhaFamilia | null>(null)
   useEffect(() => {
     let vivo = true
     if (usuario) {
-      buscarMinhaFamilia()
-        .then((f) => { if (vivo) setFamilia(f) })
-        .catch(() => { if (vivo) setFamilia(null) })
+      // Offline: vale o retrato da família da autorização (acesso
+      // só-ver continua sem escrever); online, confirma no servidor.
+      if (acessoOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        setFamilia(autorizacaoOffline?.familia ?? null)
+      } else {
+        buscarMinhaFamilia()
+          .then((f) => { if (vivo) setFamilia(f) })
+          .catch(() => { if (vivo) setFamilia(autorizacaoOffline?.familia ?? null) })
+      }
     } else {
       setFamilia(null)
     }
     return () => { vivo = false }
-  }, [usuario])
+  }, [usuario, acessoOffline, autorizacaoOffline])
   // 'Só vê' enxerga o combinado, mas não muda modo nem percentual:
   // o banco barra a escrita, então a tela nem oferece.
   const soVe = familia?.meuAcesso === 'so_ver'

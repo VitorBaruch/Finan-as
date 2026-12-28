@@ -12,6 +12,8 @@ import {
   type ChaveMcp,
   type UsoMcp,
 } from '../cloud/mcpChaves'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
  * Configurações → Conectar IA (MCP): chave pessoal revogável para Muse,
@@ -31,17 +33,34 @@ export default function ConectarIaCard() {
   const [ocupado, setOcupado] = useState(false)
   const [modoPriv, setModoPriv] = useState<'completo' | 'agregados'>('completo')
   const [excluirTitulares, setExcluirTitulares] = useState('')
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const online = useRede()
 
   const recarregar = useCallback(async () => {
+    if (!usuario) return
+    const chave = `conectar-ia:${usuario.id}`
+    type Retrato = { chaves: ChaveMcp[]; uso: UsoMcp[]; modoPriv: 'completo' | 'agregados'; excluirTitulares: string }
+    const usarRetrato = async () => {
+      const retrato = await lerRetratoNuvem<Retrato>(chave, usuario.id)
+      if (!retrato) return false
+      setChaves(retrato.dados.chaves); setUso(retrato.dados.uso)
+      setModoPriv(retrato.dados.modoPriv); setExcluirTitulares(retrato.dados.excluirTitulares)
+      setRetratoEm(retrato.atualizadoEm)
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { await usarRetrato(); return }
     try {
       const [c, u, priv] = await Promise.all([listarChavesMcp(), listarUsoMcp(), buscarPrivacidadeMcp()])
       setModoPriv(priv.modo); setExcluirTitulares(priv.excluirTitulares.join(', '))
       setChaves(c)
       setUso(u)
+      setRetratoEm(null)
+      // Retrato só com metadados: chave em claro nunca é guardada.
+      void guardarRetratoNuvem(chave, usuario.id, { chaves: c, uso: u, modoPriv: priv.modo, excluirTitulares: priv.excluirTitulares.join(', ') })
     } catch {
-      // Tabela ainda não aplicada ou sem rede: a tela explica no erro ao gerar.
+      await usarRetrato()
     }
-  }, [])
+  }, [usuario])
 
   useEffect(() => {
     if (usuario) void recarregar()
@@ -105,6 +124,7 @@ export default function ConectarIaCard() {
   return (
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Conectar IA</h3>
+      <AvisoNuvemOffline oQue="as chaves de IA" retratoEm={retratoEm} />
       <p className="mb-3 text-sm text-ink-secondary">
         Conecte o <strong>Muse</strong>, o <strong>Gemini</strong> ou o <strong>Claude</strong> e pergunte
         conversando: “quanto posso gastar hoje?”, “quais contas vencem essa semana?”, “lança Uber vinte reais”.
@@ -134,9 +154,9 @@ export default function ConectarIaCard() {
             <Input value={excluirTitulares} onChange={(e) => setExcluirTitulares(e.target.value)} placeholder="Ex.: Nicole" />
             <p className="mt-1 text-xs text-ink-muted">Vale para qualquer IA conectada à família, inclusive a de outra pessoa da casa. Conta e lançamento privados de outra pessoa nunca vão para a IA.</p>
           </div>
-          <Button variant="secondary" className="mt-3" disabled={ocupado} onClick={async () => { setOcupado(true); try { await salvarPrivacidadeMcp(usuario!.id, { modo: modoPriv, excluirTitulares: excluirTitulares.split(',').map((t) => t.trim()).filter(Boolean) }); setAviso('Privacidade da IA salva.') } catch (e) { setErro(e instanceof Error ? e.message : 'Não consegui salvar.') } finally { setOcupado(false) } }}>Salvar privacidade</Button>
+          <Button variant="secondary" className="mt-3" disabled={ocupado || !online} onClick={async () => { setOcupado(true); try { await salvarPrivacidadeMcp(usuario!.id, { modo: modoPriv, excluirTitulares: excluirTitulares.split(',').map((t) => t.trim()).filter(Boolean) }); setAviso('Privacidade da IA salva.') } catch (e) { setErro(e instanceof Error ? e.message : 'Não consegui salvar.') } finally { setOcupado(false) } }}>Salvar privacidade</Button>
         </div>
-        <Button onClick={gerar} disabled={ocupado}>
+        <Button onClick={gerar} disabled={ocupado || !online}>
           {ocupado ? 'Gerando…' : 'Gerar chave de conexão'}
         </Button>
         {erro && <p className="text-xs font-medium text-[#d03b3b]">{erro}</p>}
@@ -202,7 +222,7 @@ export default function ConectarIaCard() {
                     {c.revogada_em ? ' · revogada' : c.ultimo_uso_em ? ` · último uso ${new Date(c.ultimo_uso_em).toLocaleString('pt-BR')}` : ' · nunca usada'}
                   </span>
                   {!c.revogada_em && (
-                    <Button variant="secondary" disabled={ocupado} onClick={() => revogar(c.id)}>
+                    <Button variant="secondary" disabled={ocupado || !online} onClick={() => revogar(c.id)}>
                       Revogar
                     </Button>
                   )}

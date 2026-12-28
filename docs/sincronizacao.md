@@ -19,8 +19,9 @@ inicial (`src/cloud/sync.ts`):
    tela. O estado (sincronizando / sincronizado / erro) aparece no rodapé do
    menu.
 
-Ao sair da conta, a sincronização para e **os dados locais permanecem** no
-aparelho.
+Ao sair da conta, a sincronização para e a **cópia financeira local é
+apagada** (sessão, autorização offline e dados do Dexie), com aviso se
+houver alterações ainda não sincronizadas. Ver `docs/offline-seguro.md`.
 
 ## IDs
 
@@ -126,3 +127,17 @@ reenviar dados locais ao abrir — atualizar/recarregar antes de usar.
   `ponto_pagamentos.empresa_id` vinculam o dia/pagamento. Só a empresa
   atual alimenta receita prevista; `ajustes_trabalho` é o espelho dela.
 - `preferencias_usuario`: chave/valor do dono (avisos de segurança).
+
+
+## Atualização 2026-12-28: outbox durável e offline seguro
+
+A fila de envio deixou de ser só memória: criar/editar/excluir grava uma
+operação na tabela `syncOutbox` do Dexie (coalescência por linha, ordem
+das referências, exclusões na ordem inversa, retry com backoff ao
+reconectar/focar/retomar, idempotente por `(user_id, id)`). No sync
+inicial, a outbox sobe **antes** do download; se não drenar, o download
+espera. Linha com operação pendente nunca é sobrescrita nem apagada pelo
+download/tempo real. Conflito: edição offline sobe por último ao
+reconectar e vence (última escrita vence). Família só-ver não enfileira.
+Autorização offline de 30 dias, MFA, logout/revogação/expiração e telas
+de nuvem com retrato datado estão em `docs/offline-seguro.md`.

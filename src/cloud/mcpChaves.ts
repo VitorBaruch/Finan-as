@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { exigirOnlineParaAcaoSensivel } from './offline'
 
 export interface ChaveMcp {
   id: string
@@ -26,6 +27,7 @@ async function sha256Hex(texto: string): Promise<string> {
 
 /** Gera chave nova: em claro só aqui, uma vez; no banco fica só o hash. */
 export async function gerarChaveMcp(userId: string, nome: string, escrita: boolean): Promise<string> {
+  exigirOnlineParaAcaoSensivel('criar chave para IA')
   if (!supabase) throw new Error('Nuvem não configurada.')
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const segredo = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -52,6 +54,7 @@ export async function listarChavesMcp(): Promise<ChaveMcp[]> {
 }
 
 export async function revogarChaveMcp(id: string): Promise<void> {
+  exigirOnlineParaAcaoSensivel('revogar chave de IA')
   if (!supabase) return
   const { error } = await supabase.from('mcp_chaves').update({ revogada_em: new Date().toISOString() }).eq('id', id)
   if (error) throw new Error(error.message)
@@ -65,6 +68,7 @@ export async function buscarPrivacidadeMcp(): Promise<PrivacidadeMcp> {
   return { modo: v.modo === 'agregados' ? 'agregados' : 'completo', excluirTitulares: Array.isArray(v.excluirTitulares) ? v.excluirTitulares.filter((t) => typeof t === 'string') : [] }
 }
 export async function salvarPrivacidadeMcp(userId: string, priv: PrivacidadeMcp): Promise<void> {
+  exigirOnlineParaAcaoSensivel('mudar a privacidade da IA')
   if (!supabase) throw new Error('Nuvem não configurada.')
   const { error } = await supabase.from('preferencias_usuario').upsert({ user_id: userId, chave: 'mcp_privacidade', valor: priv }, { onConflict: 'user_id,chave' })
   if (error) throw new Error(error.message)

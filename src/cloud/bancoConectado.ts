@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient'
 import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
+import { exigirOnlineParaAcaoSensivel } from './offline'
 
 /**
  * Banco conectado (Pluggy Passport, uso pessoal): o app só lê o estado
@@ -413,6 +414,7 @@ export async function conectarBanco(entrada: {
   itemIds: string[]
   titularNome?: string
 }): Promise<ResultadoSyncBanco> {
+  exigirOnlineParaAcaoSensivel('conectar o banco')
   return converterResultado(
     await chamarFuncao({
       acao: 'conectar',
@@ -425,6 +427,7 @@ export async function conectarBanco(entrada: {
 }
 
 export async function sincronizarBancoAgora(): Promise<ResultadoSyncBanco> {
+  exigirOnlineParaAcaoSensivel('sincronizar o banco conectado')
   return converterResultado(await chamarFuncao({ acao: 'sincronizar' }))
 }
 
@@ -457,6 +460,7 @@ export function textoResultadoSyncBanco(resultado: ResultadoSyncBanco): {
 export interface ResultadoDesconectar { itensExcluidos: number; lancamentosApagados: number[]; avisos: string[] }
 /** Saída limpa: credencial apagada; opcional excluir item na Pluggy e apagar importados. */
 export async function desconectarBanco(opcoes: { excluirItemPluggy?: boolean; apagarImportados?: boolean } = {}): Promise<ResultadoDesconectar> {
+  exigirOnlineParaAcaoSensivel('desconectar o banco')
   const r = await chamarFuncao({ acao: 'desconectar', ...opcoes })
   const ids = Array.isArray(r.lancamentosApagados) ? r.lancamentosApagados.map(Number).filter(Number.isFinite) : []
   if (ids.length) {
@@ -467,6 +471,7 @@ export async function desconectarBanco(opcoes: { excluirItemPluggy?: boolean; ap
 }
 
 export async function vincularContaBanco(bancoContaId: string, contaLocalId: number): Promise<number> {
+  exigirOnlineParaAcaoSensivel('vincular a conta do banco')
   const resposta = await chamarFuncao({ acao: 'vincular-conta', bancoContaId, contaLocalId })
   return Number(resposta.movidos ?? 0)
 }

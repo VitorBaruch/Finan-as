@@ -134,6 +134,46 @@ export function sessaoSeguraHidratada(): boolean {
   return hidratado
 }
 
+/** Há sessão do Supabase guardada neste aparelho (mesmo com token vencido)? */
+export function temSessaoArmazenada(): boolean {
+  if (ehAmbienteNativo()) {
+    return [...cacheMemoria.keys()].some((k) => k.startsWith('sb-') && k.includes('auth-token'))
+  }
+  try {
+    if (typeof window === 'undefined') return false
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i)
+      if (k?.startsWith('sb-') && k.includes('auth-token')) return true
+    }
+  } catch { /* sem storage */ }
+  return false
+}
+
+/**
+ * Apaga a sessão do Supabase deste aparelho sem depender de rede
+ * (logout offline). Não toca na autorização offline: quem chama decide.
+ */
+export function limparSessaoArmazenada(
+  plugin: SecureStoragePluginInterface = SecureStorage,
+): void {
+  for (const k of [...cacheMemoria.keys()]) {
+    if (k.startsWith('sb-')) {
+      cacheMemoria.delete(k)
+      if (ehAmbienteNativo()) void plugin.remove({ key: k }).catch(() => {})
+    }
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      const chaves: string[] = []
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i)
+        if (k?.startsWith('sb-')) chaves.push(k)
+      }
+      chaves.forEach((k) => window.localStorage.removeItem(k))
+    }
+  } catch { /* segue */ }
+}
+
 /** Apenas para testes unitários limparem o estado em memória. */
 export function _resetarCacheSessaoSegura(): void {
   cacheMemoria.clear()

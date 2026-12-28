@@ -49,7 +49,7 @@ ativo; o que é app entra no próximo deploy aprovado.
   código. Só a chave publishable (`sb_publishable_...`, pública por
   desenho) e a chave pública VAPID em `.env.production`.
 - `vercel.json`: CSP (script só do próprio site + hash do script
-  inline do tema; connect só Supabase + Frankfurter; fontes do Google;
+  inline do tema; connect só Supabase + Frankfurter; fontes só do sistema (Google Fonts removido em 2026-12-28);
   `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy`, `X-Frame-Options: DENY`, HSTS e
   `Permissions-Policy`. `/sw.js` com `max-age=0, must-revalidate`
@@ -155,3 +155,18 @@ ativo; o que é app entra no próximo deploy aprovado.
   titular em Configurações → Conectar IA (vale para IA de qualquer membro).
 - Chave MCP colada em chat: não revogada nesta auditoria por ordem do
   dono; recomendação continua revogar e gerar outra, ou usar OAuth.
+
+
+## Atualização 2026-12-28: acesso offline seguro
+
+Autorização offline de 30 dias no armazenamento seguro (Keystore no
+Android), sem guardar senha, vinculada a usuário/dono/família e ao nível
+de MFA já concluído; MFA pendente nunca é contornado. Logout, expiração,
+revogação ao reconectar e troca de usuário apagam sessão, autorização e
+cópia financeira local. Ações sensíveis exigem internet e sessão real.
+Biometria/PIN opt-in nunca é contornada offline. Android:
+`allowBackup=false`, cleartext desligado, `debuggable=false` e
+privacidade em recentes (Android 13+) sem `FLAG_SECURE`. Dexie não é
+cifrado campo a campo — sandbox + criptografia do aparelho + Keystore
+para sessão/autorização; aparelho desbloqueado/root continua risco.
+Detalhe completo em `docs/offline-seguro.md`.

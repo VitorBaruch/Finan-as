@@ -17,6 +17,7 @@ import ConsultorCard from '../components/ConsultorCard'
 import { MeuConsultorProCard } from './consultor/MeuConsultorPro'
 import SegurancaCard from '../components/SegurancaCard'
 import BiometriaCard from '../components/BiometriaCard'
+import UsoSemInternetCard from '../components/UsoSemInternetCard'
 import NotificacoesBancoCard from '../components/NotificacoesBancoCard'
 import ConectarIaCard from '../components/ConectarIaCard'
 import RevisaoDadosCard from '../components/RevisaoDadosCard'
@@ -38,6 +39,8 @@ import {
   valorEstadoCard,
 } from '../domain/cardsRecolhiveis'
 import { useModoSimples } from '../components/useModoSimples'
+import { AvisoNuvemOffline } from '../components/EstadoOffline'
+import { useRede } from '../components/estadoOfflineUtil'
 import {
   buscarItensConfiguracoes,
   grupoDoItem,
@@ -49,6 +52,7 @@ import {
 } from '../domain/configuracoesIndice'
 
 function CotacoesCard() {
+  const online = useRede()
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const cotacoes = useLiveQuery(() => db.cotacoes.toArray(), [])
   const [valores, setValores] = useState<Partial<Record<Moeda, string>>>({})
@@ -99,6 +103,7 @@ function CotacoesCard() {
 
   return (
     <CardRecolhivel id="cotacoes">
+      <AvisoNuvemOffline oQue="a cotação online" retratoEm={cotacoes?.[0] ? new Date(cotacoes[0].atualizadoEm).getTime() : null} />
       <p className="mb-3 text-sm text-ink-secondary">
         Quanto vale 1 unidade dessa moeda em Reais — usado pra converter contas em moeda estrangeira nos totais
         consolidados (Dashboard, Indicadores, Patrimônio). "Atualizar" busca a cotação do dia numa fonte pública
@@ -119,7 +124,7 @@ function CotacoesCard() {
                 <Button variant="secondary" onClick={() => salvarManual(moeda)}>
                   Salvar
                 </Button>
-                <Button onClick={() => atualizarOnline(moeda)} disabled={carregando === moeda}>
+                <Button onClick={() => atualizarOnline(moeda)} disabled={carregando === moeda || !online}>
                   {carregando === moeda ? 'Buscando...' : 'Atualizar'}
                 </Button>
               </div>
@@ -593,6 +598,9 @@ export default function Configuracoes() {
         >
           <ItemConfig id="seguranca" destacado={destacado === 'seguranca'}>
             <SegurancaCard />
+          </ItemConfig>
+          <ItemConfig id="uso-sem-internet" destacado={destacado === 'uso-sem-internet'}>
+            <UsoSemInternetCard />
           </ItemConfig>
           <ItemConfig id="biometria" destacado={destacado === 'biometria'}>
             <BiometriaCard />

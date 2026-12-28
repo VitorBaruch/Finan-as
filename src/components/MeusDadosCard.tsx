@@ -4,10 +4,13 @@ import { useAuthNuvem } from '../cloud/AuthContext'
 import { supabase } from '../cloud/supabaseClient'
 import { baixarBackup, limparTodosOsDados, montarBackup } from '../db/backup'
 import { exportarPlanilhaCompleta } from '../domain/exportarPlanilha'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { useRede } from './estadoOfflineUtil'
 
 /** Exportar meus dados + excluir minha conta (LGPD/prontidão pública). */
 export default function MeusDadosCard() {
-  const { usuario, sair } = useAuthNuvem()
+  const { usuario, sair, exigirOnline } = useAuthNuvem()
+  const online = useRede()
   const [confirmacao, setConfirmacao] = useState('')
   const [entendi, setEntendi] = useState(false)
   const [excluindo, setExcluindo] = useState(false)
@@ -15,18 +18,20 @@ export default function MeusDadosCard() {
   const [msg, setMsg] = useState<string | null>(null)
 
   async function exportarJson() {
+    try { exigirOnline('exportar seus dados') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
     baixarBackup(await montarBackup())
     setMsg('Arquivo com seus dados baixado.')
   }
 
   async function excluir() {
     if (!supabase || !usuario) return
+    try { exigirOnline('excluir sua conta') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
     setExcluindo(true); setErro(null)
     try {
       const { error } = await supabase.rpc('excluir_minha_conta', { p_confirmacao: confirmacao.trim() })
       if (error) throw new Error(error.message)
       await limparTodosOsDados().catch(() => undefined)
-      await sair().catch(() => undefined)
+      await sair(true).catch(() => undefined)
       window.location.reload()
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível excluir agora.')
@@ -42,9 +47,10 @@ export default function MeusDadosCard() {
         apaga login e dados sincronizados no servidor e os dados deste aparelho. Não tem volta —
         baixe a cópia antes. Cópias de segurança do servidor saem no ciclo de retenção.
       </p>
+      <AvisoNuvemOffline oQue="exportar ou excluir a conta" />
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => void exportarJson()}>Exportar meus dados (JSON)</Button>
-        <Button variant="secondary" onClick={() => void exportarPlanilhaCompleta()}>Exportar planilha</Button>
+        <Button variant="secondary" disabled={!online} onClick={() => void exportarJson()}>Exportar meus dados (JSON)</Button>
+        <Button variant="secondary" disabled={!online} onClick={() => { try { exigirOnline('exportar seus dados'); void exportarPlanilhaCompleta() } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.') } }}>Exportar planilha</Button>
       </div>
       {msg && <p className="mt-2 text-sm text-emerald-600">{msg}</p>}
       {usuario && (
@@ -61,7 +67,7 @@ export default function MeusDadosCard() {
             Entendi que apaga tudo e não dá para desfazer.
           </label>
           {erro && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{erro}</p>}
-          <Button variant="danger" className="mt-3" disabled={!entendi || confirmacao.trim().toUpperCase() !== 'EXCLUIR' || excluindo} onClick={() => void excluir()}>
+          <Button variant="danger" className="mt-3" disabled={!online || !entendi || confirmacao.trim().toUpperCase() !== 'EXCLUIR' || excluindo} onClick={() => void excluir()}>
             {excluindo ? 'Excluindo…' : 'Excluir minha conta e meus dados'}
           </Button>
         </div>

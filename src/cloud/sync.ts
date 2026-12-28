@@ -31,6 +31,14 @@ import {
   resolverReferenciasConta,
 } from './contasMescla'
 import {
+  coalescerOperacao,
+  novaOperacaoOutbox,
+  processarOutbox,
+  type LojaOutbox,
+  type OperacaoOutboxTipo,
+} from './outbox'
+import { ehErroDeRede, estaOnline, exigirOnlineParaAcaoSensivel } from './offline'
+import {
   aplicarLimpezaLocal,
   deveAplicarLimpeza,
   gravarLimpezaAplicada,
@@ -42,9 +50,11 @@ import {
 /**
  * Sincronização Dexie <-> Supabase. Estratégia completa em docs/sincronizacao.md.
  * Resumo: o Dexie continua sendo a fonte que as telas leem (app funciona
- * offline/sem login). Ao logar, baixamos tudo da nuvem e mesclamos
- * (nuvem vence em id igual; linhas só locais sobem). Depois disso, hooks do
- * Dexie enfileiram cada criar/editar/excluir para upsert/delete na nuvem.
+ * offline/sem login). Ao logar, primeiro sobe a outbox durável (edições
+ * feitas offline), depois baixamos tudo da nuvem e mesclamos (nuvem vence
+ * em id igual sem pendência local; linhas só locais sobem). Hooks do Dexie
+ * gravam cada criar/editar/excluir na outbox (tabela syncOutbox), que
+ * sobrevive fechar o app e drena com retry/backoff ao reconectar.
  *
  * Família: se o usuário faz parte de uma família, os dados baixados e
  * enviados são os do dono da família (user_id dele), com o acesso do
@@ -57,7 +67,7 @@ import {
  * reflete o resultado: sucesso posterior limpa o erro.
  */
 
-export type EstadoSync = 'local' | 'sincronizando' | 'sincronizado' | 'erro'
+export type EstadoSync = 'local' | 'sincronizando' | 'sincronizado' | 'erro' | 'offline'
 
 let estado: EstadoSync = 'local'
 let ultimoErro: string | null = null
@@ -67,8 +77,23 @@ export function assinarEstadoSync(fn: () => void): () => void {
   ouvintes.add(fn)
   return () => ouvintes.delete(fn)
 }
-export function lerEstadoSync(): { estado: EstadoSync; ultimoErro: string | null } {
-  return { estado, ultimoErro }
+export interface EstadoSyncCompleto {
+  estado: EstadoSync
+  ultimoErro: string | null
+  /** Alterações locais aguardando subir (outbox durável). */
+  pendencias: number
+  ultimaAtualizacao: number | null
+  online: boolean
+}
+
+export function lerEstadoSync(): EstadoSyncCompleto {
+  return {
+    estado,
+    ultimoErro,
+    pendencias: pendenciasOutbox,
+    ultimaAtualizacao,
+    online: estaOnline(),
+  }
 }
 function definirEstado(novo: EstadoSync, erro: string | null = null) {
   estado = novo
@@ -96,6 +121,14 @@ export function lerFamiliaAtual(): MinhaFamilia | null {
   return familiaAtual
 }
 
+export function lerDonoAtual(): string | null {
+  return donoEfetivo()
+}
+
+export function lerUsuarioSync(): string | null {
+  return usuarioAtual
+}
+
 export function lerUltimaAtualizacao(): number | null {
   return ultimaAtualizacao
 }
@@ -114,11 +147,15 @@ export async function atualizarFamiliaAtual(): Promise<MinhaFamilia | null> {
 /** Evita que o download da nuvem (escrita no Dexie) dispare upload de volta. */
 let aplicandoRemoto = false
 let hooksInstalados = false
-/** Fila serial: garante ordem (ex.: categoria criada antes do lançamento que a usa). */
-let fila: Promise<void> = Promise.resolve()
-/** Tarefas enfileiradas ainda não concluídas. */
-let pendentes = 0
-/** Falhas por chave (`tabela:id`); sucesso da mesma chave limpa a falha. */
+/** Só tenta rede com sessão real online; no acesso offline, só enfileira. */
+let syncOnlinePermitido = false
+/** Alterações aguardando na outbox durável (contagem para a tela). */
+let pendenciasOutbox = 0
+/** Processamento da outbox em andamento (serial, sem duplicar envio). */
+let drenandoOutbox: Promise<boolean> | null = null
+let timerRetry: ReturnType<typeof setTimeout> | null = null
+let ouvintesRedeInstalados = false
+/** Falhas por tabela no download; sucesso posterior limpa. */
 const falhas = new Map<string, string>()
 /** Ajustes automáticos de referência órfã feitos nesta sessão (registro). */
 const ajustesSync: string[] = []
@@ -138,10 +175,12 @@ function tabelaLocal(tabela: TabelaNuvem): Table<Record<string, unknown>, number
   return (db as unknown as Record<string, Table<Record<string, unknown>, number>>)[TABELA_LOCAL[tabela]]
 }
 
-/** Recalcula o estado a partir das falhas e da fila — nunca fica vermelho para sempre. */
+/** Recalcula o estado: offline/pendente nunca vira erro vermelho eterno. */
 function atualizarEstado() {
   if (!usuarioAtual) return
-  if (pendentes > 0) {
+  if (!estaOnline() || !syncOnlinePermitido) {
+    definirEstado('offline')
+  } else if (drenandoOutbox || pendenciasOutbox > 0) {
     definirEstado('sincronizando')
   } else if (falhas.size > 0) {
     definirEstado('erro', [...falhas.values()][0])
@@ -150,20 +189,157 @@ function atualizarEstado() {
   }
 }
 
-function enfileirar(tarefa: () => Promise<void>, chave: string) {
-  pendentes += 1
-  atualizarEstado()
-  fila = fila.then(async () => {
-    try {
-      await tarefa()
-      falhas.delete(chave)
-    } catch (e) {
-      falhas.set(chave, e instanceof Error ? e.message : String(e))
-    } finally {
-      pendentes -= 1
-      atualizarEstado()
+async function atualizarContagemOutbox(): Promise<number> {
+  const dono = donoEfetivo()
+  try {
+    pendenciasOutbox = dono
+      ? await db.syncOutbox.where('donoId').equals(dono).count()
+      : await db.syncOutbox.count()
+  } catch {
+    pendenciasOutbox = 0
+  }
+  return pendenciasOutbox
+}
+
+export async function contarPendenciasOutbox(donoId?: string | null): Promise<number> {
+  try {
+    return donoId
+      ? await db.syncOutbox.where('donoId').equals(donoId).count()
+      : await db.syncOutbox.count()
+  } catch {
+    return 0
+  }
+}
+
+const lojaOutboxDexie: LojaOutbox = {
+  listar: (donoId) => db.syncOutbox.where('donoId').equals(donoId).toArray(),
+  remover: async (id) => { await db.syncOutbox.delete(id) },
+  atualizar: async (id, mudancas) => { await db.syncOutbox.update(id, mudancas) },
+}
+
+/**
+ * Grava (ou coalesce) a operação na outbox durável. É o único caminho
+ * de escrita local -> nuvem: hooks, linhas só locais do download e
+ * reenvios de referência passam por aqui.
+ */
+async function enfileirarOutbox(
+  tabela: TabelaNuvem,
+  registroId: number,
+  operacao: OperacaoOutboxTipo,
+): Promise<void> {
+  const dono = donoEfetivo()
+  if (!usuarioAtual || !dono) return
+  if (!podeEscrever(familiaAtual)) return // 'só vê' não escreve, nem offline
+  const nova = novaOperacaoOutbox({
+    donoId: dono,
+    usuarioId: usuarioAtual,
+    tabela,
+    registroId,
+    operacao,
+  })
+  await db.transaction('rw', db.syncOutbox, async () => {
+    const existente = await db.syncOutbox.where('chave').equals(nova.chave).first()
+    if (existente?.id != null) {
+      await db.syncOutbox.put({ ...coalescerOperacao(existente, nova), id: existente.id })
+    } else {
+      await db.syncOutbox.add(nova)
     }
   })
+  await atualizarContagemOutbox()
+  atualizarEstado()
+  agendarDrenagem(0)
+}
+
+function agendarDrenagem(atrasoMs: number) {
+  if (typeof window === 'undefined') return
+  if (timerRetry) clearTimeout(timerRetry)
+  timerRetry = setTimeout(() => { void drenarOutbox() }, Math.max(0, atrasoMs))
+}
+
+/**
+ * Sobe a outbox do dono atual. Retorna true se drenou tudo. Sem rede ou
+ * sem sessão real (acesso offline), não tenta: a fila fica gravada.
+ */
+export async function drenarOutbox(opcoes: { forcar?: boolean } = {}): Promise<boolean> {
+  const dono = donoEfetivo()
+  if (!supabase || !dono || !usuarioAtual) return false
+  if (!syncOnlinePermitido || !estaOnline()) {
+    await atualizarContagemOutbox()
+    atualizarEstado()
+    return pendenciasOutbox === 0
+  }
+  if (drenandoOutbox) return drenandoOutbox
+  drenandoOutbox = (async () => {
+    atualizarEstado()
+    try {
+      const resultado = await processarOutbox(lojaOutboxDexie, dono, async (operacao) => {
+        if (operacao.operacao === 'delete') {
+          await excluirLinha(operacao.tabela, operacao.registroId)
+        } else {
+          await enviarLinha(operacao.tabela, operacao.registroId)
+        }
+      }, { forcar: opcoes.forcar })
+      await atualizarContagemOutbox()
+      if (resultado.restantes > 0 && resultado.proximaTentativaEm) {
+        agendarDrenagem(resultado.proximaTentativaEm - Date.now())
+      }
+      if (resultado.erro && !ehErroDeRede(new Error(resultado.erro))) {
+        falhas.set('outbox', resultado.erro)
+      } else {
+        falhas.delete('outbox')
+      }
+      return resultado.restantes === 0
+    } finally {
+      drenandoOutbox = null
+      atualizarEstado()
+    }
+  })()
+  return drenandoOutbox
+}
+
+/** Ids com alteração local pendente, por tabela: download não sobrescreve. */
+async function pendentesPorTabela(dono: string): Promise<Map<TabelaNuvem, Set<number>>> {
+  const mapa = new Map<TabelaNuvem, Set<number>>()
+  try {
+    for (const op of await db.syncOutbox.where('donoId').equals(dono).toArray()) {
+      if (!mapa.has(op.tabela)) mapa.set(op.tabela, new Set())
+      mapa.get(op.tabela)!.add(op.registroId)
+    }
+  } catch { /* sem outbox legível, segue o download normal */ }
+  return mapa
+}
+
+/** Reconectar/focar/retomar tenta drenar; sair da rede mostra offline. */
+function instalarOuvintesRede() {
+  if (ouvintesRedeInstalados || typeof window === 'undefined') return
+  ouvintesRedeInstalados = true
+  window.addEventListener('online', () => {
+    atualizarEstado()
+    agendarDrenagem(0)
+  })
+  window.addEventListener('offline', () => atualizarEstado())
+  window.addEventListener('focus', () => agendarDrenagem(0))
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') agendarDrenagem(0)
+  })
+}
+
+function chaveUltimaSync(dono: string): string {
+  return `financas:ultima-sync:${dono}`
+}
+
+function gravarUltimaAtualizacao(dono: string, quando: number) {
+  ultimaAtualizacao = quando
+  try { localStorage.setItem(chaveUltimaSync(dono), String(quando)) } catch { /* indicador é extra */ }
+}
+
+function lerUltimaAtualizacaoGravada(dono: string): number | null {
+  try {
+    const bruto = Number(localStorage.getItem(chaveUltimaSync(dono)))
+    return Number.isFinite(bruto) && bruto > 0 ? bruto : null
+  } catch {
+    return null
+  }
 }
 
 /** Quem referencia o id de cada tabela (para remap/merge sem quebrar FKs locais). */
@@ -245,9 +421,22 @@ async function remapLinha(
     aplicandoRemoto = false
   }
   const afetadas = await atualizarReferencias(tabela, idAntigo, novo)
+  // A operação pendente acompanha o id novo (senão subiria o id velho).
+  const dono = donoEfetivo()
+  if (dono) {
+    try {
+      const ops = await db.syncOutbox.where('donoId').equals(dono).toArray()
+      for (const op of ops) {
+        if (op.tabela === tabela && op.registroId === idAntigo && op.id != null) {
+          await db.syncOutbox.delete(op.id)
+          await enfileirarOutbox(tabela, novo, op.operacao)
+        }
+      }
+    } catch { /* outbox ilegível: o envio atual continua */ }
+  }
   if (opcoes.enfileirarAfetadas !== false) {
     for (const afetada of afetadas) {
-      enfileirar(() => enviarLinha(afetada.tabela, afetada.id), `${afetada.tabela}:${afetada.id}`)
+      await enfileirarOutbox(afetada.tabela, afetada.id, 'upsert')
     }
   }
   return novo
@@ -452,18 +641,18 @@ function instalarHooks() {
       }
       this.onsuccess = (id) => {
         const idNum = typeof id === 'number' ? id : (obj as { id?: number }).id
-        if (idNum != null) enfileirar(() => enviarLinha(tabela, idNum), `${tabela}:${idNum}`)
+        if (idNum != null) void enfileirarOutbox(tabela, idNum, 'upsert')
       }
     })
     local.hook('updating', function (_mods, primKey) {
       if (aplicandoRemoto || !usuarioAtual) return
       const id = primKey as number
-      this.onsuccess = () => enfileirar(() => enviarLinha(tabela, id), `${tabela}:${id}`)
+      this.onsuccess = () => { void enfileirarOutbox(tabela, id, 'upsert') }
     })
     local.hook('deleting', function (primKey) {
       if (aplicandoRemoto || !usuarioAtual) return
       const id = primKey as number
-      this.onsuccess = () => enfileirar(() => excluirLinha(tabela, id), `${tabela}:excluir:${id}`)
+      this.onsuccess = () => { void enfileirarOutbox(tabela, id, 'delete') }
     })
   }
 }
@@ -571,6 +760,7 @@ async function verificarEAplicarLimpeza(dono: string): Promise<void> {
  * só sai manualmente, uma a uma (regra do Vitor).
  */
 export async function comecarDoZero(): Promise<void> {
+  exigirOnlineParaAcaoSensivel('começar do zero')
   const dono = donoEfetivo()
   if (!supabase || !dono) throw new Error('Entre na sua conta para começar do zero.')
   if (!podeEscrever(familiaAtual)) {
@@ -663,31 +853,38 @@ function paraLocalComTitularResolvido(
 }
 
 /**
- * Baixa os dados (seus ou da família) e mescla com o local:
- * - linha que existe nos dois (mesmo id): a da nuvem vence;
- * - linha só na nuvem: entra no Dexie;
- * - linha só local: sobe para a nuvem (seed de categorias/contas/regras
- *   que já existe na nuvem é fundido, não duplicado).
- * Convidado que já tinha dados próprios neste aparelho: linha local com
- * id igual ao de uma linha da família, mas conteúdo diferente, ganha id
- * novo e sobe como linha nova — nada é apagado em silêncio.
- * Quem é 'só vê' só baixa. Erro numa tabela não bloqueia as demais.
+ * Sincronização completa ao entrar/reconectar:
+ * 1. sobe a outbox durável (edições/exclusões feitas offline) — se não
+ *    drenar, NÃO baixa por cima: a edição local fica intacta e o erro
+ *    aparece, com retry agendado;
+ * 2. baixa e mescla (nuvem vence em id igual sem pendência local;
+ *    linha com pendência nunca é sobrescrita nem apagada pelo download);
+ * 3. linha só local sobe pela outbox (seed que já existe na nuvem é
+ *    fundido, não duplicado).
+ * Convidado que já tinha dados próprios: linha local com id igual ao de
+ * uma linha da família, mas conteúdo diferente, ganha id novo e sobe
+ * como linha nova. Quem é 'só vê' só baixa e não enfileira escrita.
  * Retorna quantas linhas vieram da nuvem.
  */
 export async function sincronizarInicial(userId: string): Promise<number> {
   if (!supabase) return 0
+  if (!estaOnline()) throw new Error('Sem internet: usando os dados guardados neste aparelho.')
   instalarHooks()
+  instalarOuvintesRede()
   usuarioAtual = userId
+  syncOnlinePermitido = false // durante o sync completo, hooks só enfileiram
   falhas.clear()
   definirEstado('sincronizando')
   let familiaConfirmada = true
   try {
     familiaAtual = await buscarMinhaFamilia()
-  } catch {
+  } catch (e) {
+    if (ehErroDeRede(e)) throw e
     familiaAtual = null // servidor sem a família ainda: uso individual
     familiaConfirmada = false
   }
   const dono = donoDosDados(userId, familiaAtual)
+  ultimaAtualizacao = lerUltimaAtualizacaoGravada(dono)
   // Saiu/foi removido da família (ou trocou de login/família): a cópia
   // local era do espaço de outra pessoa. Sem limpar, ela continuava
   // visível e ainda subia como dado próprio no próximo sync.
@@ -702,11 +899,35 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     try {
       for (const tabela of ORDEM_TABELAS) await tabelaLocal(tabela).clear()
       await db.anexos.clear()
+      await db.cacheNuvem.clear()
+      // Pendência do espaço antigo não sobe para o espaço novo.
+      if (donoAnterior) await db.syncOutbox.where('donoId').equals(donoAnterior).delete()
     } finally {
       aplicandoRemoto = false
     }
     idsConhecidos.clear()
   }
+  // Operação de outro dono (troca de usuário/família) nunca sobe aqui.
+  try {
+    const outras = (await db.syncOutbox.toArray()).filter((op) => op.donoId !== dono)
+    if (outras.length > 0 && donoAnterior !== dono) {
+      await db.syncOutbox.bulkDelete(outras.map((op) => op.id!).filter(Boolean))
+    }
+  } catch { /* segue */ }
+
+  // 1) Outbox primeiro: edição offline sobe antes de qualquer download.
+  syncOnlinePermitido = true
+  const drenou = await drenarOutbox({ forcar: true })
+  if (!drenou) {
+    syncOnlinePermitido = true
+    atualizarEstado()
+    throw new Error(
+      falhas.get('outbox') ??
+        'Há alterações aguardando para subir; o download espera para não sobrescrever o que você editou offline.',
+    )
+  }
+  syncOnlinePermitido = false
+
   // Marca de limpeza antes de mesclar/subir: dado financeiro antigo
   // só-local não pode ressuscitar depois de um "começar do zero".
   await verificarEAplicarLimpeza(dono)
@@ -722,10 +943,12 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     baixadas += remotas.length
     const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
     idsConhecidos.set(tabela, new Set(idsRemotos))
+    const pendentes = (await pendentesPorTabela(dono)).get(tabela) ?? new Set<number>()
 
     if (souConvidado && tabela !== 'categorias' && tabela !== 'contas') {
       const remotaPorId = new Map(remotas.map((r) => [Number(r.id), r]))
       for (const local of await tabelaLocal(tabela).toArray()) {
+        if (pendentes.has(Number(local.id))) continue
         const remota = remotaPorId.get(Number(local.id))
         if (remota && linhasDivergem(paraRemoto(tabela, local, dono), remota)) {
           await remapLinha(tabela, Number(local.id), { enfileirarAfetadas: false })
@@ -738,8 +961,9 @@ export async function sincronizarInicial(userId: string): Promise<number> {
 
     aplicandoRemoto = true
     try {
-      if (remotas.length > 0) {
-        await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
+      const paraAplicar = remotas.filter((r) => !pendentes.has(Number(r.id)))
+      if (paraAplicar.length > 0) {
+        await tabelaLocal(tabela).bulkPut(paraAplicar.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
       }
     } finally {
       aplicandoRemoto = false
@@ -750,51 +974,90 @@ export async function sincronizarInicial(userId: string): Promise<number> {
     }
     if (podeEscrever(familiaAtual)) {
       for (const linha of soLocais) {
-        const id = Number(linha.id)
-        enfileirar(() => enviarLinha(tabela, id), `${tabela}:${id}`)
+        await enfileirarOutbox(tabela, Number(linha.id), 'upsert')
       }
     }
   })
   for (const falha of falhasTabelas) falhas.set(`tabela:${falha.item}`, falha.erro)
 
-  // Espera a fila drenar, incluindo reenvios enfileirados por remaps.
-  while (pendentes > 0) await fila
+  // Sobe o que era só local (e reenvios de remap), ainda pela outbox.
+  syncOnlinePermitido = true
+  const drenouFinal = await drenarOutbox({ forcar: true })
   try {
     localStorage.setItem('financas:dono-dos-dados', dono)
   } catch {
     // marcador é proteção extra; sem ele, o sync continua igual
   }
-  ultimaAtualizacao = Date.now()
+  if (falhasTabelas.length === 0 && drenouFinal) {
+    gravarUltimaAtualizacao(dono, Date.now())
+  }
   atualizarEstado()
   assinarTempoReal(dono)
   instalarAtualizacaoAutomatica()
+  if (falhasTabelas.length > 0) {
+    throw new Error(falhasTabelas[0].erro)
+  }
+  if (!drenouFinal) {
+    throw new Error(falhas.get('outbox') ?? 'Há alterações aguardando para subir.')
+  }
   return baixadas
 }
 
 /**
- * Recarrega da nuvem sem subir nada (reserva do tempo real: ao focar a
- * aba e a cada minuto). Linha que sumiu da nuvem some do aparelho só se
- * já era conhecida da nuvem; linha nova local ainda não enviada fica.
+ * Acesso offline: abre a cópia local já sincronizada, sem rede e sem
+ * sessão real. Hooks continuam gravando na outbox (quem pode escrever);
+ * nada tenta a rede até o AuthContext retomar a sessão online.
+ */
+export async function ativarModoOffline(opcoes: {
+  usuarioId: string
+  donoId: string
+  familia: MinhaFamilia | null
+  ultimaSincronizacaoEm: number | null
+}): Promise<void> {
+  instalarHooks()
+  instalarOuvintesRede()
+  usuarioAtual = opcoes.usuarioId
+  familiaAtual = opcoes.familia
+  syncOnlinePermitido = false
+  ultimaAtualizacao = opcoes.ultimaSincronizacaoEm ?? lerUltimaAtualizacaoGravada(opcoes.donoId)
+  if (canalTempoReal && supabase) void supabase.removeChannel(canalTempoReal)
+  canalTempoReal = null
+  await atualizarContagemOutbox()
+  definirEstado('offline')
+}
+
+/**
+ * Recarrega da nuvem (reserva do tempo real: ao focar e a cada minuto).
+ * Antes drena a outbox; com pendência restante, não baixa por cima.
+ * Linha que sumiu da nuvem some do aparelho só se já era conhecida e
+ * não tem edição local pendente.
  */
 export async function atualizarDaNuvem(): Promise<void> {
   const dono = donoEfetivo()
-  if (!supabase || !dono || atualizandoDaNuvem || pendentes > 0) return
+  if (!supabase || !dono || atualizandoDaNuvem || !syncOnlinePermitido || !estaOnline()) return
+  if ((await contarPendenciasOutbox(dono)) > 0) {
+    const drenou = await drenarOutbox()
+    if (!drenou) return
+  }
   atualizandoDaNuvem = true
   try {
     await verificarEAplicarLimpeza(dono)
     await verificarEAplicarMigracoesTitular(dono)
     await verificarEAplicarMesclasContas(dono)
-    await processarIsolado(ORDEM_TABELAS, async (tabela) => {
+    const pendentes = await pendentesPorTabela(dono)
+    const { falhas: falhasTabelas } = await processarIsolado(ORDEM_TABELAS, async (tabela) => {
       const remotas = await baixarPaginado<Record<string, unknown>>((de, ate) =>
         supabase!.from(tabela).select('*').eq('user_id', dono).order('id').range(de, ate),
       ).catch((e: Error) => { throw new Error(`${tabela}: ${e.message}`) })
       const idsRemotos = new Set(remotas.map((r) => Number(r.id)))
       const conhecidos = idsConhecidos.get(tabela) ?? new Set<number>()
-      const sumiram = [...conhecidos].filter((id) => !idsRemotos.has(id))
+      const pendentesTabela = pendentes.get(tabela) ?? new Set<number>()
+      const sumiram = [...conhecidos].filter((id) => !idsRemotos.has(id) && !pendentesTabela.has(id))
       aplicandoRemoto = true
       try {
-        if (remotas.length > 0) {
-          await tabelaLocal(tabela).bulkPut(remotas.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
+        const paraAplicar = remotas.filter((r) => !pendentesTabela.has(Number(r.id)))
+        if (paraAplicar.length > 0) {
+          await tabelaLocal(tabela).bulkPut(paraAplicar.map((r) => paraLocalComTitularResolvido(tabela, r, dono)))
         }
         if (sumiram.length > 0) await tabelaLocal(tabela).bulkDelete(sumiram)
       } finally {
@@ -802,7 +1065,12 @@ export async function atualizarDaNuvem(): Promise<void> {
       }
       idsConhecidos.set(tabela, idsRemotos)
     })
-    ultimaAtualizacao = Date.now()
+    for (const falha of falhasTabelas) falhas.set(`tabela:${falha.item}`, falha.erro)
+    if (falhasTabelas.length === 0) {
+      for (const chave of [...falhas.keys()]) if (chave.startsWith('tabela:')) falhas.delete(chave)
+      gravarUltimaAtualizacao(dono, Date.now())
+    }
+    atualizarEstado()
     ouvintes.forEach((fn) => fn())
   } finally {
     atualizandoDaNuvem = false
@@ -830,6 +1098,12 @@ async function aplicarEventoTempoReal(
   tabela: TabelaNuvem,
   evento: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> },
 ) {
+  const dono = donoEfetivo()
+  const idEvento = Number(evento.eventType === 'DELETE' ? evento.old?.id : evento.new?.id)
+  if (dono && Number.isFinite(idEvento)) {
+    const pendentes = (await pendentesPorTabela(dono)).get(tabela)
+    if (pendentes?.has(idEvento)) return // edição local pendente vence até subir
+  }
   aplicandoRemoto = true
   try {
     if (evento.eventType === 'DELETE') {
@@ -845,7 +1119,7 @@ async function aplicarEventoTempoReal(
   } finally {
     aplicandoRemoto = false
   }
-  ultimaAtualizacao = Date.now()
+  if (dono) gravarUltimaAtualizacao(dono, Date.now())
   ouvintes.forEach((fn) => fn())
 }
 
@@ -867,11 +1141,15 @@ export async function reiniciarSync(userId: string): Promise<number> {
   return sincronizarInicial(userId)
 }
 
-/** Para de sincronizar (logout). Os dados locais permanecem no aparelho. */
+/** Para de sincronizar (logout/troca). Quem chama apaga os dados locais. */
 export function pararSync() {
   usuarioAtual = null
   familiaAtual = null
+  syncOnlinePermitido = false
   ultimaAtualizacao = null
+  pendenciasOutbox = 0
+  if (timerRetry) clearTimeout(timerRetry)
+  timerRetry = null
   idsConhecidos.clear()
   if (supabase && canalTempoReal) void supabase.removeChannel(canalTempoReal)
   canalTempoReal = null

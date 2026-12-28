@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { exigirOnlineParaAcaoSensivel } from './offline'
 
 /**
  * Família: esposa, mãe, filho (ou qualquer pessoa) com login próprio
@@ -222,6 +223,7 @@ export async function criarConvite(opcoes: {
   relacao: string
   nomeDono: string
 }): Promise<{ expiraEm: string }> {
+  exigirOnlineParaAcaoSensivel('convidar para a família')
   const resultado = await rpc<{ expira_em: string }>('familia_criar_convite', {
     p_codigo: opcoes.codigo,
     p_acesso: opcoes.acesso,
@@ -233,6 +235,7 @@ export async function criarConvite(opcoes: {
 }
 
 export async function entrarNaFamilia(codigo: string, nome: string): Promise<MinhaFamilia | null> {
+  exigirOnlineParaAcaoSensivel('entrar na família')
   return converter(
     await rpc<FamiliaBruta | null>('familia_entrar', { p_codigo: normalizarCodigo(codigo), p_nome: nome }),
   )
@@ -242,6 +245,7 @@ export async function atualizarMembro(
   userId: string,
   mudancas: { acesso?: Exclude<AcessoFamilia, 'dono'>; nome?: string; relacao?: string },
 ): Promise<MinhaFamilia | null> {
+  exigirOnlineParaAcaoSensivel('mudar o acesso na família')
   return converter(
     await rpc<FamiliaBruta | null>('familia_atualizar_membro', {
       p_user_id: userId,
@@ -253,10 +257,12 @@ export async function atualizarMembro(
 }
 
 export async function removerMembro(userId: string): Promise<MinhaFamilia | null> {
+  exigirOnlineParaAcaoSensivel('remover alguém da família')
   return converter(await rpc<FamiliaBruta | null>('familia_remover_membro', { p_user_id: userId }))
 }
 
 export async function cancelarConvite(): Promise<MinhaFamilia | null> {
+  exigirOnlineParaAcaoSensivel('cancelar o convite da família')
   return converter(await rpc<FamiliaBruta | null>('familia_cancelar_convite'))
 }
 

@@ -18,6 +18,7 @@ import { ApresentacaoAutomatica, abrirApresentacao } from './Apresentacao'
 import { TourGuiado, abrirTour } from './TourGuiado'
 import { PedidoAceite } from './PedidoAceite'
 import { useModoSimples } from './useModoSimples'
+import { FaixaOffline } from './EstadoOffline'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -455,7 +456,7 @@ export function Layout() {
     }
   })
   const location = useLocation()
-  const { configurada, usuario, carregando } = useAuthNuvem()
+  const { configurada, usuario, carregando, bloqueioOffline, limparBloqueioOffline } = useAuthNuvem()
 
   useEffect(() => {
     setMenuAberto(false)
@@ -661,10 +662,15 @@ export function Layout() {
   // Porta de entrada (padrão antigo): deslogado vê o card de login, sem menu.
   // Termos/Privacidade abrem direto; modo local é opção discreta e lembrada.
   const paginaPublica = location.pathname === '/termos' || location.pathname === '/privacidade'
-  if (configurada && !carregando && !usuario && !modoLocal && !paginaPublica) {
+  // Bloqueio offline (expiração/revogação): a cópia sincronizada já foi
+  // apagada e o modo local antigo não reabre nada sem escolha nova.
+  const modoLocalEfetivo = modoLocal && !bloqueioOffline
+  if (configurada && !carregando && !usuario && !modoLocalEfetivo && !paginaPublica) {
     return (
       <TelaLogin
+        avisoInicial={bloqueioOffline}
         onModoLocal={() => {
+          limparBloqueioOffline()
           try {
             localStorage.setItem(CHAVE_MODO_LOCAL, '1')
           } catch {
@@ -675,7 +681,7 @@ export function Layout() {
       />
     )
   }
-  if (configurada && carregando && !usuario && !modoLocal && !paginaPublica) {
+  if (configurada && carregando && !usuario && !modoLocalEfetivo && !paginaPublica) {
     return (
       <div className="grid min-h-dvh place-items-center px-4">
         <p className="text-sm text-ink-secondary">Carregando…</p>
@@ -758,6 +764,7 @@ export function Layout() {
 
       <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
         <div className="mx-auto max-w-6xl min-w-0">
+          <FaixaOffline />
           <PedidoAceite />
           <Outlet />
         </div>
@@ -774,7 +781,7 @@ export function Layout() {
         <BuscaRapida itens={itensBusca} fechar={() => { setBuscaAberta(false); devolverFoco() }} />
       )}
       {ajudaAberta && <AjudaAtalhos fechar={() => { setAjudaAberta(false); devolverFoco() }} />}
-      <ApresentacaoAutomatica modoLocal={modoLocal} />
+      <ApresentacaoAutomatica modoLocal={modoLocalEfetivo} />
       <TourGuiado />
     </div>
   )

@@ -95,6 +95,14 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     resumo: 'Senha, authenticator, checklist de proteção e aparelhos conectados.',
   },
   {
+    id: 'uso-sem-internet',
+    grupoId: 'conta-seguranca',
+    titulo: 'Uso sem internet',
+    palavrasChave: 'offline sem internet modo avião sincronizar pendências validade trava aparelho dados guardados',
+    recolhivel: true,
+    resumo: 'Abrir e usar sem internet, validade de 30 dias, pendências e última sincronização.',
+  },
+  {
     id: 'biometria',
     grupoId: 'conta-seguranca',
     titulo: 'Segurança do aparelho (biometria)',

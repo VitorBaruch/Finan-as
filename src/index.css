@@ -77,8 +77,8 @@ body {
 }
 
 /* ===== Experiência nova (Hoje/Vencimentos/Orçamento/Casal) =====
-   Fontes do protótipo aprovado: Archivo no texto, Bricolage Grotesque nos
-   títulos e números grandes. Cor com significado: verde = folga,
+   Fontes do sistema (sem Google Fonts): o app instalado abre igual sem
+   internet e sem aumentar o APK. Cor com significado: verde = folga,
    âmbar = atenção, vermelho = vencido/estourado. */
 :root {
   --c-good: #15803d;
@@ -100,16 +100,16 @@ body {
 }
 
 body {
-  font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 .font-display {
-  font-family: "Bricolage Grotesque", "Archivo", system-ui, sans-serif;
+  font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   letter-spacing: -0.01em;
 }
 
 .numero-grande {
-  font-family: "Bricolage Grotesque", "Archivo", system-ui, sans-serif;
+  font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1.02;
@@ -298,7 +298,7 @@ html[data-aparencia="colorido"] .barra-inferior .item-nav-ativo {
 .avatar-titular {
   display: inline-flex; align-items: center; justify-content: center;
   width: 2rem; height: 2rem; border-radius: 9999px;
-  font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; color: #fff;
+  font-family: ui-rounded, system-ui, sans-serif; font-weight: 800; color: #fff;
   flex-shrink: 0;
 }
 html[data-aparencia="colorido"] .avatar-titular[data-cor="0"] { background: linear-gradient(140deg, #6d28d9, #db2777); }
@@ -317,7 +317,7 @@ html[data-aparencia="essencial"] .hero-relatorio .numero-grande { color: var(--c
 html[data-aparencia="essencial"] .hero-relatorio[data-tom="good"] .numero-grande { color: var(--c-good); }
 html[data-aparencia="essencial"] .hero-relatorio[data-tom="warn"] .numero-grande { color: var(--c-warn); }
 html[data-aparencia="essencial"] .hero-relatorio[data-tom="bad"] .numero-grande { color: var(--c-bad); }
-.numero-grande { font-family: "Bricolage Grotesque", "Archivo", sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.numero-grande { font-family: ui-rounded, system-ui, sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 
 /* Gaveta do celular: desliza ao abrir/fechar; durante o arrasto o dedo manda (transition: none inline). */
 .gaveta-movel {
@@ -332,7 +332,7 @@ html[data-aparencia="essencial"] .hero-relatorio[data-tom="bad"] .numero-grande 
 
 /* ===== Aparência ROCK — cartaz de show moderno =====
    Grafite/preto profundo, laranja queimado de palco, branco osso e fio
-   cromado. Tipografia condensada forte (Oswald) em títulos e números.
+   cromado. Tipografia condensada do sistema em títulos e números.
    Significado preservado: verde = folga, âmbar = atenção, vermelho =
    vencido — o laranja é identidade, nunca substitui o vermelho de alerta. */
 html[data-aparencia="rock"] {
@@ -402,11 +402,11 @@ html[data-aparencia="rock"] body::after {
 /* Tipografia de cartaz: condensada, caixa alta nos títulos-pergunta. */
 html[data-aparencia="rock"] .font-display,
 html[data-aparencia="rock"] .numero-grande {
-  font-family: "Oswald", "Archivo", system-ui, sans-serif;
+  font-family: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; font-stretch: condensed;
   letter-spacing: 0.005em;
 }
 html[data-aparencia="rock"] .titulo-pergunta h2 {
-  font-family: "Oswald", "Archivo", system-ui, sans-serif;
+  font-family: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; font-stretch: condensed;
   text-transform: uppercase;
   letter-spacing: 0.01em;
 }

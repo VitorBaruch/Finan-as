@@ -15,6 +15,8 @@ import {
 } from '../cloud/preferenciasSeguranca'
 import { verificarEstadoAvisos } from '../pwa/avisosPush'
 import MfaCard from './MfaCard'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { useRede } from './estadoOfflineUtil'
 
 /**
  * "Segurança" (Configurações): trocar a senha da conta estando logado,
@@ -35,7 +37,8 @@ import MfaCard from './MfaCard'
 const CORES_FORCA = ['bg-hairline-strong', 'bg-[#d03b3b]', 'bg-[#c98500]', 'bg-[#0ca30c]', 'bg-[#0ca30c]']
 
 export default function SegurancaCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, exigirOnline, sair } = useAuthNuvem()
+  const online = useRede()
   const [senhaAtual, setSenhaAtual] = useState('')
   const [novaSenha, setNovaSenha] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
@@ -94,7 +97,7 @@ export default function SegurancaCard() {
 
   const avaliacao = avaliarSenha(novaSenha)
   const confirmacaoOk = confirmacao.length > 0 && confirmacao === novaSenha
-  const podeSalvar = senhaAtual.length > 0 && avaliacao.valida && confirmacaoOk && novaSenha !== senhaAtual && !salvando
+  const podeSalvar = online && senhaAtual.length > 0 && avaliacao.valida && confirmacaoOk && novaSenha !== senhaAtual && !salvando
 
   async function trocarSenha(e: React.FormEvent) {
     e.preventDefault()
@@ -129,6 +132,7 @@ export default function SegurancaCard() {
 
   async function sairDeTodosOsAparelhos() {
     if (!supabase) return
+    try { exigirOnline('sair de todos os aparelhos') } catch (err) { setErro(err instanceof Error ? err.message : 'Sem internet.'); return }
     const confirmar = window.confirm(
       'Isso encerra a sessão em TODOS os aparelhos, incluindo este. Você vai precisar entrar de novo com e-mail e senha. Continuar?',
     )
@@ -139,7 +143,10 @@ export default function SegurancaCard() {
     try {
       const { error } = await supabase.auth.signOut({ scope: 'global' })
       if (error) throw new Error(traduzirErroAuth(error).mensagem)
-      // O AuthContext ouve a mudança de sessão e volta para a tela de login.
+      // Limpeza local garantida aqui (autorização offline + cópia),
+      // sem depender só do ouvinte de sessão.
+      await sair(true).catch(() => undefined)
+      window.location.reload()
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível sair de todos os aparelhos.')
       setSaindoDeTudo(false)
@@ -158,6 +165,7 @@ export default function SegurancaCard() {
         )}
       </p>
 
+      <AvisoNuvemOffline oQue="trocar senha, authenticator e sessões" />
       <form onSubmit={trocarSenha} className="space-y-3">
         <div>
           <Label>Senha atual</Label>
@@ -301,7 +309,7 @@ export default function SegurancaCard() {
           aparelhos conectados, mas dá para encerrar todas as sessões de uma vez — útil se você perdeu um celular ou
           entrou num computador de outra pessoa.
         </p>
-        <Button variant="danger" onClick={sairDeTodosOsAparelhos} disabled={saindoDeTudo}>
+        <Button variant="danger" onClick={sairDeTodosOsAparelhos} disabled={saindoDeTudo || !online}>
           {saindoDeTudo ? 'Saindo…' : 'Sair de todos os aparelhos'}
         </Button>
       </div>

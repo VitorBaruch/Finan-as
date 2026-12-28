@@ -34,6 +34,7 @@ describe('índice das Configurações', () => {
     // Os cartões que já existiam continuam todos no índice.
     expect(ITENS_CONFIGURACOES.map((i) => i.id)).toEqual([
       'seguranca',
+      'uso-sem-internet',
       'biometria',
       'familia',
       'titulares',

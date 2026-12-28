@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient'
 import { gerarCodigoConvite, normalizarCodigo } from './familia'
 import { paraLocal, type TabelaNuvem } from './mapping'
+import { exigirOnlineParaAcaoSensivel } from './offline'
 import type {
   Categoria,
   ContaFinanceira,
@@ -255,6 +256,7 @@ export async function buscarPainelConsultor(): Promise<PainelConsultorDados> {
 }
 
 export async function criarConviteConsultor(codigo: string, nomeFamilia: string): Promise<void> {
+  exigirOnlineParaAcaoSensivel('convidar consultor')
   await rpc('consultor_criar_convite', {
     p_codigo: normalizarCodigo(codigo),
     p_nome_familia: nomeFamilia,
@@ -262,10 +264,12 @@ export async function criarConviteConsultor(codigo: string, nomeFamilia: string)
 }
 
 export async function cancelarConviteConsultor(id: string): Promise<void> {
+  exigirOnlineParaAcaoSensivel('cancelar convite de consultor')
   await rpc('consultor_revogar', { p_id: id })
 }
 
 export async function revogarVinculoConsultor(id: string): Promise<void> {
+  exigirOnlineParaAcaoSensivel('revogar o consultor')
   await rpc('consultor_revogar', { p_id: id })
 }
 
@@ -418,6 +422,7 @@ export async function aceitarConsultor(
   acesso: AcessoConsultor,
   nomeFamilia: string,
 ): Promise<void> {
+  exigirOnlineParaAcaoSensivel('aceitar o consultor')
   await rpc('consultor_aceitar', {
     p_codigo: normalizarCodigo(codigo),
     p_acesso: acesso,
@@ -426,6 +431,7 @@ export async function aceitarConsultor(
 }
 
 export async function revogarMeuConsultor(id: string): Promise<void> {
+  exigirOnlineParaAcaoSensivel('revogar o consultor')
   await rpc('consultor_revogar', { p_id: id })
 }
 

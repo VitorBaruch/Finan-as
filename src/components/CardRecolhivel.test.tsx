@@ -96,6 +96,7 @@ describe('estado dos cards recolhíveis neste aparelho', () => {
     const recolhiveis = ITENS_CONFIGURACOES.filter((i) => i.recolhivel)
     expect(recolhiveis.map((i) => i.id)).toEqual([
       'seguranca',
+      'uso-sem-internet',
       'familia',
       'titulares',
       'consultor',

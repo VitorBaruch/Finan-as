@@ -8,6 +8,8 @@ import {
   type EstadoBackupAutomatico,
 } from '../cloud/backupAutomatico'
 import { Button, Card } from './ui'
+import { AvisoNuvemOffline } from './EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
  * Backup automático da nuvem: todo dia às 03:30 o servidor copia
@@ -24,14 +26,26 @@ export default function BackupAutomaticoCard() {
   const [carregando, setCarregando] = useState(false)
   const [acaoEmCurso, setAcaoEmCurso] = useState<'executar' | 'baixar' | null>(null)
   const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const online = useRede()
 
   const recarregar = useCallback(async () => {
     if (!usuario) return
+    const chave = `backup-automatico:${usuario.id}`
+    const usarRetrato = async () => {
+      const retrato = await lerRetratoNuvem<EstadoBackupAutomatico>(chave, usuario.id)
+      if (!retrato) return false
+      setEstado(retrato.dados); setRetratoEm(retrato.atualizadoEm)
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { await usarRetrato(); return }
     setCarregando(true)
     try {
-      setEstado(await buscarEstadoBackupAutomatico())
+      const novo = await buscarEstadoBackupAutomatico()
+      setEstado(novo); setRetratoEm(null)
+      void guardarRetratoNuvem(chave, usuario.id, novo)
     } catch {
-      setEstado(null)
+      if (!(await usarRetrato())) setEstado(null)
     } finally {
       setCarregando(false)
     }
@@ -99,6 +113,7 @@ export default function BackupAutomaticoCard() {
   return (
     <Card>
       <h3 className="mb-2 text-sm font-semibold text-ink">Backup automático</h3>
+      <AvisoNuvemOffline oQue="o backup automático" retratoEm={retratoEm} />
       <p className="mb-3 text-sm text-ink-secondary">
         Todo dia às 03:30 o servidor copia todas as tabelas da nuvem para um cofre privado e guarda os últimos 14
         dias e as últimas 8 semanas (cópia de domingo).
@@ -145,10 +160,10 @@ export default function BackupAutomaticoCard() {
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={fazerAgora} disabled={acaoEmCurso !== null}>
+        <Button onClick={fazerAgora} disabled={acaoEmCurso !== null || !online}>
           {acaoEmCurso === 'executar' ? 'Fazendo backup…' : 'Fazer backup agora'}
         </Button>
-        <Button variant="secondary" onClick={baixarCopia} disabled={acaoEmCurso !== null || !sucesso}>
+        <Button variant="secondary" onClick={baixarCopia} disabled={acaoEmCurso !== null || !online || !sucesso}>
           {acaoEmCurso === 'baixar' ? 'Baixando…' : 'Baixar cópia'}
         </Button>
       </div>

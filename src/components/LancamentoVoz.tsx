@@ -7,6 +7,7 @@ import { titularesDisponiveis } from '../domain/reports'
 import { padroesMaisUsados } from '../domain/sugestaoLancamento'
 import { formatBRL, hojeISO } from '../domain/format'
 import { Button, Input, Select } from './ui'
+import { useRede } from './estadoOfflineUtil'
 
 /**
  * Lançamento por voz: tocar no microfone, falar "Uber vinte reais" e
@@ -67,6 +68,7 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
   const [titular, setTitular] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [lancados, setLancados] = useState<string[]>([])
+  const online = useRede()
   const reconhecimentoRef = useRef<ReconhecimentoVoz | null>(null)
   const transcricaoFinalRef = useRef('')
 
@@ -196,6 +198,12 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
         <strong className="text-ink">"Escola duzentos reais"</strong>. Eu entendo o valor, sugiro a
         categoria e você só confirma. Dá para lançar vários seguidos, um de cada vez.
       </p>
+      {!online && (
+        <p role="status" className="mt-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
+          Sem internet: o reconhecimento de voz do navegador pode não funcionar. Digite o mesmo
+          texto abaixo — "Uber vinte reais" — que eu entendo igual, sem internet.
+        </p>
+      )}
 
       {suporte ? (
         <div className="mt-4 flex flex-col items-center gap-2">
@@ -328,8 +336,9 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
 
       <p className="mt-3 text-xs text-ink-muted">
         O microfone só liga quando você toca, e desliga ao terminar de falar. Quem reconhece a fala
-        é o navegador — no Chrome, o áudio vai para o serviço de voz do Google. A gente não grava
-        nem guarda áudio nenhum: só entra o lançamento que você confirmar.
+        é o navegador — no Chrome, o áudio vai para o serviço de voz do Google e precisa de
+        internet. A gente não grava nem guarda áudio nenhum: só entra o lançamento que você
+        confirmar. Digitando o mesmo texto, funciona sem internet.
       </p>
     </div>
   )

@@ -15,6 +15,7 @@ import { titularesDisponiveis } from '../domain/reports'
 import { formatBRL } from '../domain/format'
 import { motorOcr } from '../ocr/motorOcr'
 import { Button, FormError, Input, Label, Select } from './ui'
+import { useRede } from './estadoOfflineUtil'
 
 /**
  * Foto do caderno/comprovante e do cartão de ponto (botão + → Foto).
@@ -73,6 +74,8 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
   const [erro, setErro] = useState<string | null>(null)
   const [sucesso, setSucesso] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
+  const [mostrarTexto, setMostrarTexto] = useState(false)
+  const online = useRede()
 
   const contaPadrao = contaId || contasAtivas[0]?.id || 0
 
@@ -256,6 +259,11 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
         aprovar linha a linha. <strong>Nada entra sem aprovar.</strong> Letra à mão pode errar —
         confira as linhas destacadas.
       </p>
+      <p className="rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
+        {online
+          ? 'A foto é lida neste aparelho e não sai daqui. Só na primeira leitura o app baixa o leitor em português (precisa de internet uma vez); depois ele fica guardado e lê sem internet.'
+          : 'Sem internet: se o leitor já foi baixado uma vez, a foto lê aqui mesmo. Se ainda não foi, escreva ou cole o texto abaixo — funciona igual, sem foto.'}
+      </p>
 
       <input
         ref={inputRef}
@@ -272,6 +280,11 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
       <Button onClick={() => inputRef.current?.click()} disabled={lendo} className="w-full py-3">
         {lendo ? `Lendo a foto… ${progresso}%` : fotoUrl ? 'Tirar outra foto' : 'Tirar foto ou escolher da galeria'}
       </Button>
+      {!mostrarTexto && !textoBruto && (
+        <Button variant="secondary" onClick={() => setMostrarTexto(true)} className="w-full py-3">
+          Escrever o texto sem foto
+        </Button>
+      )}
       {lendo && (
         <p className="text-xs text-ink-muted" aria-live="polite">
           {etapa || 'lendo'} — na primeira vez o leitor é baixado e pode demorar um pouco.
@@ -281,7 +294,7 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
         <img src={fotoUrl} alt="Foto enviada para leitura" className="max-h-56 w-full rounded-2xl object-contain" />
       )}
 
-      {(textoBruto || itens.length > 0 || dias.length > 0) && (
+      {(mostrarTexto || textoBruto || itens.length > 0 || dias.length > 0) && (
         <>
           <div className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Tipo de foto">
             {(
@@ -307,9 +320,9 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
             ))}
           </div>
 
-          <details>
+          <details open={mostrarTexto && !textoBruto}>
             <summary className="cursor-pointer text-sm font-medium text-accent">
-              Texto lido na foto (dá para corrigir e reprocessar)
+              Texto da foto ou escrito por você (dá para corrigir e reprocessar)
             </summary>
             <textarea
               className="mt-2 w-full rounded-xl border border-slate-200 bg-white/60 px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent dark:border-white/10 dark:bg-white/5"

@@ -23,6 +23,8 @@ import {
 } from '../../domain/avancadoEstado'
 import { formatBRL, formatDataCurta, hojeISO } from '../../domain/format'
 import { EstadoVazio } from '../nova/comum'
+import { AvisoNuvemOffline } from '../../components/EstadoOffline'
+import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from '../../components/estadoOfflineUtil'
 import {
   AvisoEstimativa, CabecalhoAvancado, CampoData, CampoNumero, CampoSelect, CampoTexto,
   Grade, HeroRelatorio, ListaFatias, Secao, Selo,
@@ -127,9 +129,25 @@ export default function Investimentos() {
   const [carregandoBanco, setCarregandoBanco] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
   const [mensagemSync, setMensagemSync] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const online = useRede()
 
   const recarregarBanco = useCallback(async () => {
     if (!usuario) return
+    const chave = `investimentos-banco:${usuario.id}`
+    type Retrato = { estadoBanco: EstadoBancoConectado; ampliado: BancoAmpliado }
+    const usarRetrato = async () => {
+      const retrato = await lerRetratoNuvem<Retrato>(chave, usuario.id)
+      if (!retrato) return false
+      setEstadoBanco(retrato.dados.estadoBanco)
+      setAmpliado(retrato.dados.ampliado)
+      setRetratoEm(retrato.atualizadoEm)
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      await usarRetrato()
+      return
+    }
     setCarregandoBanco(true)
     try {
       const [estadoLido, ampliadoLido] = await Promise.all([
@@ -138,11 +156,15 @@ export default function Investimentos() {
       ])
       setEstadoBanco(estadoLido)
       setAmpliado(ampliadoLido)
+      setRetratoEm(null)
+      void guardarRetratoNuvem(chave, usuario.id, { estadoBanco: estadoLido, ampliado: ampliadoLido })
     } catch {
-      setMensagemSync({
-        tipo: 'erro',
-        texto: 'Não foi possível ler as posições do banco agora. O cadastro manual segue valendo.',
-      })
+      if (!(await usarRetrato())) {
+        setMensagemSync({
+          tipo: 'erro',
+          texto: 'Não foi possível ler as posições do banco agora. O cadastro manual segue valendo.',
+        })
+      }
     } finally {
       setCarregandoBanco(false)
     }
@@ -445,6 +467,7 @@ export default function Investimentos() {
         </p>
       )}
 
+      <AvisoNuvemOffline oQue="as posições do banco" retratoEm={retratoEm} />
       {/* Consentimento e sincronização: sempre visível nesta tela. */}
       <section className={classeCartao} aria-label="Banco conectado, somente leitura">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -532,7 +555,7 @@ export default function Investimentos() {
 
         <div className="mt-3 flex flex-wrap gap-2">
           {podeSincronizar && (
-            <button type="button" className={btn} disabled={sincronizando} onClick={() => void sincronizarAgora()}>
+            <button type="button" className={btn} disabled={sincronizando || !online} onClick={() => void sincronizarAgora()}>
               {sincronizando ? 'Sincronizando…' : 'Sincronizar agora'}
             </button>
           )}
@@ -569,7 +592,7 @@ export default function Investimentos() {
           }
           acao={
             podeSincronizar ? (
-              <button type="button" className={btn} disabled={sincronizando} onClick={() => void sincronizarAgora()}>
+              <button type="button" className={btn} disabled={sincronizando || !online} onClick={() => void sincronizarAgora()}>
                 {sincronizando ? 'Sincronizando…' : 'Sincronizar agora'}
               </button>
             ) : (

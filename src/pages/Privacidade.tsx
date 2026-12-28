@@ -47,8 +47,11 @@ export default function Privacidade() {
           <p>
             O acesso é protegido por login e por regras no banco que isolam cada conta: uma conta não lê nem altera
             os dados de outra. As únicas exceções são família e consultor, sempre com o seu consentimento (abaixo).
-            Ao sair da conta, a sincronização para e os dados já baixados continuam neste aparelho até você apagá-los
-            em Configurações.
+            Depois de entrar e sincronizar, o app guarda uma cópia dos dados neste aparelho para abrir e funcionar
+            sem internet por até 30 dias desde a última entrada/sincronização online, sem guardar a sua senha. Ao
+            sair da conta, se esse prazo vencer ou se a sessão for encerrada no servidor, a cópia financeira deste
+            aparelho e a autorização de uso sem internet são apagadas; alterações ainda não sincronizadas são
+            avisadas antes de sair, porque seriam perdidas.
           </p>
         </Secao>
 

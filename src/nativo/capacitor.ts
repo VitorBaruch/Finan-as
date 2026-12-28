@@ -60,6 +60,10 @@ export async function definirBiometria(ativar: boolean): Promise<boolean> {
   if (ativar) {
     if (!(await biometriaDisponivel())) return false
     if (!(await confirmarBiometria('Confirmar para ativar a trava do app'))) return false
+  } else if (biometriaAtivada() && (await biometriaDisponivel())) {
+    // Desativar também confirma: aparelho desbloqueado esquecido não
+    // basta para tirar a trava.
+    if (!(await confirmarBiometria('Confirmar para desativar a trava do app'))) return false
   }
   try {
     if (ativar) localStorage.setItem(CHAVE_BIOMETRIA, '1')
@@ -78,7 +82,8 @@ export async function definirBiometria(ativar: boolean): Promise<boolean> {
  */
 async function travarComBiometria(): Promise<void> {
   if (!biometriaAtivada()) return
-  if (await confirmarBiometria('Desbloquear o Finanças da Família')) return
+  const disponivel = await biometriaDisponivel()
+  if (disponivel && (await confirmarBiometria('Desbloquear o Finanças da Família'))) return
 
   await new Promise<void>((resolve) => {
     const fundo = document.createElement('div')
@@ -88,7 +93,9 @@ async function travarComBiometria(): Promise<void> {
       'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#2a065e;color:#fff;font-family:system-ui,sans-serif;padding:24px;text-align:center'
     fundo.innerHTML =
       '<div style="font-size:22px;font-weight:700">Finanças da Família</div>' +
-      '<p style="opacity:.85;max-width:320px;margin:0">App travado. Confirme sua digital, rosto ou PIN do aparelho para abrir.</p>'
+      (disponivel
+        ? '<p style="opacity:.85;max-width:320px;margin:0">App travado. Confirme sua digital, rosto ou PIN do aparelho para abrir. Sem internet também: a trava nunca é contornada.</p>'
+        : '<p style="opacity:.85;max-width:340px;margin:0">A trava estava ativada, mas este aparelho não tem mais digital, rosto ou PIN configurado. Configure de novo nas configurações do Android e toque em Desbloquear — ou, se foi você quem removeu, desative a trava abaixo e entre com sua conta.</p>')
     const botao = document.createElement('button')
     botao.textContent = 'Desbloquear'
     botao.style.cssText =
@@ -100,6 +107,22 @@ async function travarComBiometria(): Promise<void> {
       }
     }
     fundo.appendChild(botao)
+    if (!disponivel) {
+      // Remover a credencial do aparelho já exige desbloquear e mexer
+      // nas configurações do Android; sem esta saída, a trava viraria
+      // bloqueio permanente. A conta continua exigindo sessão válida
+      // ou autorização offline dentro da validade.
+      const desativar = document.createElement('button')
+      desativar.textContent = 'Desativar a trava e continuar'
+      desativar.style.cssText =
+        'min-height:44px;padding:0 20px;border:1px solid #ffffff88;border-radius:999px;background:transparent;color:#fff;font-size:14px;font-weight:600'
+      desativar.onclick = () => {
+        try { localStorage.removeItem(CHAVE_BIOMETRIA) } catch { /* segue */ }
+        fundo.remove()
+        resolve()
+      }
+      fundo.appendChild(desativar)
+    }
     document.body.appendChild(fundo)
   })
 }
