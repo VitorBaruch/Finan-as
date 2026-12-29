@@ -75,5 +75,17 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/excluir-conta",
+      "destination": "/#/excluir-conta",
+      "permanent": false
+    },
+    {
+      "source": "/privacidade",
+      "destination": "/#/privacidade",
+      "permanent": false
+    }
   ]
 }
