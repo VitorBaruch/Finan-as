@@ -22,6 +22,7 @@ import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { formatDataCurta } from '../domain/format'
 import type { Lancamento } from '../domain/types'
 import { Button, Card, FormError, Label, PageHeader, Select } from '../components/ui'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 interface LinhaPreview extends TransacaoImportada {
   chave: number
@@ -454,6 +455,23 @@ export default function Importar() {
           </span>
         </div>
       </li>
+    )
+  }
+
+  if (demonstracaoAtiva()) {
+    return (
+      <div>
+        <PageHeader
+          title="Importar extrato (demonstração)"
+          subtitle="Na conta real, você solta o OFX ou CSV do banco e o app categoriza com revisão."
+        />
+        <Card>
+          <p className="text-sm text-ink-secondary">
+            Na demonstração, nenhum arquivo real é importado, para a família fictícia não
+            misturar com seus dados. Saia da demonstração em Configurações para importar seu extrato.
+          </p>
+        </Card>
+      </div>
     )
   }
 

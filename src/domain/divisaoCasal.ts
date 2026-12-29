@@ -12,6 +12,25 @@ export interface AcertoCasal {
  * e devolve uma única transferência ("X deve R$ Y para Z"), em vez de cada um interpretar sua diferença.
  * Com mais de dois titulares não há acerto único — retorna null nos nomes e valor 0.
  */
+/**
+ * Quem participa do acerto único do casal.
+ *
+ * Titular não é necessariamente quem paga a conta da casa: filhos podem
+ * ser titulares dos próprios gastos com 0% no rateio. Quando exatamente
+ * duas pessoas têm percentual positivo, são elas o casal do acerto —
+ * mesmo havendo outros titulares na família. Sem percentuais salvos e
+ * com só dois titulares, vale o comportamento antigo (os dois, meio a meio).
+ */
+export function participantesAcerto(
+  titulares: string[],
+  percentuais: Record<string, number> = {},
+): string[] {
+  const positivos = titulares.filter((t) => (percentuais[t] ?? 0) > 0)
+  if (positivos.length === 2) return positivos
+  if (titulares.length === 2) return titulares
+  return []
+}
+
 export function calcularAcerto(
   titulares: string[],
   pagoPorTitular: Map<string, number>,

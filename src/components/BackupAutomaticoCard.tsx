@@ -9,6 +9,7 @@ import {
 } from '../cloud/backupAutomatico'
 import { Button, Card } from './ui'
 import { AvisoNuvemOffline } from './EstadoOffline'
+import { BackupAutomaticoDemonstracaoCard } from './Demonstracao'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
@@ -21,7 +22,7 @@ import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUt
  * os dados de todos os usuários. Sem login, mostra só o aviso curto.
  */
 export default function BackupAutomaticoCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [estado, setEstado] = useState<EstadoBackupAutomatico | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [acaoEmCurso, setAcaoEmCurso] = useState<'executar' | 'baixar' | null>(null)
@@ -55,6 +56,7 @@ export default function BackupAutomaticoCard() {
     void recarregar()
   }, [recarregar])
 
+  if (demonstracao) return <BackupAutomaticoDemonstracaoCard />
   if (!configurada) return null
 
   if (!usuario) {

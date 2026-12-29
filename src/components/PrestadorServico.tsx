@@ -7,6 +7,7 @@ import { calcularFolego } from '../domain/folego'
 import { saldoConta } from '../domain/reports'
 import { formatBRL, formatDataCurta } from '../domain/format'
 import type { Freelance } from '../domain/ponto'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 import {
   compararServicos,
   datasRecorrentes,
@@ -438,8 +439,12 @@ export default function PrestadorServico({
         </div>
         <pre className="mt-3 whitespace-pre-wrap rounded-2xl bg-surface-2 p-3 text-sm text-ink">{texto}</pre>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(texto); setAviso('Orçamento copiado.') }}>Copiar</Button>
-          <a className="inline-flex items-center rounded-xl bg-surface-2 px-4 py-2 text-sm font-semibold text-ink" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+          <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(demonstracaoAtiva() ? `Demonstração — família fictícia\n\n${texto}` : texto); setAviso('Orçamento copiado.') }}>Copiar</Button>
+          {demonstracaoAtiva() ? (
+            <Button variant="secondary" onClick={() => setAviso('Na demonstração, o WhatsApp fica desligado.')}>Enviar no WhatsApp</Button>
+          ) : (
+            <a className="inline-flex items-center rounded-xl bg-surface-2 px-4 py-2 text-sm font-semibold text-ink" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+          )}
         </div>
       </Card>
     </div>

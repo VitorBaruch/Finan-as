@@ -11,6 +11,7 @@ import { useTema } from '../contexts/ThemeContext'
 import { useVisao, VISAO_CASAL } from '../contexts/VisaoContext'
 import { exportarDrePdf } from '../domain/exportarPdf'
 import { Button, Card, Input, Label } from '../components/ui'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 import { AvisoMoeda, Barra, EstadoVazio, HeroRelatorio, Selo, TituloPergunta } from './nova/comum'
 
 export default function DRE() {
@@ -49,6 +50,10 @@ export default function DRE() {
 
   async function exportarPdf() {
     if (!dre) return
+    if (demonstracaoAtiva()) {
+      window.alert('Na demonstração, o PDF é fictício e nenhum arquivo real é baixado.')
+      return
+    }
     await exportarDrePdf(dre, formatMesAno(mes))
   }
 

@@ -48,6 +48,7 @@ import {
   type ConfigAvisoPonto,
 } from '../../domain/pontoMelhorias'
 import PrestadorServico from '../../components/PrestadorServico'
+import { demonstracaoAtiva } from '../../demonstracao/modo'
 import {
   estadoPermissaoNotificacao,
   mostrarAvisos,
@@ -159,6 +160,10 @@ function textoStatusHoje(
 }
 
 function baixarArquivo(conteudo: string, nome: string, tipo: string) {
+  if (demonstracaoAtiva()) {
+    window.alert('Na demonstração, nenhum arquivo real é baixado.')
+    return
+  }
   const blob = new Blob([conteudo], { type: tipo })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -996,10 +1001,10 @@ export default function MeuTrabalho() {
                 proximoPagamento: proximo ? { data: proximo.data, valor: proximo.valor, rotulo: proximo.rotulo } : null,
               })
               try {
-                await navigator.clipboard.writeText(texto)
+                await navigator.clipboard.writeText(demonstracaoAtiva() ? `Demonstração — família fictícia\n\n${texto}` : texto)
                 setAviso('Perguntas para o RH copiadas.')
               } catch {
-                baixarArquivo(texto, `perguntas-rh-${competencia}.txt`, 'text/plain;charset=utf-8')
+                baixarArquivo(demonstracaoAtiva() ? `Demonstração — família fictícia\n\n${texto}` : texto, `perguntas-rh-${competencia}.txt`, 'text/plain;charset=utf-8')
                 setAviso('Não consegui copiar neste aparelho; baixei em texto.')
               }
             }}
@@ -1017,6 +1022,7 @@ export default function MeuTrabalho() {
                   fechamento,
                   proximoPagamento: proximo ? { data: proximo.data, valor: proximo.valor, rotulo: proximo.rotulo } : null,
                 })
+                if (demonstracaoAtiva()) { window.alert('Na demonstração, o compartilhamento fica desligado.'); return }
                 try { await navigator.share({ title: 'Perguntas para o RH', text: texto }) } catch { /* pessoa cancelou */ }
               }}
             >
@@ -1154,6 +1160,7 @@ export default function MeuTrabalho() {
               const { texto } = montarResumoTrabalho(
                 ajustes, registros, freelances, competencia, hoje, opcoesSimulacao,
               )
+              if (demonstracaoAtiva()) { setAviso('Na demonstração, o resumo é fictício e não é copiado.'); return }
               try {
                 await navigator.clipboard.writeText(texto)
                 setAviso('Resumo do mês copiado.')
@@ -1168,6 +1175,7 @@ export default function MeuTrabalho() {
           <Button
             variant="secondary"
             onClick={() => {
+              if (demonstracaoAtiva()) { setAviso('Na demonstração, a planilha é fictícia e nenhum arquivo real é baixado.'); return }
               const { csv } = montarResumoTrabalho(
                 ajustes, registros, freelances, competencia, hoje, opcoesSimulacao,
               )
@@ -1181,6 +1189,7 @@ export default function MeuTrabalho() {
             variant="secondary"
             onClick={async () => {
               if (!fechamento) return
+              if (demonstracaoAtiva()) { setAviso('Na demonstração, o PDF é fictício e nenhum arquivo real é baixado.'); return }
               await exportarFechamentoTrabalhoPdf(
                 formatMesAno(competencia),
                 [
@@ -1215,6 +1224,7 @@ export default function MeuTrabalho() {
           <Button
             variant="secondary"
             onClick={() => {
+              if (demonstracaoAtiva()) { setAviso('Na demonstração, a cópia de segurança é fictícia e nenhum arquivo real é baixado.'); return }
               const backup = montarBackupPonto(ajustes, registros, freelances, confirmacoes)
               baixarArquivo(
                 JSON.stringify(backup, null, 2),

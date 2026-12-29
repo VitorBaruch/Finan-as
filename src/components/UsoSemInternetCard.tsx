@@ -4,6 +4,7 @@ import { assinarEstadoSync, lerEstadoSync } from '../cloud/sync'
 import { biometriaAtivada, ehNativo } from '../nativo/capacitor'
 import { Button } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { UsoSemInternetDemonstracaoCard } from './Demonstracao'
 import { formatarDataHora, useRede } from './estadoOfflineUtil'
 
 /**
@@ -12,7 +13,7 @@ import { formatarDataHora, useRede } from './estadoOfflineUtil'
  * sincronizar. Linguagem simples; detalhe de segurança honesto.
  */
 export default function UsoSemInternetCard() {
-  const { usuario, acessoOffline, autorizacaoOffline, sincronizarAgora } = useAuthNuvem()
+  const { usuario, acessoOffline, autorizacaoOffline, sincronizarAgora, demonstracao } = useAuthNuvem()
   const online = useRede()
   const [, forcar] = useState(0)
   const [sincronizando, setSincronizando] = useState(false)
@@ -33,6 +34,8 @@ export default function UsoSemInternetCard() {
       setSincronizando(false)
     }
   }
+
+  if (demonstracao) return <UsoSemInternetDemonstracaoCard />
 
   return (
     <CardRecolhivel id="uso-sem-internet">

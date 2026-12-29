@@ -67,7 +67,7 @@ export const GRUPOS_CONFIGURACOES: GrupoConfiguracoes[] = [
   {
     id: 'aparencia-ajuda',
     titulo: 'Aparência e ajuda',
-    descricao: 'Modo simples, tema e o passeio de boas-vindas.',
+    descricao: 'Demonstração com família fictícia, modo simples, tema e passeio de boas-vindas.',
     abertoPorPadrao: false,
   },
   {
@@ -157,6 +157,13 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     palavrasChave: 'vencimento alerta conta a pagar lembrete aviso push notificação boleto',
   },
   // Aparência e ajuda
+  {
+    id: 'demonstracao',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Ver demonstração',
+    palavrasChave: 'demonstração demonstracao demo família fictícia familia ficticia exemplo testar mostrar marina rafael sair restaurar recomeçar app aplicativo',
+    resumo: 'Família fictícia isolada para ver o aplicativo cheio, sem misturar com seus dados reais.',
+  },
   {
     id: 'modo-simples',
     grupoId: 'aparencia-ajuda',

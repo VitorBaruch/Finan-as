@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { nomeBancoAtual } from '../demonstracao/modo'
 import type {
   Anexo,
   AulaAcademia,
@@ -82,7 +83,9 @@ export interface CacheNuvemLocal {
   dados: unknown
 }
 
-export const db = new Dexie('financas-familiares') as Dexie & {
+// Demonstração usa outro banco Dexie, escolhido antes da abertura:
+// dado fictício nunca encosta no banco da conta real (ver demonstracao/modo.ts).
+export const db = new Dexie(nomeBancoAtual()) as Dexie & {
   contas: EntityTable<ContaFinanceira, 'id'>
   categorias: EntityTable<Categoria, 'id'>
   lancamentos: EntityTable<Lancamento, 'id'>

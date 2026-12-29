@@ -16,6 +16,7 @@ import { formatBRL } from '../domain/format'
 import { motorOcr } from '../ocr/motorOcr'
 import { Button, FormError, Input, Label, Select } from './ui'
 import { useRede } from './estadoOfflineUtil'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /**
  * Foto do caderno/comprovante e do cartão de ponto (botão + → Foto).
@@ -260,7 +261,9 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
         confira as linhas destacadas.
       </p>
       <p className="rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
-        {online
+        {demonstracaoAtiva()
+          ? 'Na demonstração, foto real fica desligada para não misturar com a família fictícia. Escreva o texto abaixo para ver como a leitura organiza as linhas.'
+          : online
           ? 'A foto é lida neste aparelho e não sai daqui. Só na primeira leitura o app baixa o leitor em português (precisa de internet uma vez); depois ele fica guardado e lê sem internet.'
           : 'Sem internet: se o leitor já foi baixado uma vez, a foto lê aqui mesmo. Se ainda não foi, escreva ou cole o texto abaixo — funciona igual, sem foto.'}
       </p>
@@ -277,8 +280,8 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
           if (arquivo) void aoEscolherFoto(arquivo)
         }}
       />
-      <Button onClick={() => inputRef.current?.click()} disabled={lendo} className="w-full py-3">
-        {lendo ? `Lendo a foto… ${progresso}%` : fotoUrl ? 'Tirar outra foto' : 'Tirar foto ou escolher da galeria'}
+      <Button onClick={() => inputRef.current?.click()} disabled={lendo || demonstracaoAtiva()} className="w-full py-3">
+        {demonstracaoAtiva() ? 'Foto desligada na demonstração' : lendo ? `Lendo a foto… ${progresso}%` : fotoUrl ? 'Tirar outra foto' : 'Tirar foto ou escolher da galeria'}
       </Button>
       {!mostrarTexto && !textoBruto && (
         <Button variant="secondary" onClick={() => setMostrarTexto(true)} className="w-full py-3">

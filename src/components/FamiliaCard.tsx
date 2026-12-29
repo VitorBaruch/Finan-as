@@ -25,6 +25,7 @@ import { linkConvite, textoConviteFamilia } from '../cloud/conviteLink'
 import { BotoesConvite } from './BotoesConvite'
 import { Button, Input, Label, Select } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { FamiliaDemonstracaoCard } from './Demonstracao'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
@@ -35,7 +36,7 @@ import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUt
  * Desenho em docs/familia.md.
  */
 export default function FamiliaCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [familia, setFamilia] = useState<MinhaFamilia | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
@@ -146,6 +147,8 @@ export default function FamiliaCard() {
       setCodigoGerado('')
       setAviso('Convite cancelado. Aquele código não vale mais.')
     })
+
+  if (demonstracao) return <FamiliaDemonstracaoCard />
 
   return (
     <CardRecolhivel id="familia">

@@ -40,7 +40,7 @@ type Fase = 'carregando' | 'boas-vindas' | 'aceitando' | 'aceito' | 'problema'
 export default function Convite({ tipo }: { tipo: TipoConvite }) {
   const { codigo: codigoUrl = '' } = useParams()
   const codigo = normalizarCodigo(codigoUrl)
-  const { configurada, usuario, carregando: carregandoAuth } = useAuthNuvem()
+  const { configurada, usuario, carregando: carregandoAuth, demonstracao } = useAuthNuvem()
   const navegar = useNavigate()
 
   const [fase, setFase] = useState<Fase>('carregando')
@@ -50,6 +50,7 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
   // Escolhas de uma visita anterior a este mesmo link (ex.: saiu para
   // confirmar o e-mail) voltam preenchidas.
   const [pendenteAnterior] = useState(() => {
+    if (demonstracao) return null
     const anterior = lerConvitePendente()
     return anterior?.tipo === tipo && anterior.codigo === codigo ? anterior : null
   })
@@ -66,7 +67,7 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
   // Guarda o convite assim que o link abre: se a pessoa sair para
   // confirmar o e-mail, o aceite continua de onde parou.
   useEffect(() => {
-    if (!codigoValido(codigo)) return
+    if (demonstracao || !codigoValido(codigo)) return
     guardarConvitePendente({
       tipo,
       codigo,
@@ -75,12 +76,13 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
       nomeFamilia: pendenteAnterior?.nomeFamilia,
       guardadoEm: pendenteAnterior?.guardadoEm,
     })
-  }, [tipo, codigo, pendenteAnterior])
+  }, [tipo, codigo, pendenteAnterior, demonstracao])
 
   // Prévia: quem convidou e o acesso, antes de qualquer conta.
   useEffect(() => {
     let ativo = true
     async function carregar() {
+      if (demonstracao) return
       if (!codigoValido(codigo)) {
         setProblema('Esse link de convite está incompleto. Peça o link de novo para quem te convidou.')
         setFase('problema')
@@ -130,10 +132,10 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
     return () => {
       ativo = false
     }
-  }, [tipo, codigo, configurada])
+  }, [tipo, codigo, configurada, demonstracao])
 
   const aceitar = useCallback(async () => {
-    if (!usuario) return
+    if (demonstracao || !usuario) return
     setFase('aceitando')
     setProblema('')
     try {
@@ -151,17 +153,18 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
       setProblema(mensagem)
       setFase('problema')
     }
-  }, [usuario, tipo, codigo, nome, acessoConsultor, nomeFamilia])
+  }, [usuario, tipo, codigo, nome, acessoConsultor, nomeFamilia, demonstracao])
 
   // Logou (agora ou voltando da confirmação de e-mail): aceita sozinho.
   useEffect(() => {
-    if (!usuario || !valido) return
+    if (demonstracao || !usuario || !valido) return
     if (aceitandoPara.current === usuario.id) return
     aceitandoPara.current = usuario.id
     void aceitar()
-  }, [usuario, valido, aceitar])
+  }, [usuario, valido, aceitar, demonstracao])
 
   function guardarEscolhas(parcial: { nome?: string; acessoConsultor?: AcessoConsultor; nomeFamilia?: string }) {
+    if (demonstracao) return
     const anterior = lerConvitePendente()
     guardarConvitePendente({
       tipo,
@@ -187,9 +190,21 @@ export default function Convite({ tipo }: { tipo: TipoConvite }) {
         </div>
 
         <div className="space-y-4 rounded-3xl border border-slate-200 bg-white/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.9)_inset,0_20px_45px_-15px_rgb(37_99_235/0.25)] backdrop-blur-md dark:border-white/10 dark:bg-[#18191a]/78">
-          {fase === 'carregando' && (
+          {demonstracao ? (
+            <>
+              <h2 className="text-lg font-semibold text-ink">Convite na demonstração</h2>
+              <p className="text-sm text-ink-secondary">
+                Marina e Rafael já aparecem vinculados na família fictícia. Nenhum convite real
+                foi aberto, guardado ou aceito aqui. Para usar um convite de verdade, saia da
+                demonstração em Configurações e abra o link de novo.
+              </p>
+              <Button className="w-full py-2.5" onClick={() => navegar('/configuracoes')}>
+                Ir para Configurações
+              </Button>
+            </>
+          ) : fase === 'carregando' ? (
             <p className="text-center text-sm text-ink-secondary">Conferindo seu convite…</p>
-          )}
+          ) : null}
 
           {fase === 'problema' && (
             <>

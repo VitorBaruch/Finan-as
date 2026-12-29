@@ -26,6 +26,7 @@ import {
   type RegistroProgressoAcademia,
 } from '../../cloud/academia'
 import { formatMesAno } from '../../domain/format'
+import { demonstracaoAtiva } from '../../demonstracao/modo'
 import { Button, Card, Label, Select } from '../../components/ui'
 import { Barra, EstadoVazio, Selo } from '../nova/comum'
 import { FolhaHonorario, ListaHonorarios } from './Comercial'
@@ -682,6 +683,7 @@ export function FichaFamilia({
   }, [analise])
 
   async function baixarPdf() {
+    if (demonstracaoAtiva()) { setErro('Na demonstração, o relatório é fictício e nenhum arquivo real é baixado.'); return }
     if (!analise) return
     setErro(null)
     setGerandoPdf(true)
@@ -707,7 +709,7 @@ export function FichaFamilia({
   async function copiarResumo() {
     const texto = resumoWhatsApp()
     if (!texto) return
-    if (await copiarTexto(texto)) {
+    if (await copiarTexto(demonstracaoAtiva() ? `Demonstração — família fictícia\n\n${texto}` : texto)) {
       setAviso('Resumo copiado. É só colar onde quiser.')
     } else {
       setErro('Não consegui copiar automaticamente neste aparelho.')
@@ -946,6 +948,7 @@ export function FichaFamilia({
               <Button
                 variant="secondary"
                 onClick={() => {
+                  if (demonstracaoAtiva()) { setErro('Na demonstração, o WhatsApp fica desligado.'); return }
                   const texto = resumoWhatsApp()
                   if (texto) {
                     window.open(

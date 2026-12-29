@@ -13,7 +13,7 @@ import { Button, Card } from './ui'
  * manualmente, uma a uma, pelo usuário.
  */
 export default function ComecarDoZeroCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [confirmando, setConfirmando] = useState(false)
   const [executando, setExecutando] = useState(false)
   const [erro, setErro] = useState('')
@@ -50,7 +50,11 @@ export default function ComecarDoZeroCard() {
         estrutura facilita a sua vida e só pode ser excluída manualmente, uma a uma, por você. Faça um backup antes,
         porque não dá para desfazer.
       </p>
-      {!configurada || !usuario ? (
+      {demonstracao ? (
+        <p className="text-sm text-ink-secondary">
+          Na demonstração, use “Restaurar demonstração” no cartão do topo de Configurações: só a família fictícia recomeça, sem tocar na sua conta real.
+        </p>
+      ) : !configurada || !usuario ? (
         <p className="text-sm text-ink-secondary">
           Entre na sua conta para começar do zero — a limpeza vale para a conta inteira, não só para este aparelho.
         </p>

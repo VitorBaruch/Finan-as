@@ -6,7 +6,7 @@ import { TITULAR_CASAL, titularEfetivo, titularesDisponiveis } from '../domain/r
 import { formatBRL } from '../domain/format'
 import { apenasContasBRL, contaTemMoedaEstrangeira } from '../domain/moeda'
 import { dividirProporcional } from '../domain/dinheiro'
-import { calcularAcerto } from '../domain/divisaoCasal'
+import { calcularAcerto, participantesAcerto } from '../domain/divisaoCasal'
 import {
   salvarPercentuaisDivisao,
   usePercentuaisDivisao,
@@ -15,6 +15,7 @@ import { ehMovimentoEntrePessoas } from '../domain/revisaoDados'
 import { exportarDivisaoPdf } from '../domain/exportarPdf'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import clsx from 'clsx'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 function hoje() {
   return new Date().toISOString().slice(0, 10)
@@ -78,10 +79,13 @@ export default function DivisaoDespesas() {
 
   const totalGeral = [...gastoPorTitular.values()].reduce((a, b) => a + b, 0)
   const gastoCasal = gastoPorTitular.get(TITULAR_CASAL) ?? 0
+  const participantes = participantesAcerto(titulares, percentuais)
+  const totalAcerto =
+    participantes.reduce((soma, t) => soma + (gastoPorTitular.get(t) ?? 0), 0) + gastoCasal
 
-  const percentualPadrao = titulares.length > 0 ? 100 / titulares.length : 0
+  const percentualPadrao = participantes.length > 0 ? 100 / participantes.length : 0
   function percentualDe(t: string) {
-    return percentuais[t] ?? percentualPadrao
+    return percentuais[t] ?? (participantes.includes(t) ? percentualPadrao : 0)
   }
   function definirPercentual(t: string, valor: number) {
     const novos = { ...percentuais, [t]: valor }
@@ -94,29 +98,33 @@ export default function DivisaoDespesas() {
     void salvarPercentuaisDivisao(novos)
   }
 
-  const somaPercentuais = titulares.reduce((a, t) => a + percentualDe(t), 0)
+  const somaPercentuais = participantes.reduce((a, t) => a + percentualDe(t), 0)
 
   // Divide totalGeral pelos percentuais de cada titular em centavos, com a sobra do arredondamento alocada a
   // alguém — em vez de calcular cada "ideal" separado, o que pode fazer a soma dos valores exibidos "vazar"
   // um centavo em relação ao total (ex: 50% de R$ 10,01 arredondado duas vezes dá R$ 10,02, não R$ 10,01).
   const ideaisPorTitular = useMemo(() => {
     const partes = dividirProporcional(
-      totalGeral,
-      titulares.map((t) => percentualDe(t)),
+      totalAcerto,
+      participantes.map((t) => percentualDe(t)),
     )
-    return new Map(titulares.map((t, i) => [t, partes[i]]))
+    return new Map(participantes.map((t, i) => [t, partes[i]]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [titulares, totalGeral, percentuais, percentualPadrao])
+  }, [participantes, totalAcerto, percentuais, percentualPadrao])
 
-  const acerto = calcularAcerto(titulares, gastoPorTitular, percentualDe, totalGeral, gastoCasal)
+  const acerto = calcularAcerto(participantes, gastoPorTitular, percentualDe, totalAcerto, gastoCasal)
 
   async function exportarPdf() {
-    const linhas = titulares.map((t) => {
+    if (demonstracaoAtiva()) {
+      window.alert('Na demonstração, o PDF é fictício e nenhum arquivo real é baixado.')
+      return
+    }
+    const linhas = participantes.map((t) => {
       const ideal = ideaisPorTitular.get(t) ?? 0
       const pago = gastoPorTitular.get(t) ?? 0
       return { titular: t, gasto: pago, percentual: percentualDe(t), ideal, diferenca: pago - ideal }
     })
-    await exportarDivisaoPdf(linhas, formatMesAno(mes), totalGeral)
+    await exportarDivisaoPdf(linhas, formatMesAno(mes), totalAcerto)
   }
 
   return (
@@ -162,7 +170,7 @@ export default function DivisaoDespesas() {
             )}
           </div>
 
-          {titulares.length === 2 && totalGeral > 0 && (
+          {participantes.length === 2 && totalAcerto > 0 && (
             <Card className="mb-6 border-blue-200 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20">
               <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
                 Acerto do mês
@@ -174,7 +182,7 @@ export default function DivisaoDespesas() {
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
                 Considerando o que cada um pagou, as despesas da conta compartilhada e a divisão{' '}
-                {titulares.map((t) => `${t} ${percentualDe(t).toFixed(0)}%`).join(' · ')}.
+                {participantes.map((t) => `${t} ${percentualDe(t).toFixed(0)}%`).join(' · ')}.
               </p>
             </Card>
           )}
@@ -193,7 +201,7 @@ export default function DivisaoDespesas() {
             </p>
 
             <div className="space-y-3">
-              {titulares.map((t) => {
+              {(participantes.length === 2 ? participantes : titulares).map((t) => {
                 const ideal = ideaisPorTitular.get(t) ?? 0
                 const pago = gastoPorTitular.get(t) ?? 0
                 const diferenca = pago - ideal

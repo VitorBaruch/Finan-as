@@ -9,6 +9,8 @@ import { VisaoProvider } from './contexts/VisaoContext'
 import { ConsultorBrandingProvider } from './contexts/ConsultorBrandingContext'
 import { AuthProvider } from './cloud/AuthContext'
 import { seedIfEmpty } from './db/seed'
+import { demonstracaoAtiva } from './demonstracao/modo'
+import { garantirDemonstracao } from './demonstracao/seed'
 import { ativarAuditoria } from './db/auditoria'
 import { gerarLancamentosPendentes } from './domain/recorrencia'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -83,7 +85,7 @@ export default function App() {
 
   useEffect(() => {
     ativarAuditoria()
-    seedIfEmpty()
+    ;(demonstracaoAtiva() ? garantirDemonstracao() : seedIfEmpty())
       .then(() => gerarLancamentosPendentes())
       .then(() => setPronto(true))
   }, [])

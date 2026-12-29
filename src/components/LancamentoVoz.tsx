@@ -8,6 +8,7 @@ import { padroesMaisUsados } from '../domain/sugestaoLancamento'
 import { formatBRL, hojeISO } from '../domain/format'
 import { Button, Input, Select } from './ui'
 import { useRede } from './estadoOfflineUtil'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /**
  * Lançamento por voz: tocar no microfone, falar "Uber vinte reais" e
@@ -58,7 +59,8 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
   const regras = useLiveQuery(() => db.regrasCategorizacao.toArray(), [])
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
 
-  const [suporte] = useState(() => construtorReconhecimento() !== null)
+  const demonstracao = demonstracaoAtiva()
+  const [suporte] = useState(() => !demonstracao && construtorReconhecimento() !== null)
   const [estado, setEstado] = useState<EstadoVoz>('parado')
   const [transcricao, setTranscricao] = useState('')
   const [textoDigitado, setTextoDigitado] = useState('')
@@ -108,6 +110,7 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
   }
 
   function ouvir() {
+    if (demonstracao) return
     const Construtor = construtorReconhecimento()
     if (!Construtor) return
     setErro(null)
@@ -198,7 +201,13 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
         <strong className="text-ink">"Escola duzentos reais"</strong>. Eu entendo o valor, sugiro a
         categoria e você só confirma. Dá para lançar vários seguidos, um de cada vez.
       </p>
-      {!online && (
+      {demonstracao && (
+        <p role="status" className="mt-3 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-950 dark:bg-violet-500/10 dark:text-violet-100">
+          Na demonstração, o microfone fica desligado para nenhum áudio sair do aparelho.
+          Digite o mesmo texto abaixo — “Uber vinte reais” — que o entendimento é o mesmo.
+        </p>
+      )}
+      {!online && !demonstracao && (
         <p role="status" className="mt-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
           Sem internet: o reconhecimento de voz do navegador pode não funcionar. Digite o mesmo
           texto abaixo — "Uber vinte reais" — que eu entendo igual, sem internet.
@@ -235,8 +244,10 @@ export function LancamentoVoz({ onConcluir }: { onConcluir?: () => void }) {
         </div>
       ) : (
         <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-          Este navegador não tem reconhecimento de voz (no Chrome do Android e no computador ele
-          funciona). Sem problema: digite o mesmo texto abaixo, tipo "Uber vinte reais", que eu
+          {demonstracao
+            ? 'Microfone desligado na demonstração. '
+            : 'Este navegador não tem reconhecimento de voz (no Chrome do Android e no computador ele funciona). '}
+          {demonstracao ? 'Digite' : 'Sem problema: digite'} o mesmo texto abaixo, tipo "Uber vinte reais", que eu
           entendo igual.
         </p>
       )}

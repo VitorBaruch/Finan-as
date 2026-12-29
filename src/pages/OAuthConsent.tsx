@@ -28,7 +28,7 @@ function idDaAutorizacao(search: string): string {
 }
 
 export default function OAuthConsent() {
-  const { usuario, carregando } = useAuthNuvem()
+  const { usuario, carregando, demonstracao } = useAuthNuvem()
   const location = useLocation()
   const authorizationId = idDaAutorizacao(location.search)
   const [detalhes, setDetalhes] = useState<Detalhes | null>(null)
@@ -44,7 +44,7 @@ export default function OAuthConsent() {
   } | undefined)?.oauth
 
   const carregar = useCallback(async () => {
-    if (!authorizationId || !oauth) return
+    if (demonstracao || !authorizationId || !oauth) return
     const { data, error } = await oauth.getAuthorizationDetails(authorizationId)
     if (error) {
       setErro('Não foi possível carregar o pedido de acesso. Ele pode ter expirado; volte à IA e tente conectar de novo.')
@@ -56,7 +56,7 @@ export default function OAuthConsent() {
       return
     }
     setDetalhes(data)
-  }, [authorizationId, oauth])
+  }, [authorizationId, oauth, demonstracao])
 
   useEffect(() => {
     if (usuario) void carregar()
@@ -90,7 +90,14 @@ export default function OAuthConsent() {
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Finanças da Família</h1>
         </div>
         <Card>
-          {!authorizationId ? (
+          {demonstracao ? (
+            <p className="text-sm text-ink-secondary">
+              Você está na <strong className="text-ink">demonstração com família fictícia</strong>:
+              nenhuma IA está conectada, nenhuma chave foi gerada e nenhum acesso pode ser
+              aprovado daqui. Para conectar uma IA de verdade, saia da demonstração em
+              Configurações e comece a conexão de novo.
+            </p>
+          ) : !authorizationId ? (
             <p className="text-sm text-ink-secondary">
               Este endereço é a tela de aprovação para conectar uma IA. Comece a conexão pelo Gemini ou pelo
               Claude, colando o endereço do servidor que está em Configurações → Conectar IA.

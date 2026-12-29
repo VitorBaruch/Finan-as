@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { supabase, nuvemConfigurada } from './supabaseClient'
+import { supabase, nuvemConfigurada, demonstracao } from './supabaseClient'
 import {
   ativarModoOffline,
   contarPendenciasOutbox,
@@ -42,6 +42,8 @@ export interface ResultadoSair {
 
 interface AuthNuvem {
   configurada: boolean
+  /** Família fictícia isolada: sem conta, sem sessão e sem nuvem. */
+  demonstracao: boolean
   usuario: User | null
   carregando: boolean
   /** true quando a tela abriu pela autorização offline (sem sessão real). */
@@ -66,6 +68,7 @@ interface AuthNuvem {
 
 const Contexto = createContext<AuthNuvem>({
   configurada: false,
+  demonstracao: false,
   usuario: null,
   carregando: false,
   acessoOffline: false,
@@ -169,6 +172,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   /** Apaga sessão, autorização e cópia financeira local (logout/revogação). */
   const limparAparelho = useCallback(async () => {
+    // Na demonstração nada aqui pode rodar: apagar autorização/sessão
+    // reais ou limpar o banco fictício como se fosse logout.
+    if (demonstracao) return
     pararSync()
     apagarAutorizacaoOffline()
     limparSessaoArmazenada()
@@ -421,6 +427,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [])
 
   const entrar = useCallback(async (email: string, senha: string) => {
+    if (demonstracao) throw new Error('Você está na demonstração, com uma família fictícia. Saia da demonstração em Configurações para entrar na sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('entrar na sua conta')
     const { data, error } = await supabase.auth.signInWithPassword({ email, password: senha })
@@ -429,6 +436,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [aoLogar])
 
   const cadastrar = useCallback(async (email: string, senha: string, origemAceite = 'cadastro') => {
+    if (demonstracao) throw new Error('Você está na demonstração, com uma família fictícia. Saia da demonstração em Configurações para criar sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('criar sua conta')
     const problema = problemaComSenha(senha)
@@ -449,6 +457,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [aoLogar])
 
   const sair = useCallback(async (confirmado = false): Promise<ResultadoSair> => {
+    // Sair da conta não existe na demonstração (não há login); sair da
+    // demonstração é outro botão, em Configurações, e restaura tudo.
+    if (demonstracao) return { saiu: false, pendencias: 0 }
     const pendencias = await contarPendenciasOutbox(lerDonoAtual() ?? autorizacaoOffline?.donoId)
     const decisao = decidirSaida(pendencias, confirmado)
     if (!decisao.saiu) return decisao
@@ -465,6 +476,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [autorizacaoOffline?.donoId, limparAparelho])
 
   const recuperarSenha = useCallback(async (email: string) => {
+    if (demonstracao) throw new Error('Na demonstração não há conta nem senha. Saia da demonstração em Configurações para recuperar a senha da sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('recuperar sua senha')
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -474,6 +486,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [])
 
   const reenviarConfirmacao = useCallback(async (email: string) => {
+    if (demonstracao) throw new Error('Na demonstração não há conta para confirmar.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('reenviar a confirmação')
     const { error } = await supabase.auth.resend({
@@ -485,6 +498,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [])
 
   const definirNovaSenha = useCallback(async (senha: string) => {
+    if (demonstracao) throw new Error('Na demonstração não há senha para trocar.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('trocar sua senha', { acessoOffline })
     const problema = problemaComSenha(senha)
@@ -495,6 +509,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [acessoOffline])
 
   const exigirOnline = useCallback(async (acao: string) => {
+    if (demonstracao) throw new Error(`Para ${acao}, saia da demonstração em Configurações e entre na sua conta. Aqui os dados são fictícios e nada vai para a nuvem.`)
     exigirOnlineParaAcaoSensivel(acao, { acessoOffline })
     if (!supabase || !sessaoRealPara.current) {
       throw new Error(`Para ${acao}, entre na sua conta com internet.`)
@@ -507,6 +522,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [acessoOffline, retomarOnline])
 
   const sincronizarAgora = useCallback(async () => {
+    if (demonstracao) throw new Error('Na demonstração nada sincroniza: os dados fictícios ficam só neste aparelho.')
     exigirOnlineParaAcaoSensivel('sincronizar')
     if (acessoOffline || !sessaoRealPara.current) {
       await retomarOnline()
@@ -520,7 +536,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [acessoOffline, aoLogar, retomarOnline])
 
   return (
-    <Contexto.Provider value={{ configurada: nuvemConfigurada, usuario, carregando, acessoOffline, online, autorizacaoOffline, bloqueioOffline, limparBloqueioOffline: () => setBloqueioOffline(null), entrar, cadastrar, sair, recuperarSenha, reenviarConfirmacao, recuperandoSenha, definirNovaSenha, exigirOnline, sincronizarAgora }}>
+    <Contexto.Provider value={{ configurada: nuvemConfigurada, demonstracao, usuario, carregando, acessoOffline, online, autorizacaoOffline, bloqueioOffline, limparBloqueioOffline: () => setBloqueioOffline(null), entrar, cadastrar, sair, recuperarSenha, reenviarConfirmacao, recuperandoSenha, definirNovaSenha, exigirOnline, sincronizarAgora }}>
       {children}
       {mfaPendente && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">

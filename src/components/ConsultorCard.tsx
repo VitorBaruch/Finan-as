@@ -10,6 +10,7 @@ import {
 } from '../cloud/consultor'
 import { Button, Input, Label, Select } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { ConsultorDemonstracaoCard } from './Demonstracao'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
@@ -20,7 +21,7 @@ import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUt
  * e as orientações, e pode cortar o acesso quando quiser.
  */
 export default function ConsultorCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [dados, setDados] = useState<MeuConsultor | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
@@ -57,6 +58,7 @@ export default function ConsultorCard() {
     void recarregar()
   }, [recarregar])
 
+  if (demonstracao) return <ConsultorDemonstracaoCard />
   if (!configurada || !usuario) return null
 
   async function agir(acao: () => Promise<void>, mensagem: string) {

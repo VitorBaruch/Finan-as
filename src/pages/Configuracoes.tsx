@@ -24,6 +24,8 @@ import RevisaoDadosCard from '../components/RevisaoDadosCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import MeusDadosCard from '../components/MeusDadosCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
+import { DemonstracaoCard } from '../components/Demonstracao'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 import { abrirApresentacao } from '../components/Apresentacao'
 import { abrirTour } from '../components/TourGuiado'
 import { atualizarEstadoApresentacao, useEstadoApresentacao } from '../cloud/preferenciasApresentacao'
@@ -410,6 +412,7 @@ function IndiceConfiguracoes({
 }
 
 export default function Configuracoes() {
+  const demonstracao = demonstracaoAtiva()
   const [simples] = useModoSimples()
   const totalContas = useLiveQuery(() => db.contas.count(), [])
   const totalLancamentos = useLiveQuery(() => db.lancamentos.count(), [])
@@ -520,6 +523,10 @@ export default function Configuracoes() {
   }
 
   async function exportar() {
+    if (demonstracao) {
+      setMensagem({ tipo: 'erro', texto: 'Na demonstração, o backup é fictício e nenhum arquivo real é baixado.' })
+      return
+    }
     const backup = await montarBackup()
     baixarBackup(backup)
     void registrarBackupBaixado()
@@ -527,11 +534,19 @@ export default function Configuracoes() {
   }
 
   async function exportarPlanilha() {
+    if (demonstracao) {
+      setMensagem({ tipo: 'erro', texto: 'Na demonstração, a planilha é fictícia e nenhum arquivo real é baixado.' })
+      return
+    }
     await exportarPlanilhaCompleta()
     setMensagem({ tipo: 'ok', texto: 'Planilha baixada com sucesso.' })
   }
 
   function abrirSeletorDeArquivo() {
+    if (demonstracao) {
+      setMensagem({ tipo: 'erro', texto: 'Na demonstração, não dá para restaurar um backup real. Saia da demonstração para usar seus dados.' })
+      return
+    }
     inputRef.current?.click()
   }
 
@@ -556,6 +571,10 @@ export default function Configuracoes() {
   }
 
   async function limparTudo() {
+    if (demonstracao) {
+      setMensagem({ tipo: 'erro', texto: 'Na demonstração, use “Restaurar demonstração” para recomeçar só a família fictícia.' })
+      return
+    }
     const confirmar = window.confirm(
       'Isso vai apagar TODOS os dados do app (contas, lançamentos, categorias, metas, patrimônio) permanentemente. Não é possível desfazer. Tem certeza?',
     )
@@ -589,6 +608,12 @@ export default function Configuracoes() {
         aoIrParaItem={irParaItem}
         aoIrParaGrupo={irParaGrupo}
       />
+
+      <div className="mb-8">
+        <ItemConfig id="demonstracao" destacado={destacado === 'demonstracao'}>
+          <DemonstracaoCard />
+        </ItemConfig>
+      </div>
 
       <div className="space-y-8">
         <SecaoGrupo
@@ -669,7 +694,12 @@ export default function Configuracoes() {
         >
           <ItemConfig id="onde-ficam" destacado={destacado === 'onde-ficam'}>
             <CardRecolhivel id="onde-ficam">
-              {simples ? (
+              {demonstracao ? (
+                <p className="mb-3 text-sm text-ink-secondary">
+                  Estes são dados fictícios guardados separados neste aparelho. Eles não sobem para
+                  sua conta, não misturam com seus dados reais e somem do caminho ao sair da demonstração.
+                </p>
+              ) : simples ? (
                 <p className="mb-3 text-sm text-ink-secondary">
                   Neste aparelho e, quando você está logado, também na sua conta — assim a família vê os
                   mesmos números. Sem login, vale só este aparelho. De vez em quando, baixe um backup

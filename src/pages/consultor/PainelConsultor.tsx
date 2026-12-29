@@ -36,6 +36,8 @@ import {
   hojeISO,
   mensagemErro,
 } from './comum'
+import { demonstracaoAtiva } from '../../demonstracao/modo'
+import { RETRATO_DEMONSTRACAO } from '../../demonstracao/retrato'
 
 type Aba = 'carteira' | 'fila' | 'captacao' | 'agenda' | 'comercial' | 'marca'
 const ABAS: { id: Aba; rotulo: string }[] = [
@@ -62,6 +64,10 @@ export function PainelConsultor() {
   }, [])
 
   useEffect(() => {
+    if (demonstracaoAtiva()) {
+      setCarregando(false)
+      return
+    }
     let vivo = true
     buscarPainelConsultor()
       .then((painel) => {
@@ -138,6 +144,43 @@ export function PainelConsultor() {
       if (vinculo.status === 'ativo') lerFamilia(vinculo)
     }
   }, [dados, lerFamilia])
+
+  if (demonstracaoAtiva()) {
+    const consultor = RETRATO_DEMONSTRACAO.consultor
+    return (
+      <div>
+        <TituloPergunta
+          pergunta="Painel do consultor (demonstração)"
+          apoio="Carteira fictícia para mostrar como o acompanhamento fica, sem cliente real."
+        />
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card>
+            <p className="text-sm font-medium text-ink-secondary">Consultora</p>
+            <p className="mt-1 text-xl font-semibold text-ink">{consultor.nome}</p>
+            <p className="mt-1 text-sm text-ink-secondary">{consultor.papel}</p>
+          </Card>
+          <Card>
+            <p className="text-sm font-medium text-ink-secondary">Família acompanhada</p>
+            <p className="mt-1 text-xl font-semibold text-ink">Marina e Rafael</p>
+            <p className="mt-1 text-sm text-ink-secondary">{consultor.plano}</p>
+          </Card>
+          <Card>
+            <p className="text-sm font-medium text-ink-secondary">Agenda</p>
+            <p className="mt-1 text-xl font-semibold text-ink">Reunião fictícia</p>
+            <p className="mt-1 text-sm text-ink-secondary">{consultor.proximaReuniao}</p>
+          </Card>
+        </div>
+        <Card className="mt-4">
+          <h3 className="font-semibold text-ink">Como fica na conta real</h3>
+          <p className="mt-1 text-sm text-ink-secondary">
+            O consultor só enxerga famílias que autorizaram, com escopo e registro do que foi
+            combinado. Recomendação individualizada de investimento só para consultor autorizado
+            pela CVM; para os demais, o app organiza, calcula e educa — a decisão continua da família.
+          </p>
+        </Card>
+      </div>
+    )
+  }
 
   if (carregando) {
     return (

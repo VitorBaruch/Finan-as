@@ -30,6 +30,10 @@ mesmo código web, para o Vitor usar como aplicativo real no celular dele.
 - Pacote da loja em `loja/`: descrições, declaração de segurança de dados,
   conta de teste e checklist em `loja/textos-e-declaracoes.md`; telas reais
   780×1688 com família fictícia em `loja/telas/`.
+- Demonstração interna (29/12/2026): Configurações → “Ver demonstração”
+  abre a família fictícia isolada, sem senha/internet e sem sincronizar
+  (ver `docs/demonstracao.md`). Ajuda revisor e divulgação a ver o app cheio,
+  mas **não substitui** a conta de teste do revisor para validar login.
 
 ## Permissões (mínimas e justificadas)
 

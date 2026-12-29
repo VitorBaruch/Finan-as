@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { storageSessaoSegura } from '../nativo/sessaoSegura'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /**
  * Cliente Supabase configurado só por variáveis de ambiente do Vite.
@@ -13,7 +14,15 @@ import { storageSessaoSegura } from '../nativo/sessaoSegura'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
-export const nuvemConfigurada = Boolean(url && anonKey)
+/**
+ * Na demonstração a nuvem nasce desligada: nenhum cliente Supabase é
+ * criado, então sync, banco conectado, família, consultor, backup do
+ * servidor e IA não têm por onde chamar a rede nem ler a sessão real.
+ * As telas mostram o estado fictício rotulado (ver demonstracao/).
+ */
+export const demonstracao = demonstracaoAtiva()
+
+export const nuvemConfigurada = !demonstracao && Boolean(url && anonKey)
 
 export const supabase: SupabaseClient | null = nuvemConfigurada
   ? createClient(url!, anonKey!, {

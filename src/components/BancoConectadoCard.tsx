@@ -30,6 +30,7 @@ import { DetalhesTecnicos } from './DetalhesTecnicos'
 import { useModoSimples } from './useModoSimples'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
+import { BancoDemonstracaoCard } from './Demonstracao'
 
 /**
  * Banco conectado (Pluggy Passport): passo a passo, campo seguro para a
@@ -96,7 +97,7 @@ function useEstadoBanco(usuarioId: string | undefined) {
 
 export default function BancoConectadoCard() {
   const [simples] = useModoSimples()
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const { estado, carregando, recarregar, retratoEm } = useEstadoBanco(usuario?.id)
   const online = useRede()
   const contasApp = useLiveQuery(() => db.contas.toArray(), [])
@@ -134,6 +135,7 @@ export default function BancoConectadoCard() {
     try { localStorage.setItem('financas-familiares:pluggy-passo', String(n)) } catch { /* segue */ }
   }
 
+  if (demonstracao) return <BancoDemonstracaoCard />
   if (!configurada) return null
 
   if (!usuario) {
@@ -712,11 +714,19 @@ export default function BancoConectadoCard() {
  */
 export function BotaoSincronizarBancoHoje() {
   const online = useRede()
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const { estado, recarregar } = useEstadoBanco(usuario?.id)
   const [sincronizando, setSincronizando] = useState(false)
   const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
 
+  if (demonstracao) {
+    return (
+      <p className="animar-subir animar-subir-1 mt-3 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-950 dark:bg-violet-500/10 dark:text-violet-100">
+        <strong>Banco Exemplo (demonstração)</strong> · retrato fictício somente leitura.
+        Nenhuma sincronização real acontece aqui.
+      </p>
+    )
+  }
   if (!configurada || !usuario || !estado?.tenhoCredencial) return null
   const resumo = resumoBancoHoje(estado)
 
@@ -793,8 +803,17 @@ export function BotaoSincronizarBancoHoje() {
  * aparece com banco conectado/pendente/com erro de alguém da família.
  */
 export function BancoConectadoHojeCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const { estado } = useEstadoBanco(usuario?.id)
+  if (demonstracao) {
+    return (
+      <p className="mt-4 text-xs text-ink-muted">
+        <span className="font-semibold text-ink-secondary">Banco Exemplo (demonstração):</span>{' '}
+        retrato fictício de hoje, sem conexão real.{' '}
+        <Link to="/configuracoes" className="font-semibold text-accent hover:underline">Detalhes</Link>
+      </p>
+    )
+  }
   if (!configurada || !usuario) return null
   const resumo = resumoBancoHoje(estado)
   if (!resumo.mostrar) return null

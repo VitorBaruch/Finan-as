@@ -14,6 +14,7 @@ import {
   type SeloProgresso,
 } from './dados'
 import { BarraProgresso, Folha, Quiz, SeloStatus } from './componentes'
+import { demonstracaoAtiva } from '../../demonstracao/modo'
 
 /**
  * Modo "Aprender do zero": trilha de ensinamento com módulos, exemplo fictício
@@ -178,6 +179,10 @@ function Certificado({ dados, trilhaCompleta }: { dados: AcademiaDados; trilhaCo
   const faltam = Math.max(0, TOTAL_AULAS_ZERO - dados.progresso.concluidasZero)
 
   async function baixar() {
+    if (demonstracaoAtiva()) {
+      setErro('Na demonstração, o certificado é fictício e nenhum arquivo real é baixado.')
+      return
+    }
     setGerando(true)
     setErro(null)
     try {

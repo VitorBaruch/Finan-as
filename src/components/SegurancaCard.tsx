@@ -5,6 +5,7 @@ import { traduzirErroAuth } from '../cloud/errosAuth'
 import { avaliarSenha, DESCRICAO_REQUISITOS } from '../domain/senhaForte'
 import { Button, Label } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { SegurancaDemonstracaoCard } from './Demonstracao'
 import { CampoSenha } from './CampoSenha'
 import { hojeISO } from '../domain/format'
 import { checklistProtecao } from '../domain/segurancaDicas'
@@ -37,7 +38,7 @@ import { useRede } from './estadoOfflineUtil'
 const CORES_FORCA = ['bg-hairline-strong', 'bg-[#d03b3b]', 'bg-[#c98500]', 'bg-[#0ca30c]', 'bg-[#0ca30c]']
 
 export default function SegurancaCard() {
-  const { configurada, usuario, exigirOnline, sair } = useAuthNuvem()
+  const { configurada, usuario, exigirOnline, sair, demonstracao } = useAuthNuvem()
   const online = useRede()
   const [senhaAtual, setSenhaAtual] = useState('')
   const [novaSenha, setNovaSenha] = useState('')
@@ -74,6 +75,7 @@ export default function SegurancaCard() {
     }
   }, [usuario])
 
+  if (demonstracao) return <SegurancaDemonstracaoCard />
   if (!configurada) {
     return (
       <CardRecolhivel id="seguranca">

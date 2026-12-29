@@ -11,6 +11,7 @@ import {
   type EstadoBancoConectado,
 } from '../../cloud/bancoConectado'
 import { useAuthNuvem } from '../../cloud/AuthContext'
+import { bancoAmpliadoDemonstracao, estadoBancoDemonstracao } from '../../demonstracao/retrato'
 import { useEstadoAvancado } from '../../cloud/avancado'
 import {
   resumirInvestimentos,
@@ -115,7 +116,7 @@ const classeChip = (ativo: boolean) =>
   }`
 
 export default function Investimentos() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const { estado, atualizar, origem } = useEstadoAvancado()
   const [novo, setNovo] = useState(VAZIO)
   const [inflacaoPremissa, setInflacaoPremissa] = useState(5)
@@ -124,8 +125,12 @@ export default function Investimentos() {
   const [filtroOrigem, setFiltroOrigem] = useState<'tudo' | OrigemPosicao>('tudo')
   const [busca, setBusca] = useState('')
 
-  const [estadoBanco, setEstadoBanco] = useState<EstadoBancoConectado | null>(null)
-  const [ampliado, setAmpliado] = useState<BancoAmpliado>(BANCO_AMPLIADO_VAZIO)
+  const [estadoBanco, setEstadoBanco] = useState<EstadoBancoConectado | null>(() =>
+    demonstracao ? estadoBancoDemonstracao() : null,
+  )
+  const [ampliado, setAmpliado] = useState<BancoAmpliado>(() =>
+    demonstracao ? bancoAmpliadoDemonstracao() : BANCO_AMPLIADO_VAZIO,
+  )
   const [carregandoBanco, setCarregandoBanco] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
   const [mensagemSync, setMensagemSync] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
@@ -133,7 +138,7 @@ export default function Investimentos() {
   const online = useRede()
 
   const recarregarBanco = useCallback(async () => {
-    if (!usuario) return
+    if (demonstracao || !usuario) return
     const chave = `investimentos-banco:${usuario.id}`
     type Retrato = { estadoBanco: EstadoBancoConectado; ampliado: BancoAmpliado }
     const usarRetrato = async () => {
@@ -168,7 +173,7 @@ export default function Investimentos() {
     } finally {
       setCarregandoBanco(false)
     }
-  }, [usuario])
+  }, [usuario, demonstracao])
 
   useEffect(() => {
     void recarregarBanco()
@@ -416,7 +421,7 @@ export default function Investimentos() {
     <div className="space-y-4">
       <CabecalhoAvancado
         pergunta="Quanto você tem investido?"
-        apoio="Posição do banco conectado e cadastro manual num lugar só, por tipo, instituição e objetivo."
+        apoio={demonstracao ? 'Retrato fictício do Banco Exemplo e cadastro manual da família da demonstração, sem conexão real.' : 'Posição do banco conectado e cadastro manual num lugar só, por tipo, instituição e objetivo.'}
         ajuda="Com o banco conectado, as posições vêm do Pluggy Passport em somente leitura: ninguém movimenta seu dinheiro. O cadastro manual é complemento para o que o banco não mostra — se um manual parecer repetir uma posição do banco, a tela avisa e não conta duas vezes. Faturas e empréstimos do banco são resumo de posição, nunca lançamento. Sem recomendação de onde investir."
         primeiroPasso="Conecte o banco em Configurações ou cadastre um investimento manual abaixo."
       />
@@ -474,6 +479,14 @@ export default function Investimentos() {
           <h3 className="font-display text-lg font-semibold text-ink">Banco conectado</h3>
           <Selo tom="good">Somente leitura</Selo>
         </div>
+        {demonstracao ? (
+          <p className="mt-1 text-sm text-ink-secondary">
+            Este é o <strong className="font-semibold text-ink">Banco Exemplo (demonstração)</strong>:
+            posições, fatura e empréstimos fictícios para mostrar a tela cheia. Nenhum banco real
+            está conectado, nenhuma credencial foi pedida e nada sincroniza daqui. Na conta real,
+            a leitura é somente leitura e você pode revogar quando quiser.
+          </p>
+        ) : (
         <p className="mt-1 text-sm text-ink-secondary">
           A leitura é pelo Pluggy Passport, com a autorização que você deu no app do seu banco
           (Open Finance): o app lê saldos, investimentos, faturas e empréstimos, mas{' '}
@@ -481,10 +494,11 @@ export default function Investimentos() {
           seu dinheiro. Posição lida não vira lançamento — a aplicação já saiu da conta como
           transação. Você revoga em Configurações → Banco conectado, no Passport ou no banco.
         </p>
+        )}
 
         {carregandoBanco && !estadoBanco ? (
           <p className="mt-3 text-sm text-ink-muted">Consultando suas conexões…</p>
-        ) : !configurada || !usuario ? (
+        ) : !demonstracao && (!configurada || !usuario) ? (
           <p className="mt-3 text-sm text-ink-secondary">
             Você está sem login na nuvem: o cadastro manual funciona aqui, mas a posição do banco
             só aparece depois de entrar e conectar.{' '}

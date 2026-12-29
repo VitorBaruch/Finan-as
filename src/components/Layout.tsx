@@ -19,6 +19,7 @@ import { TourGuiado, abrirTour } from './TourGuiado'
 import { PedidoAceite } from './PedidoAceite'
 import { useModoSimples } from './useModoSimples'
 import { FaixaOffline } from './EstadoOffline'
+import { FaixaDemonstracao } from './Demonstracao'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -764,6 +765,7 @@ export function Layout() {
 
       <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
         <div className="mx-auto max-w-6xl min-w-0">
+          <FaixaDemonstracao />
           <FaixaOffline />
           <PedidoAceite />
           <Outlet />

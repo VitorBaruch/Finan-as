@@ -42,6 +42,7 @@ describe('índice das Configurações', () => {
       'banco-conectado',
       'notificacoes-banco',
       'avisos-vencimento',
+      'demonstracao',
       'modo-simples',
       'aparencia',
       'apresentacao',
@@ -72,6 +73,10 @@ describe('índice das Configurações', () => {
     expect(primeiro('excluir conta')).toBe('meus-dados')
     expect(primeiro('dolar')).toBe('cotacoes')
     expect(primeiro('backup')).toBe('backup')
+    expect(primeiro('demonstração')).toBe('demonstracao')
+    expect(primeiro('demo')).toBe('demonstracao')
+    expect(primeiro('família fictícia')).toBe('demonstracao')
+    expect(primeiro('testar o app')).toBe('demonstracao')
   })
 
   it('termo vazio devolve tudo na ordem da tela; termo sem match devolve vazio', () => {

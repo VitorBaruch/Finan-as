@@ -13,6 +13,7 @@ import {
   type UsoMcp,
 } from '../cloud/mcpChaves'
 import { AvisoNuvemOffline } from './EstadoOffline'
+import { ConectarIaDemonstracaoCard } from './Demonstracao'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
@@ -22,7 +23,7 @@ import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUt
  * única vez; no banco fica só o hash.
  */
 export default function ConectarIaCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [chaves, setChaves] = useState<ChaveMcp[]>([])
   const [uso, setUso] = useState<UsoMcp[]>([])
   const [nome, setNome] = useState('Minha IA')
@@ -66,6 +67,7 @@ export default function ConectarIaCard() {
     if (usuario) void recarregar()
   }, [usuario, recarregar])
 
+  if (demonstracao) return <ConectarIaDemonstracaoCard />
   if (!configurada || !usuario) {
     return (
       <Card>

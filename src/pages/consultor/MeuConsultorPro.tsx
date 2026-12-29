@@ -16,6 +16,7 @@ import {
 import { Selo } from '../nova/comum'
 import { SeloConfirmacao } from './Agenda'
 import { formatarData, formatarQuando, formatBRL, mensagemErro } from './comum'
+import { PainelConsultorDemonstracaoCard } from '../../components/Demonstracao'
 
 /**
  * "Meu consultor" (parte profissional), lado da família: quem é o
@@ -31,7 +32,7 @@ import { formatarData, formatarQuando, formatBRL, mensagemErro } from './comum'
  * Sem consultor vinculado, o card não aparece.
  */
 export function MeuConsultorProCard() {
-  const { configurada, usuario } = useAuthNuvem()
+  const { configurada, usuario, demonstracao } = useAuthNuvem()
   const [dados, setDados] = useState<MeuConsultorPro | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -56,6 +57,7 @@ export function MeuConsultorProCard() {
     }
   }, [usuario])
 
+  if (demonstracao) return <PainelConsultorDemonstracaoCard />
   if (!configurada || !usuario || !dados || dados.vinculos.length === 0) return null
 
   async function agir(acao: () => Promise<void>, mensagem: string) {

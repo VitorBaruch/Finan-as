@@ -22,7 +22,7 @@ import {
   resumoFamiliaMes,
   type ModoGestao,
 } from '../../domain/casalFamilia'
-import { calcularAcerto } from '../../domain/divisaoCasal'
+import { calcularAcerto, participantesAcerto } from '../../domain/divisaoCasal'
 import { ehMovimentoEntrePessoas, repassesEntreTitulares, titularDoPix } from '../../domain/revisaoDados'
 import { linkWhatsApp, textoAcertoCasal } from '../../domain/acertoCompartilhavel'
 import { dividirProporcional } from '../../domain/dinheiro'
@@ -45,7 +45,7 @@ export default function Casal() {
   const titularesCadastrados = useLiveQuery(() => db.titulares.toArray(), [])
   const modoSalvo = useModoGestao()
   const percentuaisCombinados = usePercentuaisDivisao()
-  const { usuario, autorizacaoOffline, acessoOffline } = useAuthNuvem()
+  const { usuario, autorizacaoOffline, acessoOffline, demonstracao } = useAuthNuvem()
   const [familia, setFamilia] = useState<MinhaFamilia | null>(null)
   useEffect(() => {
     let vivo = true
@@ -142,48 +142,57 @@ export default function Casal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contas, lancamentos, mes, escopo, titulares.join('|')])
 
-  const percentualPadrao = titulares.length > 0 ? 100 / titulares.length : 0
-  const percentualDe = (t: string) => percentuais[t] ?? percentualPadrao
+  const participantes = participantesAcerto(titulares, percentuais)
+  const percentualPadrao = participantes.length > 0 ? 100 / participantes.length : 0
+  const percentualDe = (t: string) =>
+    percentuais[t] ?? (participantes.includes(t) ? percentualPadrao : 0)
+  const totalAcerto =
+    participantes.reduce((soma, t) => soma + (gastoPorTitular.get(t) ?? 0), 0) + gastoCasal
   // Repasse líquido (Pix entre titulares) vira contribuição de quem mandou.
   // Linhas já vêm espelhadas (líquidos opostos somando zero): somar o de
   // cada um, sem subtrair do outro de novo.
   const gastoLiquido = useMemo(() => {
     const mapa = new Map(gastoPorTitular)
-    if (titulares.length === 2) {
-      for (const r of repassesEntreTitulares(apenasContasBRL(contas, lancamentos), titulares, mes)) {
+    if (participantes.length === 2) {
+      for (const r of repassesEntreTitulares(apenasContasBRL(contas, lancamentos), participantes, mes)) {
         mapa.set(r.titular, (mapa.get(r.titular) ?? 0) + r.liquidoContribuido)
       }
     }
     return mapa
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gastoPorTitular, contas, lancamentos, mes, titulares.join('|')])
-  const acerto = calcularAcerto(titulares, gastoLiquido, percentualDe, totalGeral, gastoCasal)
+  }, [gastoPorTitular, contas, lancamentos, mes, participantes.join('|')])
+  const acerto = calcularAcerto(participantes, gastoLiquido, percentualDe, totalAcerto, gastoCasal)
   const ideais = useMemo(() => {
     const partes = dividirProporcional(
-      totalGeral,
-      titulares.map((t) => percentualDe(t)),
+      totalAcerto,
+      participantes.map((t) => percentualDe(t)),
     )
-    return new Map(titulares.map((t, i) => [t, partes[i]]))
+    return new Map(participantes.map((t, i) => [t, partes[i]]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [titulares.join('|'), totalGeral, percentuais])
+  }, [participantes.join('|'), totalAcerto, percentuais])
 
-  const texto = textoAcertoCasal({
+  const textoBase = textoAcertoCasal({
     devedor: acerto.devedor,
     credor: acerto.credor,
     valor: acerto.valor,
     mesLabel: formatMesAno(mes),
-    detalhes: titulares.map((t) => ({
+    detalhes: participantes.map((t) => ({
       titular: t,
       pago: gastoPorTitular.get(t) ?? 0,
       ideal: ideais.get(t) ?? 0,
     })),
   })
 
+  const texto = demonstracao
+    ? `Demonstração — família fictícia (Marina e Rafael)\n\n${textoBase}`
+    : textoBase
+
   function definirPercentual(t: string, valor: number) {
-    // Ajusta o outro para fechar 100 quando são duas pessoas.
+    // Ajusta o outro participante para fechar 100; titulares com 0%
+    // (ex.: filhos) continuam fora do rateio.
     const novos = { ...percentuais, [t]: valor }
-    if (titulares.length === 2) {
-      const outro = titulares.find((x) => x !== t)!
+    if (participantes.length === 2 && participantes.includes(t)) {
+      const outro = participantes.find((x) => x !== t)!
       novos[outro] = 100 - valor
     }
     setPercentuais(novos)
@@ -231,6 +240,25 @@ export default function Casal() {
       {/* Como o modelo funciona de verdade, sem promessa falsa. */}
       <Card className="animar-subir animar-subir-1 mt-4">
         <h3 className="font-display text-lg font-semibold text-ink">Como funciona para vocês</h3>
+        {demonstracao ? (
+          <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink-secondary">
+            <li>
+              <strong className="text-ink">Marina e Rafael, um espaço só (fictício).</strong> Nesta demonstração os
+              dois aparecem vinculados como casal, com contas próprias, conta da casa e o mesmo orçamento — sem
+              login, senha ou dado real de ninguém.
+            </li>
+            <li>
+              <strong className="text-ink">Theo e Luna são titulares, não login.</strong> Os gastos e cofrinhos
+              deles aparecem no nome de cada um; quem lança é o casal, e o acerto continua só entre Marina e
+              Rafael, no combinado 55% / 45%.
+            </li>
+            <li>
+              <strong className="text-ink">Na família de verdade</strong>, cada adulto entra com o próprio login
+              pelo convite e vê os mesmos dados em tempo real; titular continua sendo o nome marcado na conta ou
+              no lançamento.
+            </li>
+          </ul>
+        ) : (
         <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink-secondary">
           <li>
             <strong className="text-ink">Cada um com o seu login, um espaço só.</strong> Quem cria a família é o
@@ -277,6 +305,7 @@ export default function Casal() {
             é creditada aos dois. Ele mostra quem transfere quanto — a transferência em si vocês fazem no banco.
           </li>
         </ul>
+        )}
         {familia && (
           <p className="mt-3 rounded-xl bg-surface-2/60 px-3 py-2 text-xs text-ink-secondary">
             {familia.souDono
@@ -362,7 +391,7 @@ export default function Casal() {
                     para {acerto.credor}
                   </p>
                   <p className="mt-2 text-sm text-ink-secondary">
-                    Total considerado: {formatBRL(totalGeral)}
+                    Total considerado no acerto: {formatBRL(totalAcerto)}
                     {gastoCasal > 0 && <> · {formatBRL(gastoCasal)} saiu da conta compartilhada e já foi creditado aos dois</>}
                   </p>
                 </>
@@ -370,20 +399,26 @@ export default function Casal() {
                 <>
                   <p className="font-display text-3xl font-bold text-[var(--c-good)]">Está tudo acertado 🎉</p>
                   <p className="mt-1 text-sm text-ink-secondary">
-                    Ninguém deve nada em {formatMesAno(mes)} (total de {formatBRL(totalGeral)}).
+                    Ninguém deve nada em {formatMesAno(mes)} (total do acerto de {formatBRL(totalAcerto)}).
                   </p>
                 </>
               )}
 
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <a
-                  href={linkWhatsApp(texto)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-xl bg-[#128c4a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
-                >
-                  Mandar no WhatsApp
-                </a>
+                {demonstracao ? (
+                  <span className="rounded-xl bg-surface-2 px-4 py-2.5 text-sm font-semibold text-ink-muted">
+                    WhatsApp desligado na demonstração
+                  </span>
+                ) : (
+                  <a
+                    href={linkWhatsApp(texto)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-xl bg-[#128c4a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
+                  >
+                    Mandar no WhatsApp
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={copiar}
@@ -436,7 +471,7 @@ export default function Casal() {
               <Card className="animar-subir animar-subir-2">
                 <h3 className="font-display text-lg font-semibold text-ink">A divisão combinada</h3>
                 <div className="mt-3 space-y-4">
-                  {titulares.map((t) => (
+                  {(participantes.length === 2 ? participantes : titulares).map((t) => (
                     <div key={t}>
                       <label className="flex items-center justify-between text-sm" htmlFor={`pct-${t}`}>
                         <span className="font-medium text-ink">{t}</span>
@@ -641,7 +676,7 @@ export default function Casal() {
       </Card>
 
       <CasalProsperar
-        titulares={titulares}
+        titulares={participantes.length === 2 ? participantes : titulares}
         rendas={Object.fromEntries(resumoMes.filter((r) => !r.compartilhado).map((r) => [r.titular, r.entrou]))}
         despesasComuns={totalContasCasa}
         mes={mes}

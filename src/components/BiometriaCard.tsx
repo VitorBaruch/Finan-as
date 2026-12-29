@@ -6,6 +6,7 @@ import {
   definirBiometria,
   ehNativo,
 } from '../nativo/capacitor'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /**
  * Trava biométrica opcional — só existe no app instalável.
@@ -27,6 +28,16 @@ export default function BiometriaCard() {
   }, [])
 
   if (!ehNativo()) return null
+  if (demonstracaoAtiva()) {
+    return (
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Segurança do aparelho (demonstração)</h3>
+        <p className="text-sm text-ink-secondary">
+          A trava com digital, rosto ou PIN continua valendo do jeito que você deixou. Para ativar ou desativar, saia da demonstração.
+        </p>
+      </Card>
+    )
+  }
 
   async function alternar() {
     setMexendo(true)

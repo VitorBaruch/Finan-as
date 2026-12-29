@@ -26,6 +26,8 @@ import {
 } from '../nativo/pushNativo'
 import { Button, Card } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
+import { NotificacoesBancoDemonstracaoCard } from './Demonstracao'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /**
  * Controles nativos do Android:
@@ -60,6 +62,7 @@ export default function NotificacoesBancoCard() {
   const contas = useLiveQuery(() => db.contas.toArray(), []) ?? []
 
   useEffect(() => {
+    if (demonstracaoAtiva()) return
     if (!leituraNotificacoesBancoDisponivel()) return
     let vivo = true
     const carregar = async () => {
@@ -86,6 +89,8 @@ export default function NotificacoesBancoCard() {
       removerListener?.()
     }
   }, [])
+
+  if (demonstracaoAtiva()) return <NotificacoesBancoDemonstracaoCard />
 
   if (!leituraNotificacoesBancoDisponivel()) {
     // Na web/PWA o navegador não permite ler notificação de outro app, e no

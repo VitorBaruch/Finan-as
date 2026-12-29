@@ -6,10 +6,11 @@ import { baixarBackup, limparTodosOsDados, montarBackup } from '../db/backup'
 import { exportarPlanilhaCompleta } from '../domain/exportarPlanilha'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { useRede } from './estadoOfflineUtil'
+import { MeusDadosDemonstracaoCard } from './Demonstracao'
 
 /** Exportar meus dados + excluir minha conta (LGPD/prontidão pública). */
 export default function MeusDadosCard() {
-  const { usuario, sair, exigirOnline } = useAuthNuvem()
+  const { usuario, sair, exigirOnline, demonstracao } = useAuthNuvem()
   const online = useRede()
   const [confirmacao, setConfirmacao] = useState('')
   const [entendi, setEntendi] = useState(false)
@@ -38,6 +39,8 @@ export default function MeusDadosCard() {
       setExcluindo(false)
     }
   }
+
+  if (demonstracao) return <MeusDadosDemonstracaoCard />
 
   return (
     <Card>

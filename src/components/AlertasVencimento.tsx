@@ -11,6 +11,7 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { MENSAGEM_PUSH_NATIVO_INDISPONIVEL } from '../nativo/pushNativo'
 import { Button, Card } from './ui'
+import { AvisosDemonstracaoCard } from './Demonstracao'
 
 const TEXTO_ESTADO: Record<EstadoAvisos, string> = {
   verificando: 'Conferindo os avisos neste aparelho…',
@@ -39,7 +40,7 @@ const TEXTO_ESTADO: Record<EstadoAvisos, string> = {
  * mesmo aparelho, para não avisar duas vezes.
  */
 export function AlertasVencimento() {
-  const { usuario, carregando: carregandoLogin } = useAuthNuvem()
+  const { usuario, carregando: carregandoLogin, demonstracao } = useAuthNuvem()
   const [estado, setEstado] = useState<EstadoAvisos>('verificando')
   const [mensagem, setMensagem] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -53,7 +54,7 @@ export function AlertasVencimento() {
   }, [usuario])
 
   useEffect(() => {
-    if (carregandoLogin) return
+    if (demonstracao || carregandoLogin) return
     let ativo = true
     verificarEstadoAvisos(Boolean(usuario))
       .then((novoEstado) => {
@@ -65,14 +66,14 @@ export function AlertasVencimento() {
     return () => {
       ativo = false
     }
-  }, [carregandoLogin, usuario])
+  }, [carregandoLogin, usuario, demonstracao])
 
   // Reserva local só quando o aviso do servidor não está ativo aqui.
   useEffect(() => {
-    if (estado === 'ativo' || estado === 'verificando' || estado === 'ativando') return
+    if (demonstracao || estado === 'ativo' || estado === 'verificando' || estado === 'ativando') return
     const parar = iniciarVigiaVencimentos(() => db.lancamentos.toArray())
     return parar
-  }, [estado])
+  }, [estado, demonstracao])
 
   async function ativar() {
     setEstado('ativando')
@@ -102,6 +103,8 @@ export function AlertasVencimento() {
       await conferir()
     }
   }
+
+  if (demonstracao) return <AvisosDemonstracaoCard />
 
   return (
     <Card>

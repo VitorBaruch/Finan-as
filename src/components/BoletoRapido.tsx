@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import { interpretarBoleto } from '../domain/boleto'
 import { formatBRL, formatDataCurta } from '../domain/format'
 import { Button, Card, FormError, Input, Label, Select } from './ui'
+import { demonstracaoAtiva } from '../demonstracao/modo'
 
 /*
  * BarcodeDetector não está na lib DOM do TypeScript e só existe no
@@ -91,6 +92,7 @@ export function BoletoRapido({ onSucesso }: { onSucesso?: () => void }) {
   useEffect(() => pararCamera, [])
 
   async function abrirCamera() {
+    if (demonstracaoAtiva()) return
     setErroCamera(null)
     setSucesso(null)
     const Detector = obterConstrutorDetector()
@@ -230,7 +232,7 @@ export function BoletoRapido({ onSucesso }: { onSucesso?: () => void }) {
         />
       </div>
 
-      {temDetector && !cameraAberta && (
+      {temDetector && !cameraAberta && !demonstracaoAtiva() && (
         <div className="mt-2">
           <Button variant="secondary" onClick={abrirCamera}>
             Ler código de barras com a câmera
