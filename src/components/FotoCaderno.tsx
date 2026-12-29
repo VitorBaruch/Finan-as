@@ -145,7 +145,7 @@ export function FotoCaderno({
       }
     } catch {
       setErro(
-        'A leitura da foto falhou neste aparelho (na primeira vez ela baixa o leitor e precisa de internet). Confira a conexão e tente de novo, ou escreva o texto abaixo e toque em Reprocessar.',
+        'A leitura da foto falhou neste aparelho. Na web, a primeira leitura baixa o leitor do próprio site (precisa de internet uma vez; depois funciona offline). Confira a conexão e tente de novo, ou escreva o texto abaixo e toque em Reprocessar.',
       )
     } finally {
       setLendo(false)

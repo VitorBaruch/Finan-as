@@ -3,10 +3,16 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { registrarServiceWorker } from './pwa/registrarSw'
 import { ehNativo, iniciarNativo } from './nativo/capacitor'
+import { instalarMonitoramento } from './infra/monitoramento'
+import { LimiteErro } from './components/LimiteErro'
 
 // No app instalável os arquivos já vão empacotados: service worker
 // só atrapalharia a atualização pela loja. No PWA ele continua igual.
 if (!ehNativo()) registrarServiceWorker()
+
+// Diagnóstico local de erros, sanitizado e sem dado pessoal
+// (src/infra/monitoramento.ts). Nada sai do aparelho por padrão.
+instalarMonitoramento()
 
 async function montar() {
   // Import dinâmico de propósito: no app nativo, o App (e o cliente
@@ -16,7 +22,9 @@ async function montar() {
   const { default: App } = await import('./App.tsx')
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <LimiteErro>
+        <App />
+      </LimiteErro>
     </StrictMode>,
   )
 }

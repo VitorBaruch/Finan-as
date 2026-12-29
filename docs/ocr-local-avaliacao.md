@@ -1,9 +1,11 @@
 # OCR local sem CDN — avaliação (foto do caderno/ponto)
 
-Estado em 29/12/2026: avaliação apenas, **nenhuma mudança de código**
-neste pacote (`src/ocr/motorOcr.ts` ficou como está e o build não foi
-tocado). Decisão e implementação ficam para a integração, com medição
-no build real.
+**Atualização 29/12/2026 (noite): implementado.** Worker, núcleo
+(2 variantes LSTM) e idioma `por` (best_int) empacotados em
+`/ocr/v7/` pelo build, cache offline no service worker e CSP
+ajustada — medição, limites e o teste que falta (foto real no
+navegador/APK) em `docs/escala-seguranca-prontidao.md`, seção 1.
+O texto abaixo é a avaliação original, mantida como registro.
 
 ## Como está hoje
 

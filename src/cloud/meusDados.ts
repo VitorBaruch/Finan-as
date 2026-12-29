@@ -125,7 +125,7 @@ export async function exportarMeusDadosServidor(): Promise<ResultadoExportacaoSe
  * Confere a senha atual sem tocar na sessão do app: cliente isolado, sem
  * persistir nada. Devolve só o token fresco da conferência.
  */
-async function reautenticarComSenha(email: string, senha: string): Promise<string> {
+async function reautenticarComSenha(email: string, senha: string, captchaToken?: string | null): Promise<string> {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
   if (!url || !anonKey) throw new Error('Nuvem não configurada neste aparelho.')
@@ -136,7 +136,11 @@ async function reautenticarComSenha(email: string, senha: string): Promise<strin
       detectSessionInUrl: false,
     },
   })
-  const { data, error } = await isolado.auth.signInWithPassword({ email, password: senha })
+  const { data, error } = await isolado.auth.signInWithPassword({
+    email,
+    password: senha,
+    ...(captchaToken ? { options: { captchaToken } } : {}),
+  })
   if (error || !data.session?.access_token) {
     throw new ErroMeusDados(
       'Senha atual incorreta. Confira e tente de novo.',
@@ -157,6 +161,8 @@ export interface PedidoExclusao {
    * que revoga a conexão no Passport/banco por conta própria.
    */
   seguirSemPluggy?: boolean
+  /** Token do captcha, quando ligado (src/cloud/captcha.ts). */
+  captchaToken?: string | null
 }
 
 /**
@@ -182,7 +188,7 @@ export async function excluirMinhaContaServidor(
       null,
     )
   }
-  const tokenReautenticacao = await reautenticarComSenha(pedido.email, pedido.senhaAtual)
+  const tokenReautenticacao = await reautenticarComSenha(pedido.email, pedido.senhaAtual, pedido.captchaToken)
   const resposta = await chamarFuncao({
     acao: 'excluir-conta',
     confirmacao: 'EXCLUIR',

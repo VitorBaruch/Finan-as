@@ -3,7 +3,7 @@ import { ITENS_CONFIANCA, VERSAO_APP } from '../confianca'
 import { CONTATO_DADOS, VERSAO_PRIVACIDADE, VERSAO_TERMOS } from '../juridico'
 
 /** Rotas que já existem no App.tsx — confiança não inventa rota nova. */
-const ROTAS_EXISTENTES = new Set(['/configuracoes', '/termos', '/privacidade', '/planos'])
+const ROTAS_EXISTENTES = new Set(['/configuracoes', '/termos', '/privacidade', '/planos', '/suporte'])
 
 describe('confiança visível', () => {
   it('cobre segurança, status, suporte, versões, exportar/excluir, não-venda e Pluggy', () => {

@@ -103,6 +103,7 @@ describe('estado dos cards recolhíveis neste aparelho', () => {
       'notificacoes-banco',
       'widgets',
       'apresentacao',
+      'suporte-beta',
       'onde-ficam',
       'revisao-dados',
       'cotacoes',

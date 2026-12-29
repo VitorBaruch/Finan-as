@@ -53,11 +53,11 @@ interface AuthNuvem {
   /** Motivo do bloqueio (expiração/revogação) para a tela de login. */
   bloqueioOffline: string | null
   limparBloqueioOffline: () => void
-  entrar: (email: string, senha: string) => Promise<void>
-  cadastrar: (email: string, senha: string, origemAceite?: string) => Promise<'confirmar-email' | 'entrou'>
+  entrar: (email: string, senha: string, captchaToken?: string | null) => Promise<void>
+  cadastrar: (email: string, senha: string, origemAceite?: string, captchaToken?: string | null) => Promise<'confirmar-email' | 'entrou'>
   sair: (confirmado?: boolean) => Promise<ResultadoSair>
-  recuperarSenha: (email: string) => Promise<void>
-  reenviarConfirmacao: (email: string) => Promise<void>
+  recuperarSenha: (email: string, captchaToken?: string | null) => Promise<void>
+  reenviarConfirmacao: (email: string, captchaToken?: string | null) => Promise<void>
   recuperandoSenha: boolean
   definirNovaSenha: (senha: string) => Promise<void>
   /** Ação sensível: exige internet + sessão real (e MFA já concluído). */
@@ -426,16 +426,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const entrar = useCallback(async (email: string, senha: string) => {
+  const entrar = useCallback(async (email: string, senha: string, captchaToken?: string | null) => {
     if (demonstracao) throw new Error('Você está na demonstração, com uma família fictícia. Saia da demonstração em Configurações para entrar na sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('entrar na sua conta')
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: senha })
+    // captchaToken só vai quando o widget está ligado (src/cloud/captcha.ts);
+    // desligado, a chamada é exatamente a de sempre.
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password: senha,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
+    })
     if (error) throw new ErroAuth(traduzirErroAuth(error))
     if (data.user) await aoLogar(data.user)
   }, [aoLogar])
 
-  const cadastrar = useCallback(async (email: string, senha: string, origemAceite = 'cadastro') => {
+  const cadastrar = useCallback(async (email: string, senha: string, origemAceite = 'cadastro', captchaToken?: string | null) => {
     if (demonstracao) throw new Error('Você está na demonstração, com uma família fictícia. Saia da demonstração em Configurações para criar sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('criar sua conta')
@@ -444,7 +450,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password: senha,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: {
+        emailRedirectTo: window.location.origin + window.location.pathname,
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     })
     if (error) throw new ErroAuth(traduzirErroAuth(error))
     guardarAceitePendente(origemAceite)
@@ -475,24 +484,28 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, [autorizacaoOffline?.donoId, limparAparelho])
 
-  const recuperarSenha = useCallback(async (email: string) => {
+  const recuperarSenha = useCallback(async (email: string, captchaToken?: string | null) => {
     if (demonstracao) throw new Error('Na demonstração não há conta nem senha. Saia da demonstração em Configurações para recuperar a senha da sua conta.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('recuperar sua senha')
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + window.location.pathname,
+      ...(captchaToken ? { captchaToken } : {}),
     })
     if (error) throw new ErroAuth(traduzirErroAuth(error))
   }, [])
 
-  const reenviarConfirmacao = useCallback(async (email: string) => {
+  const reenviarConfirmacao = useCallback(async (email: string, captchaToken?: string | null) => {
     if (demonstracao) throw new Error('Na demonstração não há conta para confirmar.')
     if (!supabase) throw new Error('Nuvem não configurada neste build.')
     exigirOnlineParaAcaoSensivel('reenviar a confirmação')
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: {
+        emailRedirectTo: window.location.origin + window.location.pathname,
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     })
     if (error) throw new ErroAuth(traduzirErroAuth(error))
   }, [])

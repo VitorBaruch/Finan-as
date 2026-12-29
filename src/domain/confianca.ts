@@ -15,7 +15,7 @@ import { CONTATO_DADOS, DATA_JURIDICO, VERSAO_PRIVACIDADE, VERSAO_TERMOS } from 
  * Versão do app mostrada para a pessoa. Manter igual ao `version` do
  * `package.json` e ao `versionName` do Android a cada release.
  */
-export const VERSAO_APP = '1.5.0'
+export const VERSAO_APP = '1.6.0'
 
 export interface ItemConfianca {
   id: string
@@ -73,8 +73,8 @@ export const ITENS_CONFIANCA: readonly ItemConfianca[] = [
     id: 'suporte',
     titulo: 'Suporte pelo e-mail do responsável',
     texto: `Não há central de atendimento nem prazo garantido de resposta: quem responde é a pessoa que mantém o projeto, pelo e-mail ${CONTATO_DADOS}. Para exercer seus direitos sobre os dados, esse também é o canal — e muita coisa você faz sozinho no app (exportar, revogar acessos, excluir).`,
-    href: `mailto:${CONTATO_DADOS}?subject=${encodeURIComponent('Suporte — Finanças da Família')}`,
-    rotuloLink: 'Escrever para o suporte',
+    rota: '/suporte',
+    rotuloLink: 'Abrir Suporte e beta (FAQ, feedback e canal)',
   },
   {
     id: 'versoes',

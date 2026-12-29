@@ -8,6 +8,7 @@ import { saldoConta } from '../domain/reports'
 import { formatBRL, formatDataCurta } from '../domain/format'
 import type { Freelance } from '../domain/ponto'
 import { demonstracaoAtiva } from '../demonstracao/modo'
+import PjMeiManualCard from './PjMeiManualCard'
 import {
   compararServicos,
   datasRecorrentes,
@@ -447,6 +448,8 @@ export default function PrestadorServico({
           )}
         </div>
       </Card>
+
+      <PjMeiManualCard freelances={freelances} competencia={competencia} />
     </div>
   )
 }
