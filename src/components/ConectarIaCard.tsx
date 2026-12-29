@@ -27,7 +27,7 @@ export default function ConectarIaCard() {
   const [chaves, setChaves] = useState<ChaveMcp[]>([])
   const [uso, setUso] = useState<UsoMcp[]>([])
   const [nome, setNome] = useState('Minha IA')
-  const [escrita, setEscrita] = useState(true)
+  const [escrita, setEscrita] = useState(false) // só leitura por padrão; escrita é opt-in
   const [chaveNova, setChaveNova] = useState('')
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')

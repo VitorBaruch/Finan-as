@@ -170,3 +170,64 @@ privacidade em recentes (Android 13+) sem `FLAG_SECURE`. Dexie não é
 cifrado campo a campo — sandbox + criptografia do aparelho + Keystore
 para sessão/autorização; aparelho desbloqueado/root continua risco.
 Detalhe completo em `docs/offline-seguro.md`.
+
+## Auditoria completa 2026-12-29 (lista externa trazida pelo dono)
+
+Verificação ao vivo (somente metadados): 63/63 tabelas públicas com RLS,
+0 grant para anon, nenhuma policy `true`, nenhuma view pública, funções
+SECURITY DEFINER com search_path fixo, bucket de backup privado. Webhook
+Pluggy não existe (polling manual + cron). IDs bigint sequenciais no núcleo
+são mitigados por RLS + PK composta (user_id,id) + FK composta; UUID já é
+usado nas tabelas banco_*/mcp/consultor. Migrar o núcleo para UUID é
+mudança arquitetural sem ganho proporcional hoje — não fazer sem plano.
+
+Corrigido no código nesta rodada (aguardando publicação aprovada):
+MCP exige aal2 de quem tem authenticator; privacidade MCP fail-closed e
+cobrindo investimentos/empresa/patrimônio; descrição de Pix/banco sai
+sanitizada/truncada com aviso de dado não confiável; destructiveHint
+honesto em editar/bater ponto; rate limit e teto de corpo no MCP;
+auditoria MCP sem mensagem crua e com ferramenta validada; chave MCP
+nasce só leitura; banco-conectado barra membro só-ver nas escritas,
+filtra privado_de de outra pessoa e valida host do `next` da Pluggy,
+com cooldown de sincronizar/conectar; push de vencimento respeita
+privado_de; backup automático cobre as tabelas novas e pagina com ordem
+estável; deep link malformado não derruba a inicialização; await nas
+travas de ação sensível; consentimento OAuth valida destino https e
+mostra o host; Privacidade e Data Safety declaram IA/MCP, notificações
+bancárias, FCM/push, voz e câmbio. Migração
+`20261229_seguranca_auditoria.sql` (não aplicada): default ACL sem anon,
+revoga TRUNCATE etc., policies to authenticated, consultor_auditar com
+vínculo, chave MCP só-leitura/expiração/revogação terminal e exclusão de
+conta apagando privado do membro + credencial do Vault e preservando
+aceites anonimizados.
+
+Lacunas registradas, por ordem: (1) `criar-checkout` e `stripe-webhook`
+estão deployadas mas fora do repositório — versionar e auditar assinatura
+antes de cobrar qualquer coisa; (2) aprovação de escrita MCP ainda é
+confirmar=true (não prova aprovação humana) — próximo passo é pedido
+pendente aprovado no app; (3) OAuth concede leitura+escrita sem escolha
+só-leitura nem lista/revogação de concessões na UI; (4) exportação é do
+aparelho, falta exportação completa do servidor; (5) exclusão de conta
+não chama DELETE /items na Pluggy (revogar no Passport/banco continua
+necessário) nem reautentica; (6) sem captcha, staging, PITR, Sentry,
+WAF, Play Integrity/App Attest, passkeys, iOS nativo nem pentest —
+dependem de conta/custo/decisão do dono; (7) OCR baixa leitor de CDN
+(empacotar local antes da loja); (8) leitura de notificação bancária
+precisa allowlist no Java, expiração/limpeza de pendentes e decisão de
+flavor para a Play; (9) dono da família não transfere propriedade nem
+sai; histórico fica com o dono; (10) retenção de auditoria/logs sem prazo
+definido. Antes de beta aberto: itens 1–5 + Brevo + senha única +
+authenticator. Antes de milhares/lojas: captcha, staging, PITR/backup
+offsite, monitoramento com scrubbing, jurídico, pentest IDOR/RLS.
+
+### Runbook mínimo de incidente
+1. Conter: revogar chaves MCP e sessões (Sair de todos), desativar
+   credenciais Pluggy afetadas, rotacionar segredos de cron e, se houver
+   suspeita no service_role, rotacionar no painel Supabase e republicar
+   as funções. 2. Preservar: baixar backup mais recente e logs da
+   plataforma sem apagar nada. 3. Avaliar: quais usuários/dados, desde
+   quando, com evidência. 4. Comunicar: titulares afetados e ANPD nos
+   prazos da LGPD, com texto simples do que houve e o que fazer (trocar
+   senha, revogar banco/IA). 5. Corrigir, testar isolamento A/B e só
+   reabrir depois da causa fechada. Manutenção programada: avisar no app
+   e por e-mail quando o SMTP estiver ativo.

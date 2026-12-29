@@ -20,5 +20,8 @@ describe('rotaDeDeepLink', () => {
     expect(rotaDeDeepLink('https://exemplo.com/#/convite/K7QX-4MNP')).toBeNull()
     expect(rotaDeDeepLink('financasfamilia://configuracoes')).toBeNull()
     expect(rotaDeDeepLink('não é url')).toBeNull()
+    // % malformado não pode derrubar a inicialização nativa (auditoria 29/12)
+    expect(rotaDeDeepLink('financasfamilia://convite/%E0%A4%A')).toBeNull()
+    expect(rotaDeDeepLink('https://financas-da-familia-gules.vercel.app/convite/%')).toBeNull()
   })
 })

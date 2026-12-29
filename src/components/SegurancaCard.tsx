@@ -134,7 +134,7 @@ export default function SegurancaCard() {
 
   async function sairDeTodosOsAparelhos() {
     if (!supabase) return
-    try { exigirOnline('sair de todos os aparelhos') } catch (err) { setErro(err instanceof Error ? err.message : 'Sem internet.'); return }
+    try { await exigirOnline('sair de todos os aparelhos') } catch (err) { setErro(err instanceof Error ? err.message : 'Sem internet.'); return }
     const confirmar = window.confirm(
       'Isso encerra a sessão em TODOS os aparelhos, incluindo este. Você vai precisar entrar de novo com e-mail e senha. Continuar?',
     )

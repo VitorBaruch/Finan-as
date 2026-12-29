@@ -19,14 +19,14 @@ export default function MeusDadosCard() {
   const [msg, setMsg] = useState<string | null>(null)
 
   async function exportarJson() {
-    try { exigirOnline('exportar seus dados') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
+    try { await exigirOnline('exportar seus dados') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
     baixarBackup(await montarBackup())
     setMsg('Arquivo com seus dados baixado.')
   }
 
   async function excluir() {
     if (!supabase || !usuario) return
-    try { exigirOnline('excluir sua conta') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
+    try { await exigirOnline('excluir sua conta') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
     setExcluindo(true); setErro(null)
     try {
       const { error } = await supabase.rpc('excluir_minha_conta', { p_confirmacao: confirmacao.trim() })
@@ -53,7 +53,7 @@ export default function MeusDadosCard() {
       <AvisoNuvemOffline oQue="exportar ou excluir a conta" />
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={!online} onClick={() => void exportarJson()}>Exportar meus dados (JSON)</Button>
-        <Button variant="secondary" disabled={!online} onClick={() => { try { exigirOnline('exportar seus dados'); void exportarPlanilhaCompleta() } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.') } }}>Exportar planilha</Button>
+        <Button variant="secondary" disabled={!online} onClick={() => { void (async () => { try { await exigirOnline('exportar seus dados'); await exportarPlanilhaCompleta() } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.') } })() }}>Exportar planilha</Button>
       </div>
       {msg && <p className="mt-2 text-sm text-emerald-600">{msg}</p>}
       {usuario && (

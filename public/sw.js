@@ -203,7 +203,7 @@ self.addEventListener('push', (event) => {
     typeof dados.corpo === 'string' && dados.corpo
       ? dados.corpo
       : 'Você tem contas para olhar nos vencimentos.'
-  const url = typeof dados.url === 'string' && dados.url.startsWith('/') ? dados.url : '/#/vencimentos'
+  const url = typeof dados.url === 'string' && dados.url.startsWith('/') && !dados.url.startsWith('//') ? dados.url : '/#/vencimentos'
   event.waitUntil(
     self.registration.showNotification(titulo, {
       body: corpo,

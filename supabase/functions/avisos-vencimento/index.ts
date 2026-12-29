@@ -545,6 +545,7 @@ if (deno?.serve) {
     }
     interface LinhaLancamento extends LancamentoAviso {
       user_id: string
+      privado_de?: string | null
     }
 
     let aparelhos: LinhaAparelho[]
@@ -558,7 +559,7 @@ if (deno?.serve) {
       lancamentos = await consultarRest<LinhaLancamento[]>(
         urlSupabase,
         chaveServico,
-        'lancamentos?select=user_id,descricao,valor,data' +
+        'lancamentos?select=user_id,descricao,valor,data,privado_de' +
           '&tipo=eq.despesa&status=eq.previsto' +
           `&data=gte.${limiteVencidas}&data=lte.${amanhaIso}` +
           '&order=data.asc&limit=5000',
@@ -569,9 +570,12 @@ if (deno?.serve) {
 
     const porUsuario = new Map<string, LinhaLancamento[]>()
     for (const lancamento of lancamentos) {
-      const lista = porUsuario.get(lancamento.user_id) ?? []
+      // Conta privada avisa só quem a marcou — nunca o dono do espaço
+      // nem o cônjuge. Sem privado_de, avisa o dono dos dados.
+      const destinatario = lancamento.privado_de ?? lancamento.user_id
+      const lista = porUsuario.get(destinatario) ?? []
       lista.push(lancamento)
-      porUsuario.set(lancamento.user_id, lista)
+      porUsuario.set(destinatario, lista)
     }
 
     let contaFcm: ContaServicoFcm | null = null

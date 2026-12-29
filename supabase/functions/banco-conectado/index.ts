@@ -192,7 +192,8 @@ export interface TransacaoPluggy {
   currencyCode?: string
 }
 
-export const PLUGGY_API = 'https://api.pluggy.ai'
+export const ultimaAcaoBanco = new Map<string, number>()
+const PLUGGY_API = 'https://api.pluggy.ai'
 /** Passport gratuito: até 5 conexões ativas do mesmo titular. */
 export const MAX_CONEXOES = 5
 /** Primeira sincronização: últimos 90 dias (não despeja 12 meses de uma vez). */
@@ -377,9 +378,13 @@ export async function buscarTodasTransacoes(
     todas.push(...(corpo.results ?? []))
     const next = corpo.next ?? null
     if (!next) break
-    url = next.startsWith('http')
-      ? next
-      : `${PLUGGY_API}/v2/transactions${next.startsWith('?') ? next : `?${next}`}`
+    if (next.startsWith('http')) {
+      // A chave da Pluggy nunca segue para host estranho.
+      if (new URL(next).hostname !== 'api.pluggy.ai') throw new Error('A Pluggy devolveu uma página de outro endereço; sincronização interrompida.')
+      url = next
+    } else {
+      url = `${PLUGGY_API}/v2/transactions${next.startsWith('?') ? next : `?${next}`}`
+    }
   }
   return todas
 }
@@ -1478,13 +1483,15 @@ if (deno?.serve) {
 
     /** Dono dos dados (família) e nome do titular de quem conectou. */
     async function contextoDoUsuario(userId: string, email?: string) {
-      const membros = await rest<{ familia_id: string; nome: string }[]>(
-        `familia_membros?user_id=eq.${userId}&select=familia_id,nome`,
+      const membros = await rest<{ familia_id: string; nome: string; acesso?: string }[]>(
+        `familia_membros?user_id=eq.${userId}&select=familia_id,nome,acesso`,
       )
       let donoDados = userId
       let titular = ''
+      let acesso = 'dono'
       if (membros.length > 0) {
         titular = membros[0].nome?.trim() ?? ''
+        acesso = membros[0].acesso ?? 'pode_lancar'
         const familias = await rest<{ dono_user_id: string }[]>(
           `familias?id=eq.${membros[0].familia_id}&select=dono_user_id`,
         )
@@ -1511,7 +1518,7 @@ if (deno?.serve) {
       } catch {
         // Tabelas de titulares ainda não liberadas: segue com o nome da família.
       }
-      return { donoDados, titular }
+      return { donoDados, titular, acesso }
     }
 
     async function registrarSincronizacao(
@@ -1618,11 +1625,11 @@ if (deno?.serve) {
             `regras_categorizacao?user_id=eq.${donoDados}&select=palavra_chave,categoria_id,ativa&order=id.asc`,
           ),
           rest<HistoricoCategorizacao[]>(
-            `lancamentos?user_id=eq.${donoDados}&select=descricao,categoria_id,tipo&order=data.desc&limit=2000`,
-          ).catch(() => [] as HistoricoCategorizacao[]),
+            `lancamentos?user_id=eq.${donoDados}&select=descricao,categoria_id,tipo,privado_de&order=data.desc&limit=2000`,
+          ).then((linhas: any[]) => linhas.filter((l) => !l.privado_de || l.privado_de === userId)).catch(() => [] as HistoricoCategorizacao[]),
           rest<ContaAppExistente[]>(
-            `contas?user_id=eq.${donoDados}&select=id,nome,tipo,arquivada&order=id.asc`,
-          ),
+            `contas?user_id=eq.${donoDados}&select=id,nome,tipo,arquivada,privado_de&order=id.asc`,
+          ).then((linhas: any[]) => linhas.filter((c) => !c.privado_de || c.privado_de === userId)),
         ])
         let proximoLancamentoId = await proximoId('lancamentos', donoDados)
         let proximaContaId = await proximoId('contas', donoDados)
@@ -1691,8 +1698,8 @@ if (deno?.serve) {
               .slice(0, 10)
             const lancamentosExistentes = await rest<LancamentoExistente[]>(
               `lancamentos?user_id=eq.${donoDados}&data=gte.${janelaConciliacao}` +
-                '&select=id,data,descricao,valor,tipo,conta_id,status,tags,observacao&order=data.asc',
-            )
+                '&select=id,data,descricao,valor,tipo,conta_id,status,tags,observacao,privado_de&order=data.asc',
+            ).then((linhas: any[]) => linhas.filter((l) => !l.privado_de || l.privado_de === userId))
             // Lançamentos já ligados a uma transação do banco não conciliam de novo.
             const jaLigados = await rest<{ lancamento_id: number | null }[]>(
               `banco_transacoes?user_id=eq.${userId}&lancamento_id=not.is.null&select=lancamento_id`,
@@ -2270,6 +2277,22 @@ if (deno?.serve) {
 
       // Daqui para baixo, só usuário logado agindo na própria conexão.
       if (!usuario) return responder(401, { erro: 'Entre na sua conta para conectar o banco.' })
+      // service_role fura o RLS: quem é "só ver" na família não escreve aqui.
+      // Desconectar a própria credencial continua permitido; apagar
+      // importados (lançamentos da família) exige acesso de escrita.
+      const contextoAcesso = await contextoDoUsuario(usuario.id, usuario.email)
+      const exigeEscrita = acao === 'conectar' || acao === 'sincronizar' || acao === 'vincular-conta' ||
+        (acao === 'desconectar' && corpo.apagarImportados === true)
+      if (exigeEscrita && contextoAcesso.acesso === 'so_ver') {
+        return responder(403, { erro: 'Seu acesso na família é só ver; conectar ou sincronizar banco pede acesso de lançamento.' })
+      }
+      const agoraMs = Date.now()
+      const ultimaAcao = ultimaAcaoBanco.get(`${usuario.id}:${acao}`) ?? 0
+      const cooldown = acao === 'sincronizar' ? 60_000 : acao === 'conectar' ? 12_000 : 0
+      if (cooldown && agoraMs - ultimaAcao < cooldown) {
+        return responder(429, { erro: 'Calma: essa ação acabou de rodar. Espere um pouco e tente de novo.' })
+      }
+      if (cooldown) ultimaAcaoBanco.set(`${usuario.id}:${acao}`, agoraMs)
 
       if (acao === 'conectar') {
         const { clientId, clientSecret, itemIds } = validarConexao(corpo)
@@ -2406,9 +2429,9 @@ if (deno?.serve) {
         const donoDados = linhas[0].dono_dados_user_id
         const contaAnterior = linhas[0].conta_local_id
         const contasDestino = await rest<{ id: number; nome: string }[]>(
-          `contas?user_id=eq.${donoDados}&id=eq.${contaLocalId}&select=id,nome`,
+          `contas?user_id=eq.${donoDados}&id=eq.${contaLocalId}&select=id,nome,privado_de`,
         )
-        if (contasDestino.length === 0) {
+        if (contasDestino.length === 0 || ((contasDestino[0] as any).privado_de && (contasDestino[0] as any).privado_de !== usuario.id)) {
           return responder(400, { erro: 'Essa conta do app não existe nos dados da família.' })
         }
         await rest(`banco_contas?id=eq.${encodeURIComponent(bancoContaId)}`, {

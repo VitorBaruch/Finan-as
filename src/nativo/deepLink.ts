@@ -25,7 +25,12 @@ export function rotaDeDeepLink(urlBruta: string): string | null {
   const caminhoHash = url.hash.replace(/^#/, '')
   const caminho =
     caminhoHash || (url.protocol === 'https:' ? url.pathname : `${url.hostname}${url.pathname}`)
-  const partes = caminho.split('/').filter(Boolean).map((p) => decodeURIComponent(p))
+  let partes: string[]
+  try {
+    partes = caminho.split('/').filter(Boolean).map((p) => decodeURIComponent(p))
+  } catch {
+    return null // % malformado nunca derruba a inicialização nativa
+  }
 
   if (url.protocol === 'https:' && url.hostname !== 'financas-da-familia-gules.vercel.app') {
     return null

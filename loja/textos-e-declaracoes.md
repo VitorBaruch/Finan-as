@@ -86,6 +86,10 @@ publicidade nem rastreadores de anúncio.
 | Fotos (caderno/cartão de ponto) | Não sai do aparelho | Não | Opcional | Leitura OCR no aparelho; só vira lançamento o que a pessoa aprovar |
 | Identificadores técnicos (IP, horário de acesso, inscrição de notificação push) | Sim, pelos provedores | Supabase, Vercel | Automático com conta/avisos | Segurança, funcionamento e entrega de avisos |
 | Atividade no app (aceites de termos/consentimento, trilha de auditoria, preferências) | Sim | Supabase | Automático com conta | Prova de aceite, segurança e sincronizar preferências |
+| Notificações bancárias lidas no aparelho (Android) | Sim, só dos bancos marcados pela pessoa | Não sai do aparelho até a pessoa confirmar o lançamento | Opcional, desligado por padrão | Adiantar lançamento de Pix/compra; nunca lê mensageiros |
+| Resumos financeiros enviados a IA escolhida pela pessoa (MCP) | Sim, quando ela conecta | Provedor de IA escolhido (ex.: Google/Gemini, Anthropic/Claude) | Opcional | Conversar com as próprias finanças; escrita só com prévia aprovada |
+| Token de notificação push (FCM/Web Push) | Sim | Google/Firebase ou serviço de push do navegador | Opcional | Avisos de vencimento, que podem mostrar descrição e valor |
+| Consulta de câmbio | Não envia dado financeiro | Frankfurter (serviço público de cotação) | Automático ao abrir moedas | Converter valores em outra moeda |
 
 - **Criptografia em trânsito:** sim (HTTPS).
 - **Exclusão de dados:** sim, dentro do app em Configurações → excluir conta
@@ -93,8 +97,10 @@ publicidade nem rastreadores de anúncio.
   retenção de até cerca de dois meses; registro de aceite pode ser mantido
   para comprovação, sem lançamentos). Canal alternativo: e-mail do
   responsável publicado na Política de Privacidade.
-- **Localização, contatos, saúde, mensagens, histórico de navegação:** não
-  coleta.
+- **Localização, contatos, saúde, histórico de navegação:** não coleta.
+- **Mensagens:** não lê conversas. No Android, com permissão expressa da
+  pessoa, lê apenas notificações dos bancos que ela marcar (ver tabela);
+  mensageiros são bloqueados antes de qualquer leitura.
 - **Dados de pagamento:** não coleta hoje (uso gratuito, sem cobrança).
 
 ## Conta de teste para o revisor

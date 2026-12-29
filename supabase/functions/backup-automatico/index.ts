@@ -61,14 +61,14 @@ export interface TabelaBackup {
  */
 export const TABELAS_BACKUP: TabelaBackup[] = [
   // Financeiro sincronizado
-  { nome: 'categorias', colunas: '*', ordem: 'id' },
-  { nome: 'contas', colunas: '*', ordem: 'id' },
-  { nome: 'recorrentes', colunas: '*', ordem: 'id' },
-  { nome: 'lancamentos', colunas: '*', ordem: 'id' },
-  { nome: 'orcamentos', colunas: '*', ordem: 'id' },
-  { nome: 'metas', colunas: '*', ordem: 'id' },
-  { nome: 'regras_categorizacao', colunas: '*', ordem: 'id' },
-  { nome: 'itens_patrimoniais', colunas: '*', ordem: 'id' },
+  { nome: 'categorias', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'contas', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'recorrentes', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'lancamentos', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'orcamentos', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'metas', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'regras_categorizacao', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'itens_patrimoniais', colunas: '*', ordem: 'user_id,id' },
   { nome: 'configuracoes_impostos', colunas: '*', ordem: 'id' },
   { nome: 'cotacoes', colunas: '*', ordem: 'id' },
   { nome: 'auditoria', colunas: '*', ordem: 'id' },
@@ -84,10 +84,10 @@ export const TABELAS_BACKUP: TabelaBackup[] = [
     ordem: 'id',
   },
   // Ponto e freelance
-  { nome: 'ponto_registros', colunas: '*', ordem: 'id' },
-  { nome: 'freelances', colunas: '*', ordem: 'id' },
-  { nome: 'ajustes_trabalho', colunas: '*', ordem: 'id' },
-  { nome: 'ponto_pagamentos', colunas: '*', ordem: 'id' },
+  { nome: 'ponto_registros', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'freelances', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'ajustes_trabalho', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'ponto_pagamentos', colunas: '*', ordem: 'user_id,id' },
   // Consultor
   { nome: 'consultor_perfis', colunas: '*', ordem: 'user_id' },
   { nome: 'consultor_config', colunas: '*', ordem: 'id' },
@@ -137,6 +137,26 @@ export const TABELAS_BACKUP: TabelaBackup[] = [
   { nome: 'casal_prosperar', colunas: '*', ordem: 'id' },
   // O próprio backup: administradores e histórico de execuções
   // (a linha da execução atual entra só no backup seguinte).
+  // Tabelas criadas depois da primeira lista (auditoria 29/12/2026):
+  // sem elas, restaurar perdia aceites, titulares e estado em silêncio.
+  { nome: 'aceites', colunas: '*', ordem: 'id' },
+  { nome: 'avancado_estado', colunas: '*', ordem: 'user_id' },
+  { nome: 'consultor_interessados', colunas: '*', ordem: 'id' },
+  { nome: 'consultor_propostas', colunas: '*', ordem: 'id' },
+  { nome: 'consultor_recomendacoes', colunas: '*', ordem: 'id' },
+  { nome: 'conta_limpezas', colunas: '*', ordem: 'user_id' },
+  { nome: 'conta_mesclas', colunas: '*', ordem: 'user_id' },
+  { nome: 'empresas_trabalho', colunas: '*', ordem: 'user_id,id' },
+  { nome: 'mcp_auditoria', colunas: '*', ordem: 'id' },
+  {
+    nome: 'mcp_chaves',
+    colunas: 'id,user_id,nome,escopos,criada_em,ultimo_uso_em,revogada_em',
+    colunasExcluidas: ['chave_hash'],
+    ordem: 'id',
+  },
+  { nome: 'preferencias_usuario', colunas: '*', ordem: 'user_id' },
+  { nome: 'titular_migracoes', colunas: '*', ordem: 'user_id' },
+  { nome: 'titulares', colunas: '*', ordem: 'user_id,id' },
   { nome: 'backup_administradores', colunas: '*', ordem: 'user_id' },
   { nome: 'backup_execucoes', colunas: '*', ordem: 'id' },
 ]

@@ -1,0 +1,15 @@
+# Configuração versionada das Edge Functions (auditoria 29/12/2026).
+# verify_jwt=false porque cada função autentica no próprio handler
+# (OAuth/chave MCP, sessão do usuário ou segredo de cron em tempo
+# constante, fail-closed). Redeploy deve preservar isto.
+[functions.mcp]
+verify_jwt = false
+
+[functions.banco-conectado]
+verify_jwt = false
+
+[functions.avisos-vencimento]
+verify_jwt = false
+
+[functions.backup-automatico]
+verify_jwt = false

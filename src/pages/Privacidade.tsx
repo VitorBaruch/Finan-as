@@ -60,7 +60,8 @@ export default function Privacidade() {
             Quem entra na sua família, com login próprio e convite aceito, vê os gastos, contas e orçamento da
             família — no nível que você escolher: <strong>só ver</strong> ou <strong>ver e lançar</strong>. Você pode
             mudar o acesso ou remover a pessoa a qualquer momento em Configurações → Minha família, e a pessoa pode
-            sair sozinha. Nunca passe a sua senha para um membro da família: cada um usa a própria conta.
+            sair sozinha. A remoção corta a nuvem na hora; a cópia já baixada no aparelho da pessoa some na
+            próxima sincronização completa, e o uso sem internet já autorizado pode durar até 30 dias. Nunca passe a sua senha para um membro da família: cada um usa a própria conta.
           </p>
         </Secao>
 
@@ -94,6 +95,31 @@ export default function Privacidade() {
             A foto do caderno ou do cartão de ponto é lida <strong>no seu aparelho</strong> e não é enviada para
             servidor. Só vira lançamento o que você aprovar. Extratos OFX/CSV importados também são processados no
             aparelho para gerar os lançamentos que você confirmar.
+          </p>
+        </Secao>
+
+        <Secao titulo="IA conectada (MCP): só se você ligar">
+          <p>
+            Se você conectar uma inteligência artificial em Configurações → Conectar IA (por exemplo Gemini, Claude
+            ou Muse), ela passa a ler resumos das suas finanças — incluindo descrições de lançamentos e de Pix,
+            que podem conter nomes de pessoas — e pode lançar ou editar <strong>só depois que você aprovar a
+            prévia</strong>. Esses dados saem do app para o provedor de IA que você escolher, pelas regras dele.
+            Conta privada e titular que você excluir nas preferências de privacidade da IA não são enviados. Você
+            pode cortar chaves quando quiser na mesma tela e encerrar sessões em Segurança → Sair de todos os
+            aparelhos. A IA de um membro da família lê os dados compartilhados da família; o que não deve sair,
+            marque como conta privada.
+          </p>
+        </Secao>
+
+        <Secao titulo="Avisos, voz, notificações do banco e câmbio">
+          <p>
+            Avisos de vencimento podem mostrar descrição e valor da conta na tela do aparelho e passam pelo serviço
+            de notificações do sistema (no Android, o Firebase/Google; no navegador, o serviço de push dele). O
+            lançamento por voz usa o reconhecimento do navegador/sistema, que pode enviar o áudio ao fornecedor
+            dele (no Chrome, o Google); o app não grava nem guarda áudio. No aplicativo Android, se você ativar a
+            leitura de notificações bancárias, ela é opcional, só dos bancos que você marcar, processada no
+            aparelho e só vira lançamento com a sua confirmação. Cotações de moeda são buscadas em um serviço
+            público de câmbio (Frankfurter), sem enviar seus dados financeiros.
           </p>
         </Secao>
 

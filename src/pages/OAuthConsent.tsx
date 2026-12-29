@@ -21,6 +21,19 @@ interface Detalhes {
   user?: { email?: string }
 }
 
+/** Só redireciona para https — nunca javascript:/data:/host disfarçado. */
+export function destinoSeguro(destino?: string): string | null {
+  if (!destino) return null
+  try {
+    const url = new URL(destino)
+    return url.protocol === 'https:' ? destino : null
+  } catch { return null }
+}
+export function hostDoDestino(destino?: string): string | null {
+  const seguro = destinoSeguro(destino)
+  return seguro ? new URL(seguro).hostname : null
+}
+
 function idDaAutorizacao(search: string): string {
   const doHash = new URLSearchParams(search).get('authorization_id')
   if (doHash) return doHash
@@ -50,7 +63,7 @@ export default function OAuthConsent() {
       setErro('Não foi possível carregar o pedido de acesso. Ele pode ter expirado; volte à IA e tente conectar de novo.')
       return
     }
-    const destino = data?.redirect_url ?? data?.redirectUrl
+    const destino = destinoSeguro(data?.redirect_url ?? data?.redirectUrl)
     if (destino && !data?.client && !data?.client_name) {
       window.location.href = destino
       return
@@ -74,7 +87,7 @@ export default function OAuthConsent() {
       setOcupado(false)
       return
     }
-    const destino = data?.redirect_url ?? data?.redirectUrl
+    const destino = destinoSeguro(data?.redirect_url ?? data?.redirectUrl)
     if (destino) window.location.href = destino
     else setOcupado(false)
   }
@@ -124,8 +137,17 @@ export default function OAuthConsent() {
                 <li>Lançar gasto, marcar conta paga e bater ponto <strong>só depois que você aprovar a prévia</strong>.</li>
                 <li>Nunca apaga nada, nunca move dinheiro e nunca recomenda investimento.</li>
               </ul>
+              {hostDoDestino(detalhes?.redirect_url ?? detalhes?.redirectUrl) && (
+                <p className="mb-2 text-xs text-ink-muted">
+                  Depois de aprovar, você volta para{' '}
+                  <strong className="text-ink">{hostDoDestino(detalhes?.redirect_url ?? detalhes?.redirectUrl)}</strong>.
+                  O nome acima é declarado pelo próprio aplicativo que pede acesso — confira se o destino é o da
+                  IA que você abriu.
+                </p>
+              )}
               <p className="mb-4 text-xs text-ink-muted">
-                Você pode cortar o acesso quando quiser em Configurações → Conectar IA. Só aprove se foi você que
+                Chaves pessoais você corta quando quiser em Configurações → Conectar IA; para encerrar sessões de IA
+                conectadas por esta tela, use Segurança → Sair de todos os aparelhos. Só aprove se foi você que
                 começou esta conexão na IA.
               </p>
               {erro && <p role="alert" className="mb-3 text-sm font-medium text-[#d03b3b]">{erro}</p>}
