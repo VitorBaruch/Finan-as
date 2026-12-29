@@ -87,21 +87,29 @@ publicidade nem rastreadores de anúncio.
 | Identificadores técnicos (IP, horário de acesso, inscrição de notificação push) | Sim, pelos provedores | Supabase, Vercel | Automático com conta/avisos | Segurança, funcionamento e entrega de avisos |
 | Atividade no app (aceites de termos/consentimento, trilha de auditoria, preferências) | Sim | Supabase | Automático com conta | Prova de aceite, segurança e sincronizar preferências |
 | Notificações bancárias lidas no aparelho (Android) | Sim, só dos bancos marcados pela pessoa | Não sai do aparelho até a pessoa confirmar o lançamento | Opcional, desligado por padrão | Adiantar lançamento de Pix/compra; nunca lê mensageiros |
-| Resumos financeiros enviados a IA escolhida pela pessoa (MCP) | Sim, quando ela conecta | Provedor de IA escolhido (ex.: Google/Gemini, Anthropic/Claude) | Opcional | Conversar com as próprias finanças; escrita só com prévia aprovada |
+| Resumos financeiros enviados a IA escolhida pela pessoa (MCP) | Sim, quando ela conecta | Provedor de IA escolhido (ex.: Google/Gemini, Anthropic/Claude) | Opcional | Conversar com as próprias finanças; OAuth nasce só leitura e escrita só executa com pedido aprovado no app |
 | Token de notificação push (FCM/Web Push) | Sim | Google/Firebase ou serviço de push do navegador | Opcional | Avisos de vencimento, que podem mostrar descrição e valor |
 | Consulta de câmbio | Não envia dado financeiro | Frankfurter (serviço público de cotação) | Automático ao abrir moedas | Converter valores em outra moeda |
 
 - **Criptografia em trânsito:** sim (HTTPS).
-- **Exclusão de dados:** sim, dentro do app em Configurações → excluir conta
-  (apaga login e dados sincronizados; backups do servidor saem no ciclo de
-  retenção de até cerca de dois meses; registro de aceite pode ser mantido
-  para comprovação, sem lançamentos). Canal alternativo: e-mail do
-  responsável publicado na Política de Privacidade.
+- **Exclusão de dados:** sim, dentro do app em Configurações → Meus dados →
+  excluir conta (pede a senha de novo e o código do authenticator, se houver;
+  tenta desconectar o banco na Pluggy e apaga login e dados sincronizados em
+  cascata; backups do servidor saem no ciclo de retenção de até cerca de dois
+  meses; registros de aceite/transferência de família podem ser mantidos
+  anonimizados para comprovação, sem lançamentos). Página pública sem login:
+  `/#/excluir-conta`. Canal alternativo: e-mail do responsável publicado na
+  Política de Privacidade.
+- **Exportação de dados:** sim, em Configurações → Meus dados, incluindo a
+  exportação completa gerada no servidor (sem senhas/tokens/credenciais).
+- **Família:** quem criou pode transferir a propriedade para outro membro no
+  app; os dados da família passam para a conta de quem recebe.
 - **Localização, contatos, saúde, histórico de navegação:** não coleta.
 - **Mensagens:** não lê conversas. No Android, com permissão expressa da
   pessoa, lê apenas notificações dos bancos que ela marcar (ver tabela);
   mensageiros são bloqueados antes de qualquer leitura.
-- **Dados de pagamento:** não coleta hoje (uso gratuito, sem cobrança).
+- **Dados de pagamento:** não coleta hoje (uso gratuito, cobrança desligada;
+  nenhum checkout ativo e nenhum cartão pedido).
 
 ## Conta de teste para o revisor
 
@@ -134,8 +142,18 @@ Não usar a conta pessoal do dono. Antes de enviar para revisão:
 - [ ] Recomendação de investimento travada para quem não é consultor CVM;
       textos de estimativa com premissas visíveis.
 - [ ] Excluir conta e exportar dados testados ponta a ponta no app instalado.
-- [ ] Permissões conferidas no manifesto final: internet, microfone,
-      notificação e biometria — nenhuma outra sem justificativa.
+- [ ] Permissões conferidas no manifesto final (`AndroidManifest.xml`):
+      `INTERNET`, `RECORD_AUDIO` (voz, só ao tocar), `POST_NOTIFICATIONS`
+      (avisos opt-in), `USE_BIOMETRIC` (trava opt-in) e o serviço
+      `BankNotificationService` com `BIND_NOTIFICATION_LISTENER_SERVICE`
+      (leitura opt-in só de notificações dos bancos marcados; permissão
+      sensível na Play — exige declaração/vídeo de revisão ou flavor sem
+      o serviço, decisão do dono antes do envio). O plugin de
+      notificações locais traz `RECEIVE_BOOT_COMPLETED`/`WAKE_LOCK`;
+      `SCHEDULE_EXACT_ALARM` foi removida de propósito
+      (`tools:node="remove"` — aviso de vencimento não precisa de alarme
+      exato e a Play restringe). Sem câmera (foto pelo seletor do
+      sistema), sem localização, sem contatos.
 - [ ] Classificação etária respondida como 18+ / público adulto; sem apelo
       para menores.
 - [ ] Se um dia cobrar: CNPJ, nota, política de reembolso/cancelamento e

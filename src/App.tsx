@@ -57,6 +57,7 @@ const Folego = lazy(() => import('./pages/nova/Folego'))
 const MeuTrabalho = lazy(() => import('./pages/nova/MeuTrabalho'))
 const Convite = lazy(() => import('./pages/Convite'))
 const OAuthConsent = lazy(() => import('./pages/OAuthConsent'))
+const ExcluirContaPublica = lazy(() => import('./pages/ExcluirContaPublica'))
 const Investimentos = lazy(() => import('./pages/avancado/Investimentos'))
 const AvAposentadoria = lazy(() => import('./pages/avancado/Aposentadoria'))
 const AvIrpf = lazy(() => import('./pages/avancado/Irpf'))
@@ -104,6 +105,7 @@ export default function App() {
           <Suspense fallback={<p className="px-4 py-10 text-sm text-ink-secondary">Carregando…</p>}>
           <Routes>
             <Route path="oauth/consent" element={<OAuthConsent />} />
+            <Route path="excluir-conta" element={<ExcluirContaPublica />} />
             <Route path="convite/:codigo" element={<Convite tipo="familia" />} />
             <Route path="convite-consultor/:codigo" element={<Convite tipo="consultor" />} />
             <Route element={<Layout />}>

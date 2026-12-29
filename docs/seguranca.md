@@ -181,7 +181,8 @@ são mitigados por RLS + PK composta (user_id,id) + FK composta; UUID já é
 usado nas tabelas banco_*/mcp/consultor. Migrar o núcleo para UUID é
 mudança arquitetural sem ganho proporcional hoje — não fazer sem plano.
 
-Corrigido no código nesta rodada (aguardando publicação aprovada):
+Corrigido no código e publicado nesta rodada (29/12/2026, com backup
+de metadados antes de cada DDL e aprovação do dono):
 MCP exige aal2 de quem tem authenticator; privacidade MCP fail-closed e
 cobrindo investimentos/empresa/patrimônio; descrição de Pix/banco sai
 sanitizada/truncada com aviso de dado não confiável; destructiveHint
@@ -195,21 +196,36 @@ estável; deep link malformado não derruba a inicialização; await nas
 travas de ação sensível; consentimento OAuth valida destino https e
 mostra o host; Privacidade e Data Safety declaram IA/MCP, notificações
 bancárias, FCM/push, voz e câmbio. Migração
-`20261229_seguranca_auditoria.sql` (não aplicada): default ACL sem anon,
+`20261229_seguranca_auditoria.sql` (aplicada): default ACL sem anon,
 revoga TRUNCATE etc., policies to authenticated, consultor_auditar com
 vínculo, chave MCP só-leitura/expiração/revogação terminal e exclusão de
 conta apagando privado do membro + credencial do Vault e preservando
-aceites anonimizados.
+aceites anonimizados. Suplemento `20261229_seguranca_suplemento.sql`
+(aplicado na conclusão, idempotente): anon fora das 28 sequences
+existentes, authenticated sem UPDATE/setval em sequence, default ACL de
+tabelas futuras sem TRUNCATE/REFERENCES/TRIGGER/MAINTAIN para
+authenticated, default de funções futuras sem EXECUTE para anon e
+EXECUTE revogado de public/anon nas funções de trigger e em
+tem_premium/tem_consultor (prévias de convite mantêm anon de propósito).
+Resíduo conhecido: o default ACL do papel `supabase_admin` ainda concede
+tudo a anon/authenticated e o papel `postgres` da Management API não
+pode alterá-lo (sonda com rollback: 42501). Mitigação: migrações deste
+repo criam como postgres e revogam explicitamente; tabela criada pelo
+painel exige revoke manual conferido no catálogo.
 
-Lacunas registradas, por ordem: (1) `criar-checkout` e `stripe-webhook`
-estão deployadas mas fora do repositório — versionar e auditar assinatura
-antes de cobrar qualquer coisa; (2) aprovação de escrita MCP ainda é
-confirmar=true (não prova aprovação humana) — próximo passo é pedido
-pendente aprovado no app; (3) OAuth concede leitura+escrita sem escolha
-só-leitura nem lista/revogação de concessões na UI; (4) exportação é do
-aparelho, falta exportação completa do servidor; (5) exclusão de conta
-não chama DELETE /items na Pluggy (revogar no Passport/banco continua
-necessário) nem reautentica; (6) sem captcha, staging, PITR, Sentry,
+Lacunas 1–5 fechadas na conclusão de 29/12/2026: (1) Stripe versionado,
+auditado e republicado com a migração de idempotência aplicada, mas
+cobrança continua desligada (`STRIPE_COBRANCA_ATIVA` não definida) —
+falta decisão do dono e conta/preços live antes de cobrar qualquer
+coisa; (2) escrita MCP nasce como pedido pendente aprovado no app
+(`confirmar=true` sozinho não executa); (3) OAuth nasce só leitura, com
+lista/revogação de concessões na UI (ressalva: o claim `client_id`/`azp`
+do token OAuth ainda não foi confirmado em token real — sem ele, o
+fail-safe é só leitura); (4) exportação completa gerada no servidor
+(`meus-dados`, verify_jwt=true, fail-closed, incluindo
+`familia_transferencias` e `consultor_auditoria` de quem é parte);
+(5) exclusão de conta reautentica com senha (token ≤ 5 min) e chama
+DELETE /items na Pluggy antes da cascata. Restam: (6) sem captcha, staging, PITR, Sentry,
 WAF, Play Integrity/App Attest, passkeys, iOS nativo nem pentest —
 dependem de conta/custo/decisão do dono; (7) OCR baixa leitor de CDN
 (empacotar local antes da loja); (8) leitura de notificação bancária
@@ -219,6 +235,60 @@ sai; histórico fica com o dono; (10) retenção de auditoria/logs sem prazo
 definido. Antes de beta aberto: itens 1–5 + Brevo + senha única +
 authenticator. Antes de milhares/lojas: captcha, staging, PITR/backup
 offsite, monitoramento com scrubbing, jurídico, pentest IDOR/RLS.
+
+### Stripe (checkout e webhook)
+
+As funções legadas fora do repo foram identificadas pela Management API
+e recuperadas do bundle deployado em 2026-12-29: slug `dynamic-action`
+(nome no painel `criar-checkout`, v10, verify_jwt ligado) e slug
+`hyper-action` (nome `stripe-webhook`, v9, verify_jwt desligado). O
+código auditado vive em `supabase/functions/dynamic-action/` e
+`supabase/functions/hyper-action/`, com entradas no `config.toml`
+(checkout `verify_jwt = true`; webhook `false`, autenticado pela
+assinatura HMAC do Stripe). Republicadas na conclusão de 29/12/2026
+(checkout v11 verify_jwt=true; webhook v10 verify_jwt=false), com a
+cobrança desligada e teste sem auth: checkout exige JWT (401) e webhook
+com assinatura inválida recusa (400) sem gravar evento nem conceder plano.
+
+**Cobrança desligada por padrão.** Sem o secret
+`STRIPE_COBRANCA_ATIVA=true`, o checkout responde 503 sem falar com o
+Stripe e o webhook confere a assinatura e confirma o evento sem alterar
+`assinaturas` (evento de teste nunca concede plano). Não ligar sem
+decisão do dono: conta Stripe live/CNPJ, preços de produção, termos e
+política de reembolso/cancelamento publicados.
+
+Riscos da versão legada corrigidos no código: success/cancel_url usavam
+o header Origin cru (agora só origem da allowlist
+`STRIPE_ALLOWED_ORIGINS`, padrão = domínio atual do app; CORS sem `*`);
+price IDs de teste hardcoded (agora só secrets `STRIPE_PRICE_*`, plano/
+ciclo em allowlist fechada); webhook confiava em `metadata.plano` com
+padrão premium e gravava `ativa` sem conferir pagamento (agora o plano
+é derivado do price_id da assinatura contra a allowlist do servidor,
+status/período vêm de GET na API do Stripe, price desconhecido não
+concede nada); sem idempotência (agora event id durável em
+`stripe_eventos_processados`, migração `20261229_stripe_eventos.sql`,
+aplicada em 29/12/2026); assinatura sem tolerância explícita (agora
+HMAC sobre corpo cru, janela de 5 min, tempo constante); erros do banco
+eram engolidos com 200 (agora 500 para o Stripe reenviar); sem teto de
+corpo/rate limit; mensagens de erro e log com detalhe interno (agora
+genéricos, log só com código/tipo). Checkout não usa service_role
+(checagem de assinatura existente via RLS com o JWT do usuário,
+bloqueia checkout duplicado, Idempotency-Key por usuário/plano/hora);
+webhook usa service_role só em `assinaturas` e
+`stripe_eventos_processados`, valida UUID e cruza o dono existente, e
+rejeita evento cujo livemode diverge do modo da chave secreta.
+
+Para cobrar um dia, nesta ordem: (1) migração de idempotência já
+aplicada; (2) criar produtos/preços live no Stripe e gravar os
+secrets `STRIPE_SECRET_KEY` (live), `STRIPE_WEBHOOK_SECRET` e os quatro
+`STRIPE_PRICE_*`; (3) apontar o endpoint de webhook do Stripe para a
+função `hyper-action` (eventos checkout.session.completed e
+customer.subscription.updated/deleted); (4) funções já republicadas
+preservando verify_jwt do `config.toml` (republicar de novo se o código
+mudar); (5) testar em modo teste com a
+flag ligada só em ambiente controlado; (6) ligar
+`STRIPE_COBRANCA_ATIVA=true` e atualizar a página de Planos/termos.
+Republicar com a flag desligada é seguro mesmo antes da migração.
 
 ### Runbook mínimo de incidente
 1. Conter: revogar chaves MCP e sessões (Sair de todos), desativar

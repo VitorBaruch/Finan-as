@@ -11,9 +11,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Arrays;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -22,14 +23,18 @@ import java.util.regex.Pattern;
 /**
  * Servico Android de leitura de notificacoes bancarias (opt-in estrito).
  *
- * Garantias de privacidade por desenho:
+ * Garantias de privacidade por desenho (politica em BankNotificationPolicy):
  * 1. Desligado por padrao (enabled = false).
- * 2. So processa pacotes explicitamente marcados pelo usuario em allowed_packages.
- * 3. Bloqueio fixo (hardcoded) de apps de conversa pessoal, SMS e e-mail:
- *    mesmo que alguem tentasse incluir, nunca sao lidos.
- * 4. Ignora notificacoes sem valor monetario em Real (R$ ...).
- * 5. Nunca envia o texto bruto para servidor; grava apenas resumo local
- *    para o usuario revisar e categorizar no proprio aparelho.
+ * 2. Allowlist fixa de bancos no Java: so captura pacote da lista E
+ *    marcado pela pessoa. Nao basta a tela mandar outro pacote.
+ * 3. Bloqueio fixo de apps de conversa pessoal, SMS e e-mail, conferido
+ *    antes de ler qualquer conteudo.
+ * 4. Ignora notificacoes sem valor monetario em Real (R$ ...) e o
+ *    resumo de grupo (evita duplicar o aviso individual).
+ * 5. Guarda no aparelho apenas titulo/texto truncados e mascarados
+ *    (sem CPF/CNPJ, e-mail, final de cartao ou sequencia longa de
+ *    digitos), no maximo MAX_PENDING itens, expirando em 7 dias.
+ *    Nada vai para servidor; a pessoa confirma cada lancamento.
  */
 public class BankNotificationService extends NotificationListenerService {
 
@@ -37,40 +42,17 @@ public class BankNotificationService extends NotificationListenerService {
     public static final String KEY_ENABLED = "enabled";
     public static final String KEY_ALLOWED_PACKAGES = "allowed_packages";
     public static final String KEY_PENDING_JSON = "pending_notifications";
-    private static final int MAX_PENDING = 50;
     private static final long DEDUP_WINDOW_MS = 15_000L;
 
-    /** Apps de conversa pessoal, SMS e e-mail — bloqueados de forma absoluta. */
-    public static final Set<String> BLOCKED_PERSONAL_PACKAGES = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList(
-                    "com.whatsapp",
-                    "com.whatsapp.w4b",
-                    "org.telegram.messenger",
-                    "org.telegram.messenger.web",
-                    "org.thoughtcrime.securesms",
-                    "com.instagram.android",
-                    "com.facebook.orca",
-                    "com.facebook.mlite",
-                    "com.discord",
-                    "com.google.android.apps.messaging",
-                    "com.samsung.android.messaging",
-                    "com.android.mms",
-                    "com.google.android.gm",
-                    "com.microsoft.office.outlook",
-                    "com.Slack",
-                    "com.microsoft.teams",
-                    "com.snapchat.android",
-                    "com.zhiliaoapp.musically",
-                    "com.twitter.android",
-                    "com.viber.voip",
-                    "jp.naver.line.android"
-            ))
-    );
+    /** Compatibilidade: a lista mora em BankNotificationPolicy. */
+    public static final Set<String> BLOCKED_PERSONAL_PACKAGES =
+            BankNotificationPolicy.BLOCKED_PERSONAL_PACKAGES;
 
     private static final Pattern BRL_AMOUNT_PATTERN =
             Pattern.compile("R\\$\\s*([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})");
 
-    private String lastSignature = "";
+    // Assinatura de dedupe guardada como hash: o texto nao fica em memoria.
+    private String lastSignatureHash = "";
     private long lastSignatureTime = 0L;
 
     @Override
@@ -79,17 +61,18 @@ public class BankNotificationService extends NotificationListenerService {
         String pkg = sbn.getPackageName();
         if (pkg == null || pkg.isEmpty()) return;
 
-        // Bloqueio absoluto de mensageiros pessoais antes de ler qualquer conteudo.
-        if (BLOCKED_PERSONAL_PACKAGES.contains(pkg)) return;
+        // Bloqueio absoluto de mensageiros pessoais antes de ler conteudo.
+        if (BankNotificationPolicy.BLOCKED_PERSONAL_PACKAGES.contains(pkg)) return;
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return;
-
-        Set<String> allowed = prefs.getStringSet(KEY_ALLOWED_PACKAGES, Collections.emptySet());
-        if (allowed == null || !allowed.contains(pkg)) return;
+        boolean optIn = prefs.getBoolean(KEY_ENABLED, false);
+        Set<String> marcados = prefs.getStringSet(KEY_ALLOWED_PACKAGES, Collections.emptySet());
+        if (!BankNotificationPolicy.podeCapturar(pkg, optIn, marcados)) return;
 
         Notification notification = sbn.getNotification();
         if (notification == null || notification.extras == null) return;
+        // Resumo de grupo repete os avisos individuais: nao capturar.
+        if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
 
         Bundle extras = notification.extras;
         CharSequence titleCs = extras.getCharSequence(Notification.EXTRA_TITLE);
@@ -108,39 +91,66 @@ public class BankNotificationService extends NotificationListenerService {
         if (!matcher.find()) return;
 
         long agora = System.currentTimeMillis();
-        String assinatura = pkg + "|" + titulo + "|" + texto;
-        if (assinatura.equals(lastSignature) && (agora - lastSignatureTime) < DEDUP_WINDOW_MS) {
+        String assinaturaHash = hashAssinatura(pkg + "|" + titulo + "|" + texto);
+        if (assinaturaHash.equals(lastSignatureHash)
+                && (agora - lastSignatureTime) < DEDUP_WINDOW_MS) {
             return;
         }
-        lastSignature = assinatura;
+        lastSignatureHash = assinaturaHash;
         lastSignatureTime = agora;
 
         try {
             JSONObject item = new JSONObject();
             item.put("id", UUID.randomUUID().toString());
             item.put("pacote", pkg);
-            item.put("titulo", titulo.length() > 160 ? titulo.substring(0, 160) : titulo);
-            item.put("texto", texto.length() > 300 ? texto.substring(0, 300) : texto);
+            item.put("titulo", BankNotificationPolicy.prepararParaGuardar(
+                    titulo, BankNotificationPolicy.MAX_TITULO_CHARS));
+            item.put("texto", BankNotificationPolicy.prepararParaGuardar(
+                    texto, BankNotificationPolicy.MAX_TEXTO_CHARS));
             item.put("recebidoEm", agora);
 
-            salvarPendente(prefs, item);
+            salvarPendente(prefs, item, agora);
             BankNotificationPlugin.notifyCaptured(item);
         } catch (JSONException ignored) {
             // Falha ao serializar nao deve derrubar o servico.
         }
     }
 
-    private void salvarPendente(SharedPreferences prefs, JSONObject novoItem) {
+    private static String hashAssinatura(String assinatura) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(assinatura.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            return Integer.toHexString(assinatura.hashCode());
+        }
+    }
+
+    private void salvarPendente(SharedPreferences prefs, JSONObject novoItem, long agora) {
         JSONArray lista = lerPendentes(prefs);
         JSONArray atualizada = new JSONArray();
         atualizada.put(novoItem);
-        for (int i = 0; i < lista.length() && atualizada.length() < MAX_PENDING; i++) {
+        for (int i = 0; i < lista.length()
+                && atualizada.length() < BankNotificationPolicy.MAX_PENDING; i++) {
             JSONObject existente = lista.optJSONObject(i);
-            if (existente != null) {
+            if (existente != null && pendenteValido(existente, agora)) {
                 atualizada.put(existente);
             }
         }
         prefs.edit().putString(KEY_PENDING_JSON, atualizada.toString()).apply();
+    }
+
+    /** Pendente ainda pode ficar guardado? (prazo + pacote da allowlist) */
+    static boolean pendenteValido(JSONObject item, long agora) {
+        if (item == null) return false;
+        String pacote = item.optString("pacote", "");
+        if (!BankNotificationPolicy.ALLOWED_BANK_PACKAGES.contains(pacote)) return false;
+        return !BankNotificationPolicy.pendenteExpirado(item.optLong("recebidoEm", 0L), agora);
     }
 
     public static JSONArray lerPendentes(SharedPreferences prefs) {
@@ -150,5 +160,26 @@ public class BankNotificationService extends NotificationListenerService {
         } catch (JSONException e) {
             return new JSONArray();
         }
+    }
+
+    /**
+     * Le os pendentes ja expurgando vencidos e pacotes fora da allowlist
+     * (ex.: gravados por versao antiga), e grava a lista limpa de volta.
+     * Chamado ao listar e ao mudar a configuracao.
+     */
+    public static JSONArray lerPendentesLimpos(SharedPreferences prefs, long agora) {
+        JSONArray lista = lerPendentes(prefs);
+        JSONArray limpa = new JSONArray();
+        for (int i = 0; i < lista.length()
+                && limpa.length() < BankNotificationPolicy.MAX_PENDING; i++) {
+            JSONObject item = lista.optJSONObject(i);
+            if (pendenteValido(item, agora)) {
+                limpa.put(item);
+            }
+        }
+        if (limpa.length() != lista.length()) {
+            prefs.edit().putString(KEY_PENDING_JSON, limpa.toString()).apply();
+        }
+        return limpa;
     }
 }

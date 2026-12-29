@@ -266,6 +266,64 @@ export async function cancelarConvite(): Promise<MinhaFamilia | null> {
   return converter(await rpc<FamiliaBruta | null>('familia_cancelar_convite'))
 }
 
+/**
+ * Transferência de propriedade: quem criou passa a família (e o espaço
+ * de dados, que mora no user_id do dono) para um membro que já pode
+ * lançar, e vira 'pode_lancar'. Desenho e bloqueios em
+ * supabase/migrations/20261229_familia_transferencia_retencao.sql e
+ * docs/retencao-e-auditoria.md. Se quem recebe ainda tem dados próprios
+ * sincronizados de antes da família, o servidor recusa com o motivo —
+ * a tela mostra a prévia antes de confirmar.
+ */
+export function membrosElegiveisTransferencia(familia: MinhaFamilia | null): MembroFamilia[] {
+  if (!familia?.souDono) return []
+  return familia.membros.filter((m) => !m.ehVoce && m.acesso === 'pode_lancar')
+}
+
+/** Confirmação digitada da transferência (igual à exclusão de conta). */
+export function confirmacaoTransferenciaValida(texto: string): boolean {
+  return texto.trim().toUpperCase() === 'TRANSFERIR'
+}
+
+export interface PreviaTransferenciaFamilia {
+  podeTransferir: boolean
+  motivos: string[]
+  destinoNome: string
+  totalLinhasFamilia: number
+  linhasPropriasDestino: number
+}
+
+export async function previaTransferenciaFamilia(
+  destinoUserId: string,
+): Promise<PreviaTransferenciaFamilia> {
+  const bruto = await rpc<Record<string, unknown>>('familia_transferencia_previa', {
+    p_destino: destinoUserId,
+  })
+  const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return {
+    podeTransferir: bruto.pode_transferir === true,
+    motivos: Array.isArray(bruto.motivos)
+      ? bruto.motivos.filter((m): m is string => typeof m === 'string')
+      : [],
+    destinoNome: typeof bruto.destino_nome === 'string' ? bruto.destino_nome : '',
+    totalLinhasFamilia: numero(bruto.total_linhas_familia),
+    linhasPropriasDestino: numero(bruto.linhas_proprias_destino),
+  }
+}
+
+export async function transferirPropriedadeFamilia(
+  destinoUserId: string,
+  confirmacao: string,
+): Promise<MinhaFamilia | null> {
+  exigirOnlineParaAcaoSensivel('transferir a propriedade da família')
+  return converter(
+    await rpc<FamiliaBruta | null>('familia_transferir_propriedade', {
+      p_destino: destinoUserId,
+      p_confirmacao: confirmacao.trim(),
+    }),
+  )
+}
+
 /** Prévia do convite para quem abre o link ainda sem conta. */
 export interface PreviaConviteFamilia {
   estado: 'valido' | 'expirado' | 'usado' | 'inexistente'

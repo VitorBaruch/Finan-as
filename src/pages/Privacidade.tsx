@@ -104,9 +104,12 @@ export default function Privacidade() {
             ou Muse), ela passa a ler resumos das suas finanças — incluindo descrições de lançamentos e de Pix,
             que podem conter nomes de pessoas — e pode lançar ou editar <strong>só depois que você aprovar a
             prévia</strong>. Esses dados saem do app para o provedor de IA que você escolher, pelas regras dele.
-            Conta privada e titular que você excluir nas preferências de privacidade da IA não são enviados. Você
-            pode cortar chaves quando quiser na mesma tela e encerrar sessões em Segurança → Sair de todos os
-            aparelhos. A IA de um membro da família lê os dados compartilhados da família; o que não deve sair,
+            Conta privada e titular que você excluir nas preferências de privacidade da IA não são enviados. A
+            conexão por login (OAuth) nasce <strong>só leitura</strong>; escrita é opção sua na tela de
+            consentimento e, mesmo assim, cada escrita vira um pedido que só executa depois de você
+            <strong> aprovar no app</strong> (Configurações → Conectar IA), uma única vez e dentro de poucos
+            minutos. Você pode cortar chaves, voltar uma IA para só leitura e revogar concessões na mesma tela, e
+            encerrar sessões em Segurança → Sair de todos os aparelhos. A IA de um membro da família lê os dados compartilhados da família; o que não deve sair,
             marque como conta privada.
           </p>
         </Secao>
@@ -134,11 +137,15 @@ export default function Privacidade() {
 
         <Secao titulo="Você no controle: exportar e excluir">
           <p>
-            Em <strong>Configurações</strong> você pode <strong>exportar os seus dados</strong> (backup completo e
-            planilha), apagar os dados deste aparelho e <strong>excluir a sua conta</strong> com os dados
-            sincronizados na nuvem. Exporte antes de excluir, porque depois não há como recuperar. Cópias de
-            segurança do servidor, quando existirem, são eliminadas no ciclo normal de retenção, então a exclusão
-            total pode levar um tempo.
+            Em <strong>Configurações → Meus dados</strong> você pode <strong>exportar os seus dados</strong>:
+            além do backup e da planilha deste aparelho, há a exportação completa gerada no servidor com os dados
+            sincronizados da sua conta (sem senhas, tokens nem credenciais). Ali também dá para apagar os dados
+            deste aparelho e <strong>excluir a sua conta</strong> com os dados sincronizados na nuvem — a exclusão
+            pede sua senha de novo (e o código do authenticator, se você tiver um), tenta desconectar o banco
+            conectado na Pluggy e apaga em cascata. Exporte antes de excluir, porque depois não há como recuperar.
+            Cópias de segurança do servidor, quando existirem, são eliminadas no ciclo normal de retenção, então a
+            exclusão total pode levar um tempo. Hoje não há cobrança nem assinatura paga para cancelar; se um dia
+            houver, o cancelamento será explicado antes de qualquer contratação e na exclusão.
           </p>
           <p>
             Você também pode revogar, a qualquer momento, o acesso de membros da família, de um consultor e a conexão
@@ -167,7 +174,12 @@ export default function Privacidade() {
 
         <Secao titulo="Por quanto tempo guardamos">
           <p>
-            Os dados da conta ficam enquanto a conta existir. Ao excluir a conta, os dados sincronizados são
+            Os dados da conta ficam enquanto a conta existir. Se você criou a família e for sair, transfira antes
+            a propriedade para outro membro (Configurações → Minha família): os dados da família passam para a
+            conta de quem recebe e o histórico da transferência fica registrado. Registros de auditoria e de
+            segurança são guardados só pelo prazo necessário para segurança e comprovação e depois apagados no
+            ciclo de retenção; aceites e o histórico de transferência da família podem ser mantidos de forma
+            anonimizada pelo tempo necessário para comprovação. Ao excluir a conta, os dados sincronizados são
             apagados e cópias de segurança do servidor saem no ciclo normal de retenção (backup diário guardado por
             até cerca de dois meses). Registros de aceite de termos e de consentimento do banco podem ser mantidos
             pelo tempo necessário para comprovar o que foi aceito, mesmo após a exclusão, sem os seus lançamentos.

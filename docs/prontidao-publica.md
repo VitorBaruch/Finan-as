@@ -34,3 +34,27 @@ Sem isso, cadastro de estranho quebra no e-mail (2/hora).
 7. Backup automático fica no mesmo projeto; cópia fora é baixar o arquivo.
 8. Consultor lançando e OCR de foto não foram testados em aparelho real
    com contas reais nesta rodada.
+
+## Atualização 29/12/2026 — conclusão da segurança
+
+Publicado/aplicado com backup prévio e aprovação do dono: escrita MCP só
+com pedido aprovado no app; OAuth só leitura por padrão, com
+lista/revogação; exportação completa no servidor (`meus-dados`,
+verify_jwt=true, fail-closed); exclusão de conta com reautenticação por
+senha (≤ 5 min) e DELETE /items na Pluggy antes da cascata; Stripe
+versionado/auditado/republicado com idempotência aplicada e cobrança
+**desligada** (`STRIPE_COBRANCA_ATIVA` não definida); transferência de
+propriedade da família e retenção de auditoria/logs (dry-run sem nada
+vencido; nenhum cron agendado); suplemento de grants/default ACL
+(sequences sem anon, futuro sem TRUNCATE etc. para authenticated,
+funções de trigger sem EXECUTE público). Reauditoria: tabelas públicas
+todas com RLS, policies só `authenticated`, anon sem grant em
+tabelas/sequences (prévias de convite mantêm EXECUTE anon de propósito).
+Resíduo: default ACL do papel `supabase_admin` não é alterável pelo
+papel `postgres` (42501) — tabela criada pelo painel exige revoke manual.
+
+Continuam dependendo do dono/custo/decisão: Brevo/SMTP, senha única,
+authenticator, Firebase/push com app fechado, conta da Nicole, APK novo,
+OCR local empacotado, captcha, staging/PITR/backup offsite,
+monitoramento, jurídico e pentest antes de beta aberto/lojas. Cobrança
+só com decisão, conta/preços live e termos de reembolso publicados.

@@ -13,3 +13,20 @@ verify_jwt = false
 
 [functions.backup-automatico]
 verify_jwt = false
+
+# meus-dados só aceita JWT de usuário logado: verify_jwt=true barra no
+# gateway e o handler valida de novo em /auth/v1/user + MFA aal2 quando
+# há authenticator verificado (docs/privacidade-exportacao-exclusao.md).
+[functions.meus-dados]
+verify_jwt = true
+
+# Stripe (auditoria 29/12/2026): slugs reais das funções legadas
+# criar-checkout/stripe-webhook. Checkout exige JWT do usuário no
+# gateway e no handler; webhook não tem JWT — autentica pela
+# assinatura HMAC do Stripe. Cobrança desligada por padrão via secret
+# STRIPE_COBRANCA_ATIVA (ver docs/seguranca.md, seção Stripe).
+[functions.dynamic-action]
+verify_jwt = true
+
+[functions.hyper-action]
+verify_jwt = false

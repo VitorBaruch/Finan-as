@@ -6,18 +6,24 @@ import {
   buscarMinhaFamilia,
   cancelarConvite,
   codigoValido,
+  confirmacaoTransferenciaValida,
   criarConvite,
   entrarNaFamilia,
   gerarCodigoConvite,
+  membrosElegiveisTransferencia,
+  previaTransferenciaFamilia,
   removerMembro,
   rotuloAcesso,
   tempoRelativo,
+  transferirPropriedadeFamilia,
   type AcessoFamilia,
   type MinhaFamilia,
+  type PreviaTransferenciaFamilia,
 } from '../cloud/familia'
 import {
   assinarEstadoSync,
   atualizarFamiliaAtual,
+  contarPendenciasOutbox,
   lerUltimaAtualizacao,
   reiniciarSync,
 } from '../cloud/sync'
@@ -52,6 +58,11 @@ export default function FamiliaCard() {
   const [acessoConvite, setAcessoConvite] = useState<Exclude<AcessoFamilia, 'dono'>>('pode_lancar')
   const [meuNome, setMeuNome] = useState('')
   const [codigoDigitado, setCodigoDigitado] = useState('')
+
+  // Transferência de propriedade (só dono, destino que pode lançar).
+  const [destinoTransferencia, setDestinoTransferencia] = useState('')
+  const [previaTransferencia, setPreviaTransferencia] = useState<PreviaTransferenciaFamilia | null>(null)
+  const [confirmacaoTransferencia, setConfirmacaoTransferencia] = useState('')
 
   const recarregar = useCallback(async () => {
     if (!usuario) return
@@ -148,6 +159,44 @@ export default function FamiliaCard() {
       setAviso('Convite cancelado. Aquele código não vale mais.')
     })
 
+  const conferirTransferencia = () =>
+    agir(async () => {
+      if (!destinoTransferencia) throw new Error('Escolha quem vai receber a propriedade.')
+      setPreviaTransferencia(await previaTransferenciaFamilia(destinoTransferencia))
+      setConfirmacaoTransferencia('')
+    })
+
+  const transferir = () => {
+    const destino = familia?.membros.find((m) => m.userId === destinoTransferencia)
+    const nome = destino?.nome || 'essa pessoa'
+    if (
+      !window.confirm(
+        `Transferir a família e todos os dados dela para ${nome}? Você continua na família podendo lançar, ` +
+          'mas quem administra convites e membros passa a ser ela, e o convite ativo é cancelado. ' +
+          'Faça isso com o app fechado nos outros aparelhos; depois, todo mundo reabre o app para baixar os dados do novo dono.',
+      )
+    ) {
+      return
+    }
+    void agir(async () => {
+      const pendencias = await contarPendenciasOutbox().catch(() => 0)
+      if (pendencias > 0) {
+        throw new Error(
+          'Há alterações neste aparelho aguardando para subir. Espere sincronizar e tente de novo.',
+        )
+      }
+      const nova = await transferirPropriedadeFamilia(destinoTransferencia, confirmacaoTransferencia)
+      setFamilia(nova)
+      setPreviaTransferencia(null)
+      setConfirmacaoTransferencia('')
+      setDestinoTransferencia('')
+      if (usuario) await reiniciarSync(usuario.id)
+      setAviso(
+        `Propriedade transferida para ${nome}. Peça para ela fechar e reabrir o app; os dados da família já são dela.`,
+      )
+    })
+  }
+
   if (demonstracao) return <FamiliaDemonstracaoCard />
 
   return (
@@ -226,6 +275,92 @@ export default function FamiliaCard() {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {familia?.souDono && membrosElegiveisTransferencia(familia).length > 0 && (
+            <div className="space-y-3 rounded-2xl bg-surface-2/60 p-3">
+              <p className="text-sm font-medium text-ink">Transferir a propriedade da família</p>
+              <p className="text-xs text-ink-muted">
+                Passa a família e todos os dados dela para outra pessoa que já pode lançar. Você
+                continua na família podendo lançar, mas deixa de administrar convites e membros.
+                Conta privada continua só de quem a marcou. Faça com o app fechado nos outros
+                aparelhos e reabra depois.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Quem recebe</Label>
+                  <Select
+                    aria-label="Quem recebe a propriedade da família"
+                    value={destinoTransferencia}
+                    disabled={carregando || !online}
+                    onChange={(e) => {
+                      setDestinoTransferencia(e.target.value)
+                      setPreviaTransferencia(null)
+                      setConfirmacaoTransferencia('')
+                    }}
+                  >
+                    <option value="">Escolha…</option>
+                    {membrosElegiveisTransferencia(familia).map((membro) => (
+                      <option key={membro.userId} value={membro.userId}>
+                        {membro.nome || 'Sem nome'}
+                        {membro.relacao ? ` (${membro.relacao})` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex items-end">
+                  <Button
+                    variant="secondary"
+                    disabled={carregando || !online || !destinoTransferencia}
+                    onClick={() => void conferirTransferencia()}
+                  >
+                    Conferir antes de transferir
+                  </Button>
+                </div>
+              </div>
+              {previaTransferencia && !previaTransferencia.podeTransferir && (
+                <div className="space-y-1" role="alert">
+                  {previaTransferencia.motivos.map((motivo) => (
+                    <p
+                      key={motivo}
+                      className="rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                    >
+                      {motivo}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {previaTransferencia?.podeTransferir && (
+                <div className="space-y-3">
+                  <p className="text-xs text-ink-muted">
+                    Pronto para transferir: {previaTransferencia.totalLinhasFamilia} registro(s) da
+                    família passam para {previaTransferencia.destinoNome || 'quem você escolheu'}.
+                    Para confirmar, digite <strong>TRANSFERIR</strong> abaixo.
+                  </p>
+                  <div>
+                    <Label>Confirmação</Label>
+                    <Input
+                      value={confirmacaoTransferencia}
+                      onChange={(e) => setConfirmacaoTransferencia(e.target.value)}
+                      placeholder="TRANSFERIR"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                    />
+                  </div>
+                  <Button
+                    variant="danger"
+                    disabled={
+                      carregando ||
+                      !online ||
+                      !confirmacaoTransferenciaValida(confirmacaoTransferencia)
+                    }
+                    onClick={transferir}
+                  >
+                    Transferir a propriedade
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 

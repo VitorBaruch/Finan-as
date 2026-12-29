@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   ALFABETO_CODIGO,
   codigoValido,
+  confirmacaoTransferenciaValida,
   deveLimparCopiaLocal,
   donoDosDados,
   gerarCodigoConvite,
   linhasDivergem,
+  membrosElegiveisTransferencia,
   normalizarCodigo,
   podeEscrever,
   rotuloAcesso,
@@ -121,5 +123,48 @@ describe('troca de espaço de dados no aparelho', () => {
     expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'vitor', familiaConfirmada: true })).toBe(false)
     expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: false })).toBe(false)
     expect(deveLimparCopiaLocal({ donoAnterior: null, usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: true })).toBe(false)
+  })
+})
+
+describe('transferência de propriedade da família', () => {
+  const comMembros: MinhaFamilia = {
+    familiaId: 'fam-1',
+    donoUserId: 'vitor',
+    meuAcesso: 'dono',
+    souDono: true,
+    membros: [
+      { userId: 'vitor', nome: 'Vitor', relacao: '', acesso: 'dono', ehVoce: true, entrouEm: '' },
+      { userId: 'nicole', nome: 'Nicole', relacao: 'esposa', acesso: 'pode_lancar', ehVoce: false, entrouEm: '' },
+      { userId: 'mae', nome: 'Mãe', relacao: 'mãe', acesso: 'so_ver', ehVoce: false, entrouEm: '' },
+    ],
+    conviteAtivo: null,
+  }
+
+  it('só membro que pode lançar é elegível, e só o dono transfere', () => {
+    expect(membrosElegiveisTransferencia(comMembros).map((m) => m.userId)).toEqual(['nicole'])
+    expect(membrosElegiveisTransferencia({ ...comMembros, souDono: false, meuAcesso: 'pode_lancar' })).toEqual([])
+    expect(membrosElegiveisTransferencia(null)).toEqual([])
+  })
+
+  it('confirmação precisa ser TRANSFERIR digitado', () => {
+    expect(confirmacaoTransferenciaValida('TRANSFERIR')).toBe(true)
+    expect(confirmacaoTransferenciaValida(' transferir ')).toBe(true)
+    expect(confirmacaoTransferenciaValida('transfere')).toBe(false)
+    expect(confirmacaoTransferenciaValida('')).toBe(false)
+  })
+
+  it('depois da transferência o espaço de dados é de quem recebeu', () => {
+    const depois: MinhaFamilia = {
+      ...comMembros,
+      donoUserId: 'nicole',
+      meuAcesso: 'pode_lancar',
+      souDono: false,
+    }
+    expect(donoDosDados('vitor', depois)).toBe('nicole')
+    expect(donoDosDados('nicole', depois)).toBe('nicole')
+    // Quem era dono não limpa a cópia local (ids preservados no servidor);
+    // quem recebe limpa e baixa o espaço novo.
+    expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'vitor', donoNovo: 'nicole', familiaConfirmada: true })).toBe(false)
+    expect(deveLimparCopiaLocal({ donoAnterior: 'vitor', usuarioId: 'nicole', donoNovo: 'nicole', familiaConfirmada: true })).toBe(true)
   })
 })

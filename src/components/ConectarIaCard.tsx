@@ -9,18 +9,30 @@ import {
   revogarChaveMcp,
   buscarPrivacidadeMcp,
   salvarPrivacidadeMcp,
+  listarPedidosEscritaMcp,
+  aprovarPedidoMcp,
+  recusarPedidoMcp,
+  previaLegivel,
+  ROTULO_FERRAMENTA_MCP,
+  listarGrantsOAuthAuth,
+  listarConcessoesOAuthLocais,
+  mesclarConcessoesOAuth,
+  definirEscopoOAuth,
+  revogarConcessaoOAuth,
   type ChaveMcp,
   type UsoMcp,
+  type PedidoEscritaMcp,
+  type ConcessaoOAuth,
 } from '../cloud/mcpChaves'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { ConectarIaDemonstracaoCard } from './Demonstracao'
 import { guardarRetratoNuvem, lerRetratoNuvem, useRede } from './estadoOfflineUtil'
 
 /**
- * Configurações → Conectar IA (MCP): chave pessoal revogável para Muse,
- * Gemini e Claude conversarem com o app. Leitura sempre; escrita só com
- * confirmação da pessoa a cada lançamento. A chave em claro aparece uma
- * única vez; no banco fica só o hash.
+ * Configurações → Conectar IA (MCP): chave pessoal revogável e login
+ * OAuth (Gemini/Claude) para a IA conversar com o app. Leitura sempre;
+ * escrita só com pedido aprovado aqui dentro, um a um. A chave em claro
+ * aparece uma única vez; no banco fica só o hash.
  */
 export default function ConectarIaCard() {
   const { configurada, usuario, demonstracao } = useAuthNuvem()
@@ -35,7 +47,27 @@ export default function ConectarIaCard() {
   const [modoPriv, setModoPriv] = useState<'completo' | 'agregados'>('completo')
   const [excluirTitulares, setExcluirTitulares] = useState('')
   const [retratoEm, setRetratoEm] = useState<number | null>(null)
+  const [pedidos, setPedidos] = useState<PedidoEscritaMcp[]>([])
+  const [concessoes, setConcessoes] = useState<ConcessaoOAuth[]>([])
+  const [grantsIndisponiveis, setGrantsIndisponiveis] = useState(false)
+  const [pedidosIndisponiveis, setPedidosIndisponiveis] = useState(false)
   const online = useRede()
+
+  // Pedidos/concessões são estado vivo (expiram, revogam): nunca vão
+  // para o retrato offline e uma falha aqui não derruba o resto do card.
+  const carregarPedidosEConcessoes = useCallback(async () => {
+    try {
+      const [p, grants, locais] = await Promise.all([
+        listarPedidosEscritaMcp(), listarGrantsOAuthAuth(), listarConcessoesOAuthLocais(),
+      ])
+      setPedidos(p)
+      setGrantsIndisponiveis(grants === null)
+      setConcessoes(mesclarConcessoesOAuth(grants, locais))
+      setPedidosIndisponiveis(false)
+    } catch {
+      setPedidosIndisponiveis(true)
+    }
+  }, [])
 
   const recarregar = useCallback(async () => {
     if (!usuario) return
@@ -56,12 +88,13 @@ export default function ConectarIaCard() {
       setChaves(c)
       setUso(u)
       setRetratoEm(null)
+      void carregarPedidosEConcessoes()
       // Retrato só com metadados: chave em claro nunca é guardada.
       void guardarRetratoNuvem(chave, usuario.id, { chaves: c, uso: u, modoPriv: priv.modo, excluirTitulares: priv.excluirTitulares.join(', ') })
     } catch {
       await usarRetrato()
     }
-  }, [usuario])
+  }, [usuario, carregarPedidosEConcessoes])
 
   useEffect(() => {
     if (usuario) void recarregar()
@@ -108,6 +141,61 @@ export default function ConectarIaCard() {
     }
   }
 
+  async function decidirPedido(id: string, aprovar: boolean) {
+    setOcupado(true)
+    setErro('')
+    setAviso('')
+    try {
+      const status = aprovar ? await aprovarPedidoMcp(id) : await recusarPedidoMcp(id)
+      setAviso(
+        status === 'aprovado'
+          ? 'Pedido aprovado. Volte à IA e peça para concluir — ela executa uma única vez, com o que você aprovou.'
+          : status === 'recusado'
+            ? 'Pedido recusado. Nada foi lançado.'
+            : status === 'expirado'
+              ? 'Este pedido já tinha expirado. Peça para a IA tentar de novo.'
+              : `Pedido ${status}.`,
+      )
+      await carregarPedidosEConcessoes()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível decidir o pedido.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function alternarEscopo(c: ConcessaoOAuth) {
+    setOcupado(true)
+    setErro('')
+    setAviso('')
+    try {
+      await definirEscopoOAuth(c.clientId, !c.escrita)
+      setAviso(!c.escrita
+        ? 'Agora esta IA pode preparar escritas, sempre com a sua aprovação aqui.'
+        : 'Esta IA voltou para só leitura.')
+      await carregarPedidosEConcessoes()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível mudar o acesso.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function revogarConcessao(c: ConcessaoOAuth) {
+    setOcupado(true)
+    setErro('')
+    setAviso('')
+    try {
+      const r = await revogarConcessaoOAuth(c.clientId)
+      setAviso(r.authRevogado ? 'Acesso cortado. Aquela IA não entra mais.' : (r.avisoAuth ?? 'Acesso cortado aqui.'))
+      await carregarPedidosEConcessoes()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível revogar.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   async function copiar(texto: string, rotulo: string) {
     try {
       await navigator.clipboard.writeText(texto)
@@ -130,11 +218,106 @@ export default function ConectarIaCard() {
       <p className="mb-3 text-sm text-ink-secondary">
         Conecte o <strong>Muse</strong>, o <strong>Gemini</strong> ou o <strong>Claude</strong> e pergunte
         conversando: “quanto posso gastar hoje?”, “quais contas vencem essa semana?”, “lança Uber vinte reais”.
-        A IA só enxerga os seus dados. Lançar, marcar pago e bater ponto só acontece depois que você aprovar a
-        prévia. Ela nunca apaga nada, nunca move dinheiro e nunca recomenda investimento.
+        A IA só enxerga os seus dados. Lançar, marcar pago, editar e bater ponto só acontece depois que você
+        aprovar o pedido aqui nesta tela, um a um. Ela nunca apaga nada, nunca move dinheiro e nunca recomenda investimento.
       </p>
 
       <div className="space-y-3">
+        <div className="rounded-xl border border-hairline p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-ink">Pedidos da IA esperando você</p>
+            <Button variant="secondary" disabled={ocupado || !online} onClick={() => void carregarPedidosEConcessoes()}>
+              Atualizar
+            </Button>
+          </div>
+          {pedidosIndisponiveis ? (
+            <p className="text-sm text-ink-secondary">
+              Não consegui carregar os pedidos agora. Se a IA acabou de pedir uma escrita, toque em Atualizar
+              com internet; sem a sua aprovação aqui, nada é executado.
+            </p>
+          ) : pedidos.length === 0 ? (
+            <p className="text-sm text-ink-secondary">
+              Nenhum pedido pendente. Quando a IA quiser lançar, marcar pago, editar ou bater ponto, o pedido
+              aparece aqui para você aprovar ou recusar — ela não executa nada sozinha.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {pedidos.map((pedido) => {
+                const minutos = Math.max(0, Math.ceil((new Date(pedido.expira_em).getTime() - Date.now()) / 60_000))
+                return (
+                  <li key={pedido.id} className="border-t border-hairline pt-3">
+                    <p className="text-sm font-semibold text-ink">
+                      {ROTULO_FERRAMENTA_MCP[pedido.ferramenta] ?? pedido.ferramenta}
+                      {pedido.status === 'aprovado' ? ' · aprovado, esperando a IA concluir' : ''}
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-ink-secondary">
+                      {previaLegivel(pedido).map((linha, i) => <li key={i}>{linha}</li>)}
+                    </ul>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Pedido das {new Date(pedido.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                      {' '}· expira em {minutos} min · via {pedido.origem === 'oauth' ? 'IA conectada por login' : 'chave pessoal'}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {pedido.status === 'pendente' && (
+                        <Button disabled={ocupado || !online} onClick={() => void decidirPedido(pedido.id, true)}>
+                          Aprovar
+                        </Button>
+                      )}
+                      <Button variant="secondary" disabled={ocupado || !online} onClick={() => void decidirPedido(pedido.id, false)}>
+                        Recusar
+                      </Button>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+
+        {(concessoes.length > 0 || grantsIndisponiveis) && (
+          <div className="rounded-xl border border-hairline p-3">
+            <p className="mb-2 text-sm font-semibold text-ink">IAs conectadas por login (Gemini, Claude)</p>
+            {grantsIndisponiveis && (
+              <p className="mb-2 text-xs text-ink-muted">
+                Este app não consegue listar as concessões direto do servidor de login; abaixo aparece só o que
+                foi registrado aqui. Revogar corta o acesso ao MCP na hora.
+              </p>
+            )}
+            {concessoes.length === 0 ? (
+              <p className="text-sm text-ink-secondary">Nenhuma IA conectada por login registrada aqui ainda.</p>
+            ) : (
+              <ul className="space-y-3">
+                {concessoes.map((c) => (
+                  <li key={c.clientId} className="border-t border-hairline pt-3 text-sm">
+                    <p className="text-ink-secondary">
+                      <strong className="text-ink">{c.nomeDeclarado ?? 'IA conectada por login'}</strong>
+                      {c.hostDeclarado ? ` · volta para ${c.hostDeclarado}` : ''}
+                      {' · '}
+                      {c.revogada
+                        ? 'revogada'
+                        : c.escrita
+                          ? 'lê e prepara escrita com a sua aprovação'
+                          : 'só leitura'}
+                      {c.legada && !c.revogada ? ' · conexão antiga: só leitura até reconectar e escolher' : ''}
+                      {c.ultimoUsoEm ? ` · último uso ${new Date(c.ultimoUsoEm).toLocaleString('pt-BR')}` : ''}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">Nome declarado pelo próprio aplicativo que pediu acesso.</p>
+                    {!c.revogada && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button variant="secondary" disabled={ocupado || !online} onClick={() => void alternarEscopo(c)}>
+                          {c.escrita ? 'Voltar para só leitura' : 'Permitir escrita com aprovação'}
+                        </Button>
+                        <Button variant="secondary" disabled={ocupado || !online} onClick={() => void revogarConcessao(c)}>
+                          Revogar acesso
+                        </Button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div>
           <Label>Nome desta conexão</Label>
           <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Muse do celular" />
@@ -142,7 +325,7 @@ export default function ConectarIaCard() {
         <label className="flex items-start gap-2 text-sm text-ink-secondary">
           <input type="checkbox" checked={escrita} onChange={(e) => setEscrita(e.target.checked)} className="mt-1" />
           <span>
-            Permitir lançar com a minha confirmação. Desmarcado, a IA só lê e responde.
+            Permitir preparar lançamentos para a minha aprovação aqui no app. Desmarcado, a IA só lê e responde.
           </span>
         </label>
         <div className="rounded-xl border border-hairline p-3">
@@ -206,7 +389,8 @@ export default function ConectarIaCard() {
             Copiar configuração com chave
           </Button>
           <p className="mt-3 text-xs text-ink-muted">
-            Privacidade: no login, você aprova cada IA e pode cortar o acesso quando quiser. A chave fica guardada
+            Privacidade: no login, você escolhe só leitura ou leitura e escrita com aprovação, e pode cortar o
+            acesso quando quiser na lista abaixo. A chave fica guardada
             só como código embaralhado no banco, cada uso fica registrado abaixo e revogar corta o acesso na hora.
             A IA recebe apenas o resumo que você pediu, nunca sua senha do banco.
           </p>
@@ -220,7 +404,7 @@ export default function ConectarIaCard() {
                 <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-sm">
                   <span className="text-ink-secondary">
                     <strong className="text-ink">{c.nome}</strong> · {c.prefixo}… ·{' '}
-                    {c.escopos.includes('escrita_confirmada') ? 'lê e lança com confirmação' : 'só leitura'}
+                    {c.escopos.includes('escrita_confirmada') ? 'lê e prepara escrita com aprovação no app' : 'só leitura'}
                     {c.revogada_em ? ' · revogada' : c.ultimo_uso_em ? ` · último uso ${new Date(c.ultimo_uso_em).toLocaleString('pt-BR')}` : ' · nunca usada'}
                   </span>
                   {!c.revogada_em && (

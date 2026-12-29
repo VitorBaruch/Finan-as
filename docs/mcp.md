@@ -29,9 +29,18 @@ Supabase Auth estava desligado (`OAuth server is disabled`). Resultado:
   RFC 8414/OIDC, registro dinâmico de cliente (RFC 7591, exigido pelo
   Gemini), PKCE S256, callbacks do Google e do Claude aceitos pelo
   registro dinâmico. A pessoa aprova em `/#/oauth/consent`
-  (`src/pages/OAuthConsent.tsx`). Escopos do Supabase são só de
-  identidade (`openid email`); o que a IA pode fazer é governado pelas
-  ferramentas e pela confirmação de escrita, não pelo escopo.
+  (`src/pages/OAuthConsent.tsx`) escolhendo **só leitura (padrão)** ou
+  **leitura e escrita com aprovação no app**. Os escopos do Supabase
+  são só de identidade (`openid email`); a escolha é preferência do
+  app em `mcp_concessoes_oauth` (por usuário + `client_id` do token),
+  com nome/host autodeclarados rotulados como tal. Concessão antiga,
+  sem registro, é tratada como **só leitura até reconectar** — a
+  leitura do Gemini/Claude já conectado não quebra e a escrita não
+  fica aberta por legado. Revogar em Configurações → Conectar IA
+  marca a revogação local (o MCP nega na hora, mesmo com token ainda
+  válido) e corta o grant no Auth (`listGrants`/`revokeGrant` quando
+  o SDK expõe; sem isso, o card avisa e orienta sair de todos os
+  aparelhos).
 - **Token**: a função valida emissor, papel `authenticated`, expiração
   e audiência, e confirma o usuário no Auth antes de ler qualquer dado.
   O Supabase ignora o `resource` (RFC 8707) e emite `aud=authenticated`.
@@ -50,8 +59,23 @@ Leitura: `livre_por_dia`, `vencimentos`, `orcamento`, `folego`,
 `investimentos_resumo`, `listar_lancamentos`, `saldos_contas`,
 `revisar_dados`, `assinaturas`, `caca_vazamentos`.
 
-Escrita com confirmação explícita: `lancar_texto`, `marcar_pago`,
-`editar_lancamento`, `bater_ponto`. Sem `confirmar=true`, só prévia.
+Escrita com aprovação dentro do app: `lancar_texto`, `marcar_pago`,
+`editar_lancamento`, `bater_ponto`. A 1ª chamada cria um pedido
+pendente em `mcp_pedidos_escrita` (prévia exata, argumentos mínimos,
+hash canônico amarrando ferramenta + usuário + dono + argumentos,
+validade de ~10 min) e devolve `precisa_aprovacao_no_app` +
+`pedido_id`. A pessoa aprova/recusa em Configurações → Conectar IA;
+a 2ª chamada, com os mesmos argumentos e o `pedido_id`, reivindica o
+pedido de forma atômica (`aprovado → executando → executado`),
+confere que a prévia recalculada é a mesma aprovada e executa uma
+única vez. `confirmar=true` sozinho **não executa** (campo legado no
+schema). Recusado/expirado/executado/erro não executa de novo
+(anti-replay); falha de execução encerra o pedido como `erro` para
+não duplicar lançamento. Pedido encerrado é apagado após 30 dias.
+Vale para chave pessoal e OAuth com escrita; chave/OAuth só leitura
+e membro `so_ver` continuam barrados, assim como privacidade
+(conta privada de outra pessoa e titular excluído fora do MCP),
+MFA (`aal2` quando há authenticator) e rate limit.
 Nunca apagar, mover dinheiro, pagar boleto, cancelar assinatura
 externamente ou recomendar investimento.
 
@@ -61,6 +85,35 @@ Em 29/12/2026 a função foi republicada na versão 11, ativa e com
 ferramentas novas respondem 401 sem expor ferramentas ou dados; o
 PRM OAuth responde 200. Teste autenticado com dados reais não foi
 executado nessa republicação.
+
+## Aprovação no app e escopo OAuth (29/12/2026, publicado)
+
+Migração `supabase/migrations/20261229_mcp_aprovacao_oauth.sql` cria
+`mcp_pedidos_escrita` e `mcp_concessoes_oauth` com RLS só do próprio
+usuário (cliente só lê; criar pedido é da Edge com service role;
+aprovar/recusar/registrar/revogar são RPCs `security definer` com
+`search_path` fixo e `auth.uid()`). Edge Function v1.2.0, tela de
+consentimento com escolha de escopo e card Conectar IA com pedidos
+pendentes (prévia legível, expiração, aprovar/recusar, atualizar) e
+IAs conectadas por login (escopo, último uso, voltar para só leitura,
+revogar).
+
+Ordem de publicação (nada disso foi aplicado ainda):
+
+1. Backup e aplicar a migração `20261229_mcp_aprovacao_oauth.sql`.
+2. Republicar a Edge Function `mcp` (verify_jwt desligado). Se a
+   função subir antes da migração, OAuth cai para só leitura e a
+   escrita falha ao criar pedido — leitura não quebra.
+3. Publicar o site/app (consentimento + card). Se o site subir antes
+   da migração, registrar a concessão falha e a tela não aprova no
+   escuro; o card mostra pedidos indisponíveis sem derrubar o resto.
+4. Conferir num token OAuth real se o claim `client_id` (ou `azp`)
+   vem no JWT do Supabase Auth: sem ele, a Edge trata como só leitura
+   (fail-safe) e a escrita via OAuth fica desligada até confirmar —
+   chave pessoal continua funcionando. Testar Gemini/Claude: leitura
+   imediata (legado), reconectar escolhendo escrita, pedir um
+   lançamento, aprovar no app, concluir na IA, repetir o mesmo
+   `pedido_id` e ver a recusa de replay, revogar e ver o corte.
 
 ## Como conectar
 

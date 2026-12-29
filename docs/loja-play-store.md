@@ -46,13 +46,18 @@ uma função visível:
 | `RECORD_AUDIO` | Lançamento por voz, só quando a pessoa toca no microfone |
 | `POST_NOTIFICATIONS` | Avisos de vencimento, só se a pessoa ativar |
 | `USE_BIOMETRIC` | Trava opcional de abertura |
+| `BIND_NOTIFICATION_LISTENER_SERVICE` (serviço `BankNotificationService`) | Leitura opt-in, desligada por padrão, só das notificações dos bancos que a pessoa marcar; mensageiros bloqueados antes de qualquer leitura |
 
 O plugin de notificações locais também traz `RECEIVE_BOOT_COMPLETED` e
 `WAKE_LOCK` (reagendar aviso após reiniciar). `SCHEDULE_EXACT_ALARM`, que ele
 pede por padrão, foi **removida de propósito** no manifesto: aviso de
 vencimento não precisa de alarme exato e a Play Store restringe essa
-permissão. Sem câmera, sem localização, sem contatos, sem leitura de
-notificação de outros apps. `allowBackup=false` e tráfego em claro desligado.
+permissão. Sem câmera (foto pelo seletor do sistema), sem localização,
+sem contatos. A leitura de notificações é só do serviço acima, opt-in e
+restrita aos bancos marcados — permissão sensível na Play: declarar com
+vídeo de revisão ou publicar flavor sem o serviço (decisão do dono,
+ver `docs/nativo-android-e-riscos.md`). `allowBackup=false` e tráfego em
+claro desligado.
 
 Limites honestos desta versão:
 

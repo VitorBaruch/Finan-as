@@ -76,7 +76,9 @@ export default function Termos() {
             Ninguém vê os seus dados sem convite aceito. Na família, você convida e escolhe se a pessoa{' '}
             <strong>só vê</strong> ou <strong>vê e lança</strong>; ela entra com a conta dela e passa a ver os gastos,
             contas e orçamento da família. Você pode mudar o acesso ou remover a pessoa quando quiser, e ela pode
-            sair sozinha.
+            sair sozinha. Quem criou a família pode transferir a propriedade para outro membro em
+            Configurações → Minha família; com a transferência, os dados da família passam a morar na conta de
+            quem recebe, e quem transferiu continua como membro, se quiser.
           </p>
           <p>
             Com um consultor é parecido: o vínculo só nasce se você aceitar o código dele em Configurações → Meu
@@ -131,9 +133,13 @@ export default function Termos() {
 
         <Secao titulo="Encerrar quando quiser">
           <p>
-            Você pode parar de usar a qualquer momento. Em Configurações dá para{' '}
-            <strong>exportar os seus dados</strong> (backup e planilha) e <strong>excluir a sua conta</strong> com os
-            dados sincronizados. Exporte antes de excluir: depois da exclusão não há como recuperar.
+            Você pode parar de usar a qualquer momento. Em Configurações → Meus dados dá para{' '}
+            <strong>exportar os seus dados</strong> (inclusive a exportação completa do servidor) e{' '}
+            <strong>excluir a sua conta</strong> com os dados sincronizados, confirmando sua senha de novo (e o
+            código do authenticator, se tiver). A exclusão tenta desconectar o banco conectado na Pluggy; revogar
+            também no Passport e no app do banco continua recomendado. Hoje não há cobrança nem assinatura paga,
+            então não há nada para cancelar ao excluir. Exporte antes de excluir: depois da exclusão não há como
+            recuperar.
           </p>
         </Secao>
 

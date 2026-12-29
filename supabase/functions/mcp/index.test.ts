@@ -76,7 +76,9 @@ describe('MCP Finanças da Família', () => {
     ])
     for (const escrita of ['lancar_texto', 'marcar_pago', 'bater_ponto', 'editar_lancamento']) {
       const f = FERRAMENTAS.find((x) => x.name === escrita)!
-      expect(JSON.stringify(f.inputSchema)).toContain('confirmar')
+      expect(JSON.stringify(f.inputSchema)).toContain('pedido_id')
+      expect(f.description).toContain('aprovar')
+      expect(f.description).toContain('confirmar=true sozinho não executa')
     }
     expect(nomes.join(' ')).not.toMatch(/apagar|excluir|transferir|pagar_boleto|investir/)
   })
@@ -177,5 +179,134 @@ describe('segurança MCP 29/12/2026', () => {
     const agregado = aplicarPrivacidadeMcp(dados as any, { userId: 'eu' }, { modo: 'agregados', excluirTitulares: [] })
     expect(JSON.stringify(agregado)).not.toContain('Empresa Secreta')
     expect(JSON.stringify(agregado)).not.toContain('placa X')
+  })
+})
+
+describe('aprovação de escrita no app + escopo OAuth (29/12/2026)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); delete (globalThis as any).Deno })
+
+  it('hash do pedido é canônico: ordem das chaves e confirmar/pedido_id não mudam', async () => {
+    const { argumentosDoPedido, canonizar, hashDoPedido } = await import('./index')
+    expect(canonizar({ b: 1, a: { d: 2, c: [3, { z: 1, y: 2 }] } }))
+      .toEqual({ a: { c: [3, { y: 2, z: 1 }], d: 2 }, b: 1 })
+    const a = argumentosDoPedido({ texto: 'Uber 25,90', data: '2026-12-29', confirmar: true })
+    const b = argumentosDoPedido({ data: '2026-12-29', texto: 'Uber 25,90', pedido_id: 'x' })
+    expect(a).toEqual(b)
+    expect(await hashDoPedido('lancar_texto', 'u1', 'u1', a))
+      .toBe(await hashDoPedido('lancar_texto', 'u1', 'u1', b))
+    // Outro usuário/dono/ferramenta ⇒ outro hash (pedido não transfere).
+    expect(await hashDoPedido('lancar_texto', 'u2', 'u1', a))
+      .not.toBe(await hashDoPedido('lancar_texto', 'u1', 'u1', a))
+    expect(await hashDoPedido('marcar_pago', 'u1', 'u1', a))
+      .not.toBe(await hashDoPedido('lancar_texto', 'u1', 'u1', a))
+  })
+
+  it('decidirPedido: pendente, expirado, replay, divergente e aprovado', async () => {
+    const { decidirPedido } = await import('./index')
+    const agora = Date.parse('2026-12-29T20:00:00Z')
+    const base: any = {
+      id: 'p1', user_id: 'u1', dono_user_id: 'u1', chave_id: 'k1', origem: 'chave',
+      client_id: null, ferramenta: 'lancar_texto', hash_argumentos: 'h'.repeat(64),
+      status: 'aprovado', expira_em: '2026-12-29T20:10:00Z',
+    }
+    const esperado = { userId: 'u1', donoId: 'u1', ferramenta: 'lancar_texto', hash: 'h'.repeat(64), chaveId: 'k1', clientId: null }
+    expect(decidirPedido(base, esperado, agora)).toBe('executar')
+    expect(decidirPedido({ ...base, status: 'pendente' }, esperado, agora)).toBe('pendente')
+    expect(decidirPedido({ ...base, expira_em: '2026-12-29T19:59:00Z' }, esperado, agora)).toBe('expirado')
+    expect(decidirPedido({ ...base, status: 'executado' }, esperado, agora)).toBe('ja_executado')
+    expect(decidirPedido({ ...base, status: 'executando' }, esperado, agora)).toBe('em_execucao')
+    expect(decidirPedido({ ...base, status: 'recusado' }, esperado, agora)).toBe('recusado')
+    expect(decidirPedido(base, { ...esperado, hash: 'x'.repeat(64) }, agora)).toBe('divergente')
+    expect(decidirPedido(base, { ...esperado, chaveId: 'outra' }, agora)).toBe('divergente')
+    expect(decidirPedido(base, { ...esperado, userId: 'u2' }, agora)).toBe('divergente')
+  })
+
+  it('escoposOAuth: revogada nega, legada só lê, escrita só com opt-in', async () => {
+    const { escoposOAuth } = await import('./index')
+    expect(escoposOAuth(null)).toEqual(['leitura'])
+    expect(escoposOAuth({ escopos: ['leitura'], revogada_em: null })).toEqual(['leitura'])
+    expect(escoposOAuth({ escopos: ['leitura', 'escrita_confirmada'], revogada_em: null }))
+      .toEqual(['leitura', 'escrita_confirmada'])
+    expect(escoposOAuth({ escopos: ['leitura', 'escrita_confirmada'], revogada_em: '2026-12-29T00:00:00Z' })).toBeNull()
+  })
+
+  it('fluxo: confirmar=true cria pedido e não lança; aprovado executa uma vez; replay recusa', async () => {
+    ;(globalThis as any).Deno = { env: { get: (n: string) => n === 'SUPABASE_URL' ? 'https://exemplo.supabase.co' : 'service' } }
+    const pedidos: any[] = []
+    let insercoesLancamento = 0
+    const json = (corpo: unknown) => new Response(JSON.stringify(corpo), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', async (url: string, init: any = {}) => {
+      const u = String(url)
+      const metodo = init.method ?? 'GET'
+      if (u.includes('mcp_chaves?chave_hash')) return json([{ id: 'k1', user_id: 'u1', escopos: ['leitura', 'escrita_confirmada'] }])
+      if (u.includes('mcp_pedidos_escrita')) {
+        const corpo = init.body ? JSON.parse(init.body) : {}
+        if (metodo === 'POST') {
+          const pedido = { ...corpo, id: '11111111-1111-4111-8111-111111111111', criado_em: new Date().toISOString() }
+          pedidos.push(pedido)
+          return json([pedido])
+        }
+        if (metodo === 'DELETE') return json([])
+        if (metodo === 'PATCH' && u.includes('status=eq.aprovado')) {
+          const p = pedidos[0]
+          if (p?.status === 'aprovado' && u.includes(`hash_argumentos=eq.${p.hash_argumentos}`)) {
+            p.status = 'executando'
+            return json([p])
+          }
+          return json([])
+        }
+        if (metodo === 'PATCH' && u.includes('status=eq.executando')) {
+          pedidos[0].status = corpo.status
+          return json([pedidos[0]])
+        }
+        if (metodo === 'PATCH') return json([pedidos[0]])
+        if (u.includes('status=in.(pendente,aprovado)')) {
+          return json(pedidos.filter((p) => ['pendente', 'aprovado'].includes(p.status)))
+        }
+        return json(pedidos)
+      }
+      if (u.includes('/lancamentos') && metodo === 'POST') { insercoesLancamento += 1; return json([{ id: 999 }]) }
+      if (u.includes('contas?')) return json([{ id: 1, user_id: 'u1', nome: 'Nubank', tipo: 'corrente', saldo_inicial: 0, moeda: 'BRL' }])
+      if (u.includes('categorias?')) return json([{ id: 2, user_id: 'u1', nome: 'Transporte', tipo: 'despesa' }])
+      if (u.includes('titulares?')) return json([{ id: 3, user_id: 'u1', nome: 'Vitor', principal: true }])
+      return json([])
+    })
+    const auth = 'Bearer ffmcp_chave-de-teste-com-mais-de-trinta-caracteres'
+    const chamar = async (args: unknown) => {
+      const r = await tratarMcp(req({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'lancar_texto', arguments: args } }, auth))
+      const j = await r.json()
+      return { erro: Boolean(j.result?.isError), dados: j.result?.structuredContent, texto: j.result?.content?.[0]?.text }
+    }
+
+    // 1ª chamada, mesmo com confirmar=true: só cria o pedido.
+    const primeira = await chamar({ texto: 'Uber 25,90', confirmar: true })
+    expect(primeira.erro).toBe(false)
+    expect(primeira.dados.precisa_aprovacao_no_app).toBe(true)
+    expect(primeira.dados.pedido_id).toBe('11111111-1111-4111-8111-111111111111')
+    expect(insercoesLancamento).toBe(0)
+
+    // Retry idêntico reaproveita o mesmo pedido (não empilha).
+    const retry = await chamar({ texto: 'Uber 25,90' })
+    expect(retry.dados.pedido_id).toBe(primeira.dados.pedido_id)
+    expect(pedidos).toHaveLength(1)
+
+    // Com pedido_id mas ainda pendente: não executa.
+    const pendente = await chamar({ ...primeira.dados.argumentos, pedido_id: primeira.dados.pedido_id })
+    expect(pendente.dados.precisa_aprovacao_no_app).toBe(true)
+    expect(insercoesLancamento).toBe(0)
+
+    // Pessoa aprova no app (RPC) e a IA conclui com os mesmos argumentos.
+    pedidos[0].status = 'aprovado'
+    const executado = await chamar({ ...primeira.dados.argumentos, pedido_id: primeira.dados.pedido_id })
+    expect(executado.erro).toBe(false)
+    expect(executado.dados.lancado).toBe(true)
+    expect(insercoesLancamento).toBe(1)
+    expect(pedidos[0].status).toBe('executado')
+
+    // Replay do mesmo pedido: recusado, sem duplicar lançamento.
+    const replay = await chamar({ ...primeira.dados.argumentos, pedido_id: primeira.dados.pedido_id })
+    expect(replay.erro).toBe(true)
+    expect(replay.texto).toContain('já foi executado')
+    expect(insercoesLancamento).toBe(1)
   })
 })

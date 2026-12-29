@@ -157,6 +157,20 @@ export const TABELAS_BACKUP: TabelaBackup[] = [
   { nome: 'preferencias_usuario', colunas: '*', ordem: 'user_id' },
   { nome: 'titular_migracoes', colunas: '*', ordem: 'user_id' },
   { nome: 'titulares', colunas: '*', ordem: 'user_id,id' },
+  // Segurança 29/12/2026 (2ª rodada): transferência/retenção, aprovação
+  // MCP/OAuth, auditoria de meus-dados e idempotência Stripe. Sem hashes:
+  // mcp_pedidos_escrita entra sem hash_argumentos.
+  { nome: 'familia_transferencias', colunas: '*', ordem: 'id' },
+  {
+    nome: 'mcp_pedidos_escrita',
+    colunas:
+      'id,user_id,dono_user_id,chave_id,origem,client_id,ferramenta,argumentos,previa,status,criado_em,expira_em,decidido_em,executado_em,erro_codigo',
+    colunasExcluidas: ['hash_argumentos'],
+    ordem: 'id',
+  },
+  { nome: 'mcp_concessoes_oauth', colunas: '*', ordem: 'id' },
+  { nome: 'meus_dados_auditoria', colunas: '*', ordem: 'id' },
+  { nome: 'stripe_eventos_processados', colunas: '*', ordem: 'event_id' },
   { nome: 'backup_administradores', colunas: '*', ordem: 'user_id' },
   { nome: 'backup_execucoes', colunas: '*', ordem: 'id' },
 ]
