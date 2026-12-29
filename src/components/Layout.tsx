@@ -79,6 +79,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
       { to: '/divisao-despesas', label: 'Divisão de despesas' },
       { to: '/simulador', label: 'Simulador de cenários' },
       { to: '/planejador-dividas', label: 'Planejador de dívidas' },
+      { to: '/credito-oficial', label: 'Serasa e Registrato' },
       { to: '/orcamento-detalhado', label: 'Orçamento detalhado' },
     ],
   },
@@ -113,6 +114,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
 ]
 
 const LINKS_SECUNDARIOS = [
+  { to: '/suporte', label: 'Suporte e beta' },
   { to: '/planos', label: 'Planos' },
   { to: '/auditoria', label: 'Auditoria' },
   { to: '/consultor', label: 'Painel do Consultor' },
@@ -153,7 +155,7 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
   // Nada some: expandir o menu ou abrir "Mais ferramentas" mostra tudo,
   // e a busca (Ctrl+K) continua achando todas as telas.
   const secundariosVisiveis = LINKS_SECUNDARIOS.filter(
-    (l) => l.to === '/planos' || l.to === '/configuracoes',
+    (l) => l.to === '/suporte' || l.to === '/planos' || l.to === '/configuracoes',
   )
   const secundariosAdmin = LINKS_SECUNDARIOS.filter((l) => !secundariosVisiveis.includes(l))
   if (recolhido) {
@@ -255,6 +257,10 @@ function ConteudoNav({ onNavegar, recolhido = false, abrirAjuda }: { onNavegar?:
           </button>
         )}
         <p className="px-3 pt-1.5 text-xs text-ink-muted">
+          <NavLink to="/suporte" className="hover:text-ink hover:underline" onClick={onNavegar}>
+            Suporte
+          </NavLink>
+          {' · '}
           <NavLink to="/termos" className="hover:text-ink hover:underline" onClick={onNavegar}>
             Termos de Uso
           </NavLink>
@@ -680,7 +686,8 @@ export function Layout() {
 
   // Porta de entrada (padrão antigo): deslogado vê o card de login, sem menu.
   // Termos/Privacidade abrem direto; modo local é opção discreta e lembrada.
-  const paginaPublica = location.pathname === '/termos' || location.pathname === '/privacidade'
+  const paginaPublica =
+    location.pathname === '/termos' || location.pathname === '/privacidade' || location.pathname === '/suporte'
   // Bloqueio offline (expiração/revogação): a cópia sincronizada já foi
   // apagada e o modo local antigo não reabre nada sem escolha nova.
   const modoLocalEfetivo = modoLocal && !bloqueioOffline

@@ -7,6 +7,8 @@ import { Button, Label } from './ui'
 import { CardRecolhivel } from './CardRecolhivel'
 import { SegurancaDemonstracaoCard } from './Demonstracao'
 import { CampoSenha } from './CampoSenha'
+import { Captcha } from './Captcha'
+import { captchaExigeToken, MENSAGEM_CAPTCHA } from '../cloud/captcha'
 import { hojeISO } from '../domain/format'
 import { checklistProtecao } from '../domain/segurancaDicas'
 import {
@@ -16,6 +18,7 @@ import {
 } from '../cloud/preferenciasSeguranca'
 import { verificarEstadoAvisos } from '../pwa/avisosPush'
 import MfaCard from './MfaCard'
+import { PasskeysCard } from './PasskeysCard'
 import { AvisoNuvemOffline } from './EstadoOffline'
 import { useRede } from './estadoOfflineUtil'
 
@@ -51,6 +54,8 @@ export default function SegurancaCard() {
   const [pushAtivo, setPushAtivo] = useState<boolean | null>(null)
   const [bancoConectado, setBancoConectado] = useState(false)
   const [mfaAtivo, setMfaAtivo] = useState<boolean | null>(null)
+  const [tokenCaptcha, setTokenCaptcha] = useState<string | null>(null)
+  const [reiniciarCaptcha, setReiniciarCaptcha] = useState(0)
 
   // Fatos reais do checklist (sem inventar estado).
   useEffect(() => {
@@ -104,6 +109,7 @@ export default function SegurancaCard() {
   async function trocarSenha(e: React.FormEvent) {
     e.preventDefault()
     if (!supabase || !usuario?.email || !podeSalvar) return
+    if (captchaExigeToken(tokenCaptcha)) { setErro(MENSAGEM_CAPTCHA); return }
     setErro('')
     setAviso('')
     setSalvando(true)
@@ -112,6 +118,7 @@ export default function SegurancaCard() {
       const { error: erroAtual } = await supabase.auth.signInWithPassword({
         email: usuario.email,
         password: senhaAtual,
+        ...(tokenCaptcha ? { options: { captchaToken: tokenCaptcha } } : {}),
       })
       if (erroAtual) throw new Error('A senha atual não confere. Confira e tente de novo.')
       // 2) Grava a nova. O servidor também exige a regra forte e barra
@@ -129,6 +136,7 @@ export default function SegurancaCard() {
       setErro(err instanceof Error ? err.message : 'Não foi possível trocar a senha.')
     } finally {
       setSalvando(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
@@ -230,6 +238,7 @@ export default function SegurancaCard() {
           )}
         </div>
 
+        <Captcha aoMudarToken={setTokenCaptcha} reiniciar={reiniciarCaptcha} />
         <Button type="submit" disabled={!podeSalvar}>
           {salvando ? 'Trocando…' : 'Trocar senha'}
         </Button>
@@ -240,6 +249,7 @@ export default function SegurancaCard() {
 
 
       <MfaCard onMudou={setMfaAtivo} />
+      <PasskeysCard />
 
       {prefsSeguranca && (
         <div className="mt-5 border-t border-hairline pt-4">

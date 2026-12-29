@@ -122,7 +122,24 @@ não fecha). Projeto Firebase é gratuito para este uso.
 - [x] Retenção: `select public.retencao_limpeza(true)` rodado em
       29/12/2026 — nada vencido (total 0). Agendar a limpeza real
       continua decisão do dono; nenhum cron foi criado.
-- [ ] OCR local empacotado ou função da foto fora da divulgação
-      (ver `docs/ocr-local-avaliacao.md`).
+- [x] OCR local empacotado (29/12/2026; ver
+      `docs/escala-seguranca-prontidao.md`) — falta testar a foto
+      real no navegador e no APK antes de divulgar a função.
 - [ ] Conta de teste do revisor separada, declarações da loja e
       revisão jurídica — custo/decisão do dono, fora deste pacote.
+
+## 8. Escala/segurança preparada, desligada (decisão sua para ligar)
+
+Detalhe e ordem segura em `docs/escala-seguranca-prontidao.md`.
+Nada disto foi ativado; nenhum segredo vai para o código.
+
+- [ ] Captcha: criar conta grátis (Turnstile ou hCaptcha), publicar
+      o build com a chave pública e só depois exigir no Supabase.
+- [ ] Passkeys: configurar RP ID/origens no Supabase, testar em
+      staging, só então ligar a flag no build web.
+- [ ] Staging: segundo projeto Supabase de teste + preview na
+      Vercel antes de beta aberto.
+- [ ] Quando o Free apertar: Supabase Pro (e PITR só se fizer
+      sentido), Vercel Pro se virar comercial.
+- [ ] Antes de milhares/lojas: WAF/borda, pentest em staging com
+      escopo fechado e Play Integrity com verificação no servidor.

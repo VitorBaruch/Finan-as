@@ -16,7 +16,7 @@ describe('ConfiancaCard', () => {
     expect(html).toContain('cobrança desligada')
     expect(html).toContain('href="/privacidade"')
     expect(html).toContain('href="/configuracoes"')
-    expect(html).toContain('mailto:')
+    expect(html).toContain('href="/suporte"')
   })
 
   it('compacto resume e aponta para a página de Planos', () => {

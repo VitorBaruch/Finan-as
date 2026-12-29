@@ -6,6 +6,8 @@ import { Button, Input } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { CHAVE_MODO_LOCAL } from './TelaLogin'
 import { AceiteTermos } from './AceiteTermos'
+import { Captcha } from './Captcha'
+import { captchaExigeToken, MENSAGEM_CAPTCHA } from '../cloud/captcha'
 import { formatarDataHora, useRede } from './estadoOfflineUtil'
 
 /**
@@ -27,6 +29,8 @@ export function LoginNuvem() {
   const [reenviando, setReenviando] = useState(false)
   const [, forcar] = useState(0)
   const [aceitouTermos, setAceitouTermos] = useState(false)
+  const [tokenCaptcha, setTokenCaptcha] = useState<string | null>(null)
+  const [reiniciarCaptcha, setReiniciarCaptcha] = useState(0)
 
   useEffect(() => assinarEstadoSync(() => forcar((n) => n + 1)), [])
 
@@ -89,6 +93,10 @@ export function LoginNuvem() {
     setErro(null)
     setAviso(null)
     setMostrarReenvio(false)
+    if (captchaExigeToken(tokenCaptcha)) {
+      setErro(MENSAGEM_CAPTCHA)
+      return
+    }
     if (modo === 'cadastrar' && !aceitouTermos) {
       setErro('Para criar a conta, confirme o aceite dos Termos de Uso e da Política de Privacidade.')
       return
@@ -96,9 +104,9 @@ export function LoginNuvem() {
     setEnviando(true)
     try {
       if (modo === 'entrar') {
-        await entrar(email.trim(), senha)
+        await entrar(email.trim(), senha, tokenCaptcha)
       } else {
-        const resultado = await cadastrar(email.trim(), senha, 'cadastro-menu')
+        const resultado = await cadastrar(email.trim(), senha, 'cadastro-menu', tokenCaptcha)
         if (resultado === 'confirmar-email') {
           setAviso('Se este e-mail ainda não tinha conta, enviamos um link de confirmação. Confirme pelo link (confira o spam) e depois entre aqui.')
           setMostrarReenvio(true)
@@ -110,20 +118,23 @@ export function LoginNuvem() {
       if (err instanceof ErroAuth && err.acao === 'reenviar-confirmacao') setMostrarReenvio(true)
     } finally {
       setEnviando(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
   async function reenviar() {
     if (!email.trim()) { setErro('Informe seu e-mail acima para reenviar a confirmação.'); return }
+    if (captchaExigeToken(tokenCaptcha)) { setErro(MENSAGEM_CAPTCHA); return }
     setReenviando(true)
     setErro(null)
     try {
-      await reenviarConfirmacao(email.trim())
+      await reenviarConfirmacao(email.trim(), tokenCaptcha)
       setAviso('Se houver uma conta aguardando confirmação neste e-mail, um novo link foi enviado. Confira também o spam; aguarde pelo menos 1 minuto entre pedidos.')
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível reenviar agora.')
     } finally {
       setReenviando(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
@@ -145,6 +156,7 @@ export function LoginNuvem() {
       <CampoSenha required autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} placeholder="Sua senha" value={senha} onChange={(e) => setSenha(e.target.value)} />
       {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
       {modo === 'cadastrar' && <AceiteTermos aceito={aceitouTermos} onChange={setAceitouTermos} />}
+      <Captcha aoMudarToken={setTokenCaptcha} reiniciar={reiniciarCaptcha} />
       {erro && <p className="text-xs text-red-600 dark:text-red-300">{erro}</p>}
       {aviso && <p className="text-xs text-ink-secondary">{aviso}</p>}
       {mostrarReenvio && (
