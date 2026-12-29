@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { Button, Card } from './ui'
 import { abrirApresentacao, useFatosPassos } from './Apresentacao'
 import { abrirTour } from './TourGuiado'
+import { abrirPrimeiraVitoria } from './PrimeiraVitoria'
 import {
   atualizarEstadoApresentacao,
   useEstadoApresentacao,
@@ -156,6 +157,9 @@ export function PrimeirosPassosCard() {
       </ul>
 
       <div className="mt-4 flex flex-wrap gap-2">
+        <Button onClick={abrirPrimeiraVitoria}>
+          Primeira vitória em 2 minutos
+        </Button>
         <Button variant="secondary" onClick={abrirApresentacao}>
           Ver apresentação
         </Button>

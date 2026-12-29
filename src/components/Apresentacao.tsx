@@ -15,8 +15,10 @@ import { adicionarTitular, marcarTitularPrincipal } from '../cloud/titulares'
 import { ativarAvisosNesteAparelho, verificarEstadoAvisos } from '../pwa/avisosPush'
 import { hojeISO } from '../domain/format'
 import { abrirTour } from './TourGuiado'
+import { EVENTO_ABRIR_PRIMEIRA_VITORIA, PrimeiraVitoria } from './PrimeiraVitoria'
 import {
   concluirApresentacao,
+  deveOferecerPrimeiraVitoria,
   escolherPerfil,
   MISSOES_APRENDER,
   telasParaPerfil,
@@ -40,8 +42,12 @@ import {
  *
  * Aparece sozinha para quem nunca viu/concluiu — inclusive quem
  * entrou por convite numa família com dados — depois do sync
- * inicial ler o estado da pessoa. Fica acessível em
- * Configurações → "Ver apresentação" e pelo checklist da tela Hoje.
+ * inicial ler o estado da pessoa. Antes dela, quem nunca viu recebe
+ * a primeira vitória em 2 minutos (PrimeiraVitoria.tsx): objetivo →
+ * salário/contas ou extrato → resultado, com pular sempre possível.
+ * Quem já concluiu ou pulou não é interrompido de novo. Fica
+ * acessível em Configurações → "Ver apresentação" e pelo checklist
+ * da tela Hoje (que também reabre a primeira vitória).
  * Estado sincronizado por usuário (preferencias_usuario).
  */
 
@@ -128,11 +134,13 @@ export function useFatosPassos(): { fatos: FatosPassos; carregando: boolean } {
  * local/sem nuvem, avalia direto no aparelho.
  */
 export function ApresentacaoAutomatica({ modoLocal }: { modoLocal: boolean }) {
-  const { configurada, usuario, carregando } = useAuthNuvem()
+  const { configurada, usuario, carregando, demonstracao } = useAuthNuvem()
+  const navegar = useNavigate()
   const estado = useEstadoApresentacao()
   const { carregando: carregandoFatos } = useFatosPassos()
   const [syncOk, setSyncOk] = useState(false)
   const [abertaManual, setAbertaManual] = useState(false)
+  const [primeiraVitoriaManual, setPrimeiraVitoriaManual] = useState(false)
   const [fechadaNestaSessao, setFechadaNestaSessao] = useState(false)
 
   useEffect(() => {
@@ -152,6 +160,12 @@ export function ApresentacaoAutomatica({ modoLocal }: { modoLocal: boolean }) {
     return () => window.removeEventListener(EVENTO_ABRIR, abrir)
   }, [])
 
+  useEffect(() => {
+    const abrir = () => setPrimeiraVitoriaManual(true)
+    window.addEventListener(EVENTO_ABRIR_PRIMEIRA_VITORIA, abrir)
+    return () => window.removeEventListener(EVENTO_ABRIR_PRIMEIRA_VITORIA, abrir)
+  }, [])
+
   const prontoParaAvaliar =
     !carregandoFatos &&
     (!configurada || modoLocal || (Boolean(usuario) && !carregando && syncOk))
@@ -159,6 +173,53 @@ export function ApresentacaoAutomatica({ modoLocal }: { modoLocal: boolean }) {
   const automatica =
     !fechadaNestaSessao &&
     deveMostrarApresentacao({ estado, prontoParaAvaliar })
+
+  // Primeira vitória antes da apresentação, só para quem nunca
+  // viu/pulou e ainda não fez/adiou. Quem já concluiu ou pulou não é
+  // interrompido; o caminho manual é o checklist da tela Hoje.
+  const oferecerPrimeiraVitoria =
+    !fechadaNestaSessao &&
+    !abertaManual &&
+    deveOferecerPrimeiraVitoria(estado, prontoParaAvaliar)
+
+  if (primeiraVitoriaManual || oferecerPrimeiraVitoria) {
+    const manual = primeiraVitoriaManual
+    return (
+      <PrimeiraVitoria
+        modo={manual ? 'manual' : 'automatica'}
+        demonstracao={demonstracao}
+        aoConhecerApp={() => {
+          setPrimeiraVitoriaManual(false)
+          setAbertaManual(true)
+        }}
+        aoPularTudo={() => {
+          void atualizarEstadoApresentacao((atual) => pularApresentacao(atual, 0))
+          setFechadaNestaSessao(true)
+        }}
+        aoComecarAUsar={() => {
+          setPrimeiraVitoriaManual(false)
+          if (!manual) {
+            // Vitória vista e "começar a usar": onboarding concluído.
+            // Apresentação e tour continuam em Configurações/checklist.
+            void atualizarEstadoApresentacao((atual) =>
+              concluirApresentacao(atual, hojeISO()),
+            )
+            setFechadaNestaSessao(true)
+          }
+        }}
+        sairPara={(rota) => {
+          setPrimeiraVitoriaManual(false)
+          if (!manual) {
+            void atualizarEstadoApresentacao((atual) =>
+              atual.situacao === 'vista' ? atual : pularApresentacao(atual, 0),
+            )
+            setFechadaNestaSessao(true)
+          }
+          navegar(rota)
+        }}
+      />
+    )
+  }
 
   if (!abertaManual && !automatica) return null
   if (!estado) return null

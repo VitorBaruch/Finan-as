@@ -162,3 +162,16 @@ Não usar a conta pessoal do dono. Antes de enviar para revisão:
 - [ ] Revisão de advogado dos Termos/Privacidade antes de abrir ao público.
 - [ ] Teste fechado com família/poucas pessoas por uma semana no app
       instalado, sem erro de sincronização, antes da produção aberta.
+
+## Planos na descrição da loja (29/12/2026)
+
+Hoje o app é gratuito e a cobrança está desligada: a descrição da loja não
+deve anunciar preço, assinatura nem compra dentro do app. A página interna
+de Planos é vitrine com lista de espera por e-mail (Essencial grátis;
+Família R$ 24,90/mês ou R$ 199,90/ano; Família Conectada futura, marcada
+"em breve", sem vender conexão comercial inexistente; Consultor
+R$ 79,90/R$ 149,90/R$ 299,90 por mês conforme famílias vinculadas).
+Segurança, MFA, exportar, excluir e privacidade são sempre grátis. Só
+anunciar plano pago na loja depois de CNPJ, nota, política de
+reembolso/cancelamento, revisão jurídica e decisão de cobrança
+dentro/fora da loja — ver `docs/planos-e-confianca.md`.

@@ -30,14 +30,22 @@
  *   não toca em "Atualizar".
  *
  * Segurança:
- * - Só intercepta GET same-origin. Qualquer outro domínio (Supabase,
- *   APIs, fontes, etc.) passa direto para a rede, sem cache.
+ * - Só intercepta GET same-origin, mais o POST /compartilhar do
+ *   share target (abaixo). Qualquer outro domínio (Supabase, APIs,
+ *   fontes, etc.) passa direto para a rede, sem cache.
  * - Nunca cacheia respostas de API nem dados do usuário: só arquivos
  *   estáticos do próprio app (HTML, JS/CSS com hash, manifest, ícones).
+ *   Única exceção: o conteúdo que a própria pessoa compartilhou para
+ *   o app fica num cache separado DESTE aparelho, só até ela confirmar
+ *   ou descartar na prévia (src/nativo/compartilhamento.ts apaga).
  */
 
 const VERSAO = '__VERSAO_BUILD__'
 const CACHE = `financas-familia-${VERSAO}`
+// Compartilhamento pendente (share target): sobrevive à troca de
+// versão do SW para não perder o que a pessoa acabou de compartilhar.
+const CACHE_COMPARTILHADO = 'financas-familia-compartilhado-v1'
+const TAMANHO_MAXIMO_COMPARTILHADO = 10 * 1024 * 1024
 
 // App shell: o mínimo para abrir offline. Os JS/CSS com hash do build
 // entram no cache em tempo de uso (cache-first em /assets/ abaixo).
@@ -88,7 +96,7 @@ self.addEventListener('activate', (event) => {
         // Mantém o cache atual e o anterior (chunks da aba ainda
         // aberta na versão velha); apaga os mais antigos.
         const nossos = nomes.filter((nome) => nome.startsWith('financas-familia-'))
-        const manter = new Set([CACHE, nossos[nossos.length - 1], nossos[nossos.length - 2]])
+        const manter = new Set([CACHE, CACHE_COMPARTILHADO, nossos[nossos.length - 1], nossos[nossos.length - 2]])
         return Promise.all(
           nomes.filter((nome) => !manter.has(nome)).map((nome) => caches.delete(nome)),
         )
@@ -109,8 +117,61 @@ function avisarChunkAusente() {
     .then((abas) => abas.forEach((aba) => aba.postMessage({ tipo: 'chunk-ausente' })))
 }
 
+// Share target do PWA instalado: outro app compartilha texto/link/
+// arquivo para cá (POST multipart). Guardamos no aparelho e
+// redirecionamos para a prévia — nada é lançado sem confirmação.
+async function receberCompartilhado(request) {
+  try {
+    const formulario = await request.formData()
+    const arquivos = []
+    const cache = await caches.open(CACHE_COMPARTILHADO)
+    // Um pendente por vez: o novo substitui o anterior não confirmado.
+    for (const chave of await cache.keys()) await cache.delete(chave)
+    let indice = 0
+    for (const arquivo of formulario.getAll('arquivos')) {
+      if (!arquivo || typeof arquivo === 'string' || indice >= 5) continue
+      if (arquivo.size > TAMANHO_MAXIMO_COMPARTILHADO) {
+        arquivos.push({ nome: arquivo.name || 'arquivo', tipoMime: arquivo.type || '', tamanho: arquivo.size })
+        indice++
+        continue
+      }
+      await cache.put(
+        `/compartilhado/arquivo-${indice}`,
+        new Response(arquivo, { headers: { 'Content-Type': arquivo.type || 'application/octet-stream' } }),
+      )
+      arquivos.push({ nome: arquivo.name || 'arquivo-compartilhado', tipoMime: arquivo.type || '', tamanho: arquivo.size })
+      indice++
+    }
+    const meta = {
+      titulo: String(formulario.get('titulo') || '').slice(0, 300),
+      texto: String(formulario.get('texto') || '').slice(0, 20000),
+      url: String(formulario.get('url') || '').slice(0, 2000),
+      arquivos,
+      recebidoEm: new Date().toISOString(),
+    }
+    await cache.put(
+      '/compartilhado/meta.json',
+      new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } }),
+    )
+  } catch {
+    // Se guardar falhar, a pessoa cai na tela de entrada e pode colar
+    // o conteúdo manualmente — nunca num erro cru do navegador.
+  }
+  return Response.redirect('/#/entrada-semana', 303)
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
+  const urlRequisicao = new URL(request.url)
+
+  if (
+    request.method === 'POST' &&
+    urlRequisicao.origin === self.location.origin &&
+    urlRequisicao.pathname === '/compartilhar'
+  ) {
+    event.respondWith(receberCompartilhado(request))
+    return
+  }
 
   // Só GET same-origin entra no cache. POST/PUT/etc. e qualquer outro
   // domínio (incl. *.supabase.co) vão direto para a rede, sem tocar

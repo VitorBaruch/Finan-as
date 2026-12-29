@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SecureStoragePlugin.class);
         registerPlugin(BankNotificationPlugin.class);
         registerPlugin(WidgetsPlugin.class);
+        registerPlugin(CompartilhamentoPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Privacidade na tela de recentes (Android 13+): a miniatura do

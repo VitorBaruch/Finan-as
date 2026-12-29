@@ -14,6 +14,10 @@
  * Quem quiser rever encontra em Configurações → "Ver apresentação".
  */
 
+import { objetivoValido, type ObjetivoPrimeiraVitoria } from './primeiraVitoria'
+
+export type { ObjetivoPrimeiraVitoria }
+
 export type PerfilUso = 'sozinho' | 'familia' | 'consultor'
 
 export type PassoInicialId =
@@ -49,6 +53,17 @@ export interface EstadoApresentacao {
   tour?: { situacao: 'novo' | 'em-andamento' | 'feito' | 'pulado'; passoAtual: number }
   /** Ajudas contextuais já dispensadas, por id de tela. */
   ajudasDispensadas?: string[]
+  /**
+   * Primeira vitória em 2 minutos (objetivo → salário/contas ou extrato
+   * → resultado), oferecida antes da apresentação para quem nunca viu.
+   * 'adiada' = escolheu conhecer o app ou pular: não interrompe de novo,
+   * mas continua acessível pelo checklist da tela Hoje.
+   */
+  primeiraVitoria?: {
+    situacao: 'feita' | 'adiada'
+    objetivo?: ObjetivoPrimeiraVitoria | null
+    em?: string | null
+  } | null
 }
 
 export const VERSAO_APRESENTACAO = 2
@@ -94,6 +109,7 @@ export const ESTADO_APRESENTACAO_PADRAO: EstadoApresentacao = {
   perfil: null,
   tour: { situacao: 'novo', passoAtual: 0 },
   ajudasDispensadas: [],
+  primeiraVitoria: null,
 }
 
 const PASSOS_VALIDOS: PassoInicialId[] = [
@@ -160,6 +176,52 @@ export function normalizarEstadoApresentacao(
     ajudasDispensadas: Array.isArray(valor.ajudasDispensadas)
       ? valor.ajudasDispensadas.filter((a): a is string => typeof a === 'string').slice(0, 60)
       : [],
+    primeiraVitoria: normalizarPrimeiraVitoria(valor.primeiraVitoria),
+  }
+}
+
+function normalizarPrimeiraVitoria(
+  valor: unknown,
+): EstadoApresentacao['primeiraVitoria'] {
+  if (!valor || typeof valor !== 'object') return null
+  const bruto = valor as Record<string, unknown>
+  if (bruto.situacao !== 'feita' && bruto.situacao !== 'adiada') return null
+  return {
+    situacao: bruto.situacao,
+    objetivo: objetivoValido(bruto.objetivo),
+    em: typeof bruto.em === 'string' ? bruto.em : null,
+  }
+}
+
+/**
+ * Oferecer a primeira vitória antes da apresentação? Só para quem nunca
+ * viu/concluiu/pulou e ainda não fez nem adiou. Quem já concluiu ou
+ * pulou nunca é interrompido de novo — o caminho manual pelo checklist
+ * continua existindo para quem quiser.
+ */
+export function deveOferecerPrimeiraVitoria(
+  estado: EstadoApresentacao | undefined,
+  prontoParaAvaliar: boolean,
+): boolean {
+  if (!prontoParaAvaliar || !estado) return false
+  if (estado.situacao !== 'nova') return false
+  return !estado.primeiraVitoria
+}
+
+export function registrarPrimeiraVitoria(
+  estado: EstadoApresentacao,
+  situacao: 'feita' | 'adiada',
+  objetivo: ObjetivoPrimeiraVitoria | null,
+  hoje: string,
+): EstadoApresentacao {
+  // Quem já fez e reabre pelo checklist para importar/conhecer não
+  // volta para "adiada": a vitória feita fica registrada.
+  if (situacao === 'adiada' && estado.primeiraVitoria?.situacao === 'feita') {
+    return estado
+  }
+  return {
+    ...estado,
+    primeiraVitoria: { situacao, objetivo, em: hoje },
   }
 }
 

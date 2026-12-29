@@ -1,5 +1,7 @@
 import { supabase } from './supabaseClient'
-import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
+import { analisarItemIdsTexto, erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
+
+export { analisarItemIdsTexto }
 import { exigirOnlineParaAcaoSensivel } from './offline'
 
 /**
@@ -143,22 +145,6 @@ export function resumoBancoHoje(estado: EstadoBancoConectado | null): {
       '. Transação nova pode levar até 1 dia para aparecer.',
     tom: 'good',
   }
-}
-
-/** ItemIds colados: um por linha, separados por vírgula/espaço, sem repetir. */
-export function analisarItemIdsTexto(texto: string): string[] {
-  // Colagem com rótulo ("itemId: <código>") ou texto em volta: se há
-  // UUID(s) no texto, eles são os códigos — o resto é sujeira da cópia.
-  const uuids = texto.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)
-  if (uuids && uuids.length > 0) return [...new Set(uuids)]
-  return [
-    ...new Set(
-      texto
-        .split(/[\s,;]+/)
-        .map((v) => limparValorPluggy('itemId', v))
-        .filter(Boolean),
-    ),
-  ]
 }
 
 /**

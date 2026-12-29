@@ -32,6 +32,7 @@ const Recorrencias = lazy(() => import('./pages/Recorrencias'))
 const DivisaoDespesas = lazy(() => import('./pages/DivisaoDespesas'))
 const Projecao = lazy(() => import('./pages/Projecao'))
 const Importar = lazy(() => import('./pages/Importar'))
+const EntradaESemana = lazy(() => import('./pages/EntradaESemana'))
 const Regras = lazy(() => import('./pages/Regras'))
 const Comparativo = lazy(() => import('./pages/Comparativo'))
 const Auditoria = lazy(() => import('./pages/Auditoria'))
@@ -130,6 +131,7 @@ export default function App() {
               <Route path="projecao" element={<Projecao />} />
               <Route path="comparativo" element={<Comparativo />} />
               <Route path="importar" element={<Importar />} />
+              <Route path="entrada-semana" element={<EntradaESemana />} />
               <Route path="regras" element={<Regras />} />
               <Route path="metas" element={<Metas />} />
               <Route path="patrimonio" element={<Patrimonio />} />

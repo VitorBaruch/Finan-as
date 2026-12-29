@@ -10,6 +10,8 @@ import { formatBRL, hojeISO } from '../domain/format'
 import { formatMoeda, moedaDaConta } from '../domain/moeda'
 import { Button, Input, Select } from './ui'
 import { LancamentoVoz } from './LancamentoVoz'
+import { AtalhosPersonalizaveis } from './AtalhosPersonalizaveis'
+import { textoDoAtalho, type AtalhoPersonalizado } from '../domain/atalhosLancamento'
 
 type TipoEntrada = 'despesa' | 'receita'
 
@@ -273,6 +275,20 @@ export function EntradaRapida({
             : ''}
         </p>
       )}
+
+      <AtalhosPersonalizaveis
+        titularAtual={titular}
+        onAplicar={(atalho: AtalhoPersonalizado) => {
+          // Atalho só preenche; confirmar continua no botão Adicionar.
+          setTexto(textoDoAtalho(atalho))
+          setTipoManual(atalho.tipo)
+          setContaId(atalho.contaId)
+          setCategoriaId(atalho.categoriaId)
+          if (atalho.escopo === 'pessoa' && atalho.pessoa) setTitular(atalho.pessoa)
+          setSucesso(null)
+          setErro(null)
+        }}
+      />
 
       {atalhos.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">

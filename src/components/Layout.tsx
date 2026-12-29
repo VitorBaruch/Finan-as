@@ -52,6 +52,7 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
       { to: '/assinaturas', label: 'Assinaturas e cobranças esquecidas' },
       { to: '/caca-vazamentos', label: 'Caça-vazamentos do mês' },
       { to: '/cartoes', label: 'Central de cartões' },
+      { to: '/entrada-semana', label: 'Entrada e semana' },
       { to: '/importar', label: 'Importar extrato' },
       { to: '/regras', label: 'Regras de categorização' },
       { to: '/calculadora-salario', label: 'Calculadora CLT' },

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
@@ -8,10 +8,16 @@ import {
   decodificarArquivoImportacao,
   detectarContaDoArquivo,
   linhasParaTransacoes,
+  parseCSVLinhas,
   textoResumoImportacao,
   type MapeamentoCSV,
   type TransacaoImportada,
 } from '../domain/importacao'
+import { analisarLinhasApp, type ArquivoAppAnalisado } from '../domain/importacaoApps'
+import { ehPlanilhaXlsx, lerPlanilhaComoMatriz } from '../domain/planilhaXlsx'
+import { hojeISO } from '../domain/format'
+import { ImportacaoApps } from '../components/ImportacaoApps'
+import { consumirArquivoParaImportar } from '../nativo/compartilhamento'
 import {
   extrairPalavraChaveAprendizado,
   sugerirCategoriaComConfianca,
@@ -77,6 +83,11 @@ export default function Importar() {
   const [erro, setErro] = useState<string | null>(null)
   const [resultado, setResultado] = useState<string | null>(null)
   const [importando, setImportando] = useState(false)
+  // Arquivo do Mobills/Organizze/planilha: fluxo próprio de mapeamento.
+  const [analiseApp, setAnaliseApp] = useState<{
+    analise: ArquivoAppAnalisado
+    nomeArquivo: string
+  } | null>(null)
 
   const contasAtivas = (contas ?? []).filter((c) => !c.arquivada)
   const contaDestino = contasAtivas.find((c) => c.id === contaId)
@@ -174,9 +185,32 @@ export default function Importar() {
     setResultado(null)
     setNomeArquivo(file.name)
     setLinhas([])
+    setAnaliseApp(null)
     setMostrarMapeamento(false)
     try {
+      // Planilha XLSX/XLS (Mobills, Organizze ou própria): matriz -> app.
+      if (ehPlanilhaXlsx(file.name)) {
+        const matriz = await lerPlanilhaComoMatriz(file)
+        const analise = analisarLinhasApp(matriz, file.name, hojeISO())
+        if (!analise || analise.linhas.length === 0) {
+          setErro(
+            'Não reconheci essa planilha. Ela precisa de colunas de data, descrição, valor e conta/categoria (exportação do Mobills/Organizze ou planilha própria).',
+          )
+          return
+        }
+        setAnaliseApp({ analise, nomeArquivo: file.name })
+        return
+      }
       const texto = decodificarArquivoImportacao(await file.arrayBuffer())
+      // CSV de outro app/planilha (com conta, cartão ou categoria) vai
+      // para o mapeamento; extrato/fatura de banco segue o fluxo abaixo.
+      if (!/\.(ofx|qfx)$/i.test(file.name)) {
+        const analise = analisarLinhasApp(parseCSVLinhas(texto), file.name, hojeISO())
+        if (analise && analise.linhas.length > 0) {
+          setAnaliseApp({ analise, nomeArquivo: file.name })
+          return
+        }
+      }
       const analise = analisarArquivoImportacao(file.name, texto)
       setFormatoDetectado(analise.formatoDetectado ?? null)
       setLinhasCSV(analise.linhasCSV ?? null)
@@ -208,6 +242,18 @@ export default function Importar() {
       setErro('Não consegui ler esse arquivo. Tente baixar de novo no app do banco, em OFX ou CSV.')
     }
   }
+
+  // Arquivo que veio do compartilhamento (prévia em Entrada e semana):
+  // entra aqui uma vez, na mesma prévia. Na demonstração não consome.
+  const arquivoCompartilhadoProcessado = useRef(false)
+  useEffect(() => {
+    if (arquivoCompartilhadoProcessado.current || demonstracaoAtiva()) return
+    if (!contas || !categorias) return
+    arquivoCompartilhadoProcessado.current = true
+    const arquivo = consumirArquivoParaImportar()
+    if (arquivo) void processarArquivo(arquivo)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contas, categorias])
 
   async function confirmarMapeamento() {
     if (!linhasCSV) return
@@ -479,17 +525,32 @@ export default function Importar() {
     <div className="pb-40 lg:pb-0">
       <PageHeader
         title="Importar extrato"
-        subtitle="Baixe o arquivo no app do banco (OFX ou CSV, extrato ou fatura) e solte aqui. Eu reconheço a conta, categorizo o que já conheço e só te pergunto o que for dúvida."
+        subtitle="Extrato/fatura do banco (OFX ou CSV) ou arquivo do Mobills, Organizze e planilha (CSV/XLSX): solte aqui, confira o mapeamento e a prévia, e confirme. Nada entra sem você confirmar."
       />
 
+      {analiseApp ? (
+        <ImportacaoApps
+          analise={analiseApp.analise}
+          nomeArquivo={analiseApp.nomeArquivo}
+          onCancelar={() => {
+            setAnaliseApp(null)
+            setNomeArquivo(null)
+          }}
+          onConcluir={(resumo) => {
+            setAnaliseApp(null)
+            setNomeArquivo(null)
+            setResultado(resumo)
+          }}
+        />
+      ) : (
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
-            <h3 className="mb-3 text-sm font-semibold text-ink">1. Solte o arquivo do banco</h3>
+            <h3 className="mb-3 text-sm font-semibold text-ink">1. Solte o arquivo (banco, Mobills, Organizze ou planilha)</h3>
             <input
               ref={inputRef}
               type="file"
-              accept=".ofx,.qfx,.csv,.txt"
+              accept=".ofx,.qfx,.csv,.txt,.xlsx,.xls"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0]
@@ -520,7 +581,7 @@ export default function Importar() {
               )}
             >
               <p className="text-base font-semibold text-ink">Toque para escolher o arquivo</p>
-              <p className="mt-1 text-sm text-ink-secondary">ou arraste e solte aqui · OFX ou CSV do banco</p>
+              <p className="mt-1 text-sm text-ink-secondary">ou arraste e solte aqui · OFX, CSV ou XLSX</p>
             </div>
             {nomeArquivo && (
               <p className="mt-2 text-xs text-ink-secondary">
@@ -742,6 +803,16 @@ export default function Importar() {
           </div>
         </Card>
       </div>
+
+      )}
+
+      <p className="mt-6 text-sm text-ink-secondary">
+        Compartilhou algo de outro app?{' '}
+        <Link to="/entrada-semana" className="font-semibold text-accent hover:underline">
+          Veja a prévia em Entrada e semana
+        </Link>
+        .
+      </p>
 
       {linhas.length > 0 && (
         <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-hairline bg-surface/95 px-4 py-3 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] backdrop-blur lg:sticky lg:inset-x-auto lg:bottom-4 lg:mt-6">

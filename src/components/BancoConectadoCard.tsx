@@ -24,7 +24,17 @@ import { listarTitulares } from '../domain/titulares'
 import { Button, Card, Input, Label, Select } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { registrarAceite } from '../cloud/aceites'
-import { erroFormatoPluggy, limparValorPluggy } from '../domain/juridico'
+import { limparValorPluggy } from '../domain/juridico'
+import {
+  avaliarColagemBanco,
+  CHAVE_PASSO_GUIA_BANCO,
+  normalizarPassoGuiaBanco,
+} from '../domain/guiaBanco'
+import {
+  AlternativasSemConectar,
+  GuiaBancoConectado,
+  SegurancaBancoResumo,
+} from './GuiaBancoConectado'
 import FilaCategorizacao from './FilaCategorizacao'
 import { DetalhesTecnicos } from './DetalhesTecnicos'
 import { useModoSimples } from './useModoSimples'
@@ -128,12 +138,19 @@ export default function BancoConectadoCard() {
   const [mensagem, setMensagem] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
   const [consentiuBanco, setConsentiuBanco] = useState(false)
   const [passo, setPasso] = useState<number>(() => {
-    try { return Math.min(4, Math.max(1, Number(localStorage.getItem('financas-familiares:pluggy-passo')) || 1)) } catch { return 1 }
+    try { return normalizarPassoGuiaBanco(localStorage.getItem(CHAVE_PASSO_GUIA_BANCO)) } catch { return 1 }
   })
+  // Passo com que a tela abriu: se já era maior que 1, a pessoa está
+  // retomando de onde parou (o aviso some ao avançar nesta visita).
+  const [passoInicial] = useState(passo)
   function irPasso(n: number) {
-    setPasso(n)
-    try { localStorage.setItem('financas-familiares:pluggy-passo', String(n)) } catch { /* segue */ }
+    const destino = normalizarPassoGuiaBanco(n)
+    setPasso(destino)
+    try { localStorage.setItem(CHAVE_PASSO_GUIA_BANCO, String(destino)) } catch { /* segue */ }
   }
+  // Conferência da colagem em tempo real, sem expor código nenhum:
+  // formato, CPF no lugar do código, troca entre campos, repetição.
+  const avaliacaoColagem = avaliarColagemBanco({ clientId, clientSecret, itemIdsTexto })
 
   if (demonstracao) return <BancoDemonstracaoCard />
   if (!configurada) return null
@@ -188,6 +205,17 @@ export default function BancoConectadoCard() {
       if (erros.clientId) clientIdRef.current?.focus()
       else if (erros.clientSecret) clientSecretRef.current?.focus()
       else itemIdsRef.current?.focus()
+      return
+    }
+    // Troca provável entre campos (mesmo código em dois lugares) não
+    // vai para o servidor: a pessoa confere no Passport antes.
+    const trocaProvavel = avaliarColagemBanco({
+      clientId: clientIdTela,
+      clientSecret: clientSecretTela,
+      itemIdsTexto: itemIdsTela,
+    }).avisos.find((aviso) => !aviso.includes('repetido'))
+    if (trocaProvavel) {
+      setMensagem({ tipo: 'erro', texto: trocaProvavel })
       return
     }
     setAcaoEmCurso('conectar')
@@ -508,50 +536,22 @@ export default function BancoConectadoCard() {
                 </p>
               </div>
               {passo < 4 ? (
-              <>
-              <ol className="list-decimal space-y-2 pl-5 text-sm text-ink-secondary">
-                <li>
-                  Crie sua conta gratuita em{' '}
-                  <a
-                    className="font-medium text-accent underline"
-                    href="https://passport.pluggy.ai"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    passport.pluggy.ai
-                  </a>{' '}
-                  e confirme seu CPF conectando um banco seu.
-                </li>
-                <li>
-                  Na aba <strong>Carteira</strong>, clique em “Conectar minha conta” para cada banco e{' '}
-                  <strong>aprove no app do próprio banco</strong> (Open Finance). O Passport nunca pede
-                  a senha do seu banco. Até 5 conexões, todas suas.
-                </li>
-                <li>
-                  Na aba <strong>Acesso via API</strong>, crie um time pessoal, selecione as conexões e
-                  clique em “Criar acesso”. Guarde o <strong>Client ID</strong> e o{' '}
-                  <strong>Client Secret</strong> (o secret só aparece uma vez e vale 180 dias).
-                </li>
-                <li>
-                  Em <strong>Conexões na API</strong>, espere aparecer “Disponível na API” e copie o{' '}
-                  <strong>itemId</strong> abaixo de cada banco.
-                </li>
-                <li>Cole os três dados no último passo. Eles vão direto para o cofre do servidor.</li>
-              </ol>
-              <div className="flex flex-wrap gap-2">
-                {passo > 1 && <Button variant="secondary" onClick={() => irPasso(passo - 1)}>Voltar</Button>}
-                <Button onClick={() => irPasso(passo + 1)}>
-                  {passo === 1 ? 'Criei meu Passport, continuar' : passo === 2 ? 'Conectei meu banco, continuar' : 'Tenho os códigos, continuar'}
-                </Button>
-              </div>
-              <p className="text-xs text-ink-muted">
-                {passo === 1 && 'Passo 1: crie o Passport gratuito com o seu CPF.'}
-                {passo === 2 && 'Passo 2: conecte cada banco e aprove no app do próprio banco. A senha do banco nunca é digitada aqui.'}
-                {passo === 3 && 'Passo 3: crie o Acesso via API e copie Client ID, Client Secret e o itemId de cada banco.'}
-              </p>
-              </>
+              <GuiaBancoConectado
+                passo={passo}
+                simples={simples}
+                retomando={passoInicial > 1 && passo === passoInicial && !estado?.tenhoCredencial}
+                aoIrPasso={irPasso}
+                aoRecomecar={() => irPasso(1)}
+              />
               ) : (
               <>
+              <SegurancaBancoResumo />
+              <p className="text-sm text-ink-secondary">
+                Último passo: cole os três códigos do Passport. A conferência abaixo de cada
+                campo avisa na hora se a colagem parece certa — sem mostrar código nenhum.
+                Pode parar e voltar depois; o passo fica guardado neste aparelho (os códigos,
+                não: eles nunca ficam salvos aqui).
+              </p>
               <div className="rounded-xl border border-hairline p-3 text-sm text-ink-secondary">
                 <p className="font-semibold text-ink">Consentimento de leitura do banco</p>
                 <p className="mt-1">
@@ -588,8 +588,15 @@ export default function BancoConectadoCard() {
                 />
                 {errosCampos.clientId ? (
                   <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.clientId}</p>
-                ) : clientId.trim() && !erroFormatoPluggy('Client ID', clientId) ? (
-                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">✓ Client ID reconhecido</p>
+                ) : avaliacaoColagem.clientId.mensagem ? (
+                  <p
+                    className={avaliacaoColagem.clientId.situacao === 'ok'
+                      ? 'mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400'
+                      : 'mt-1 text-xs font-medium text-amber-600 dark:text-amber-400'}
+                    role={avaliacaoColagem.clientId.situacao === 'ok' ? 'status' : 'alert'}
+                  >
+                    {avaliacaoColagem.clientId.mensagem}
+                  </p>
                 ) : null}
               </div>
               <div>
@@ -611,9 +618,14 @@ export default function BancoConectadoCard() {
                 />
                 {errosCampos.clientSecret ? (
                   <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.clientSecret}</p>
-                ) : clientSecret.trim() && !erroFormatoPluggy('Client Secret', clientSecret) ? (
-                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    ✓ Client Secret preenchido ({limparValorPluggy('Client Secret', clientSecret).length} caracteres)
+                ) : avaliacaoColagem.clientSecret.mensagem ? (
+                  <p
+                    className={avaliacaoColagem.clientSecret.situacao === 'ok'
+                      ? 'mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400'
+                      : 'mt-1 text-xs font-medium text-amber-600 dark:text-amber-400'}
+                    role={avaliacaoColagem.clientSecret.situacao === 'ok' ? 'status' : 'alert'}
+                  >
+                    {avaliacaoColagem.clientSecret.mensagem}
                   </p>
                 ) : null}
                 <p className="mt-1 text-xs text-ink-muted">
@@ -640,9 +652,14 @@ export default function BancoConectadoCard() {
                 />
                 {errosCampos.itemIds ? (
                   <p className="mt-1 text-xs font-medium text-[#d03b3b]" role="alert">{errosCampos.itemIds}</p>
-                ) : analisarItemIdsTexto(itemIdsTexto).length > 0 ? (
-                  <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    ✓ {analisarItemIdsTexto(itemIdsTexto).length} banco(s) reconhecido(s)
+                ) : avaliacaoColagem.itemIds.mensagem ? (
+                  <p
+                    className={avaliacaoColagem.itemIds.situacao === 'ok'
+                      ? 'mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400'
+                      : 'mt-1 text-xs font-medium text-amber-600 dark:text-amber-400'}
+                    role={avaliacaoColagem.itemIds.situacao === 'ok' ? 'status' : 'alert'}
+                  >
+                    {avaliacaoColagem.itemIds.mensagem}
                   </p>
                 ) : null}
               </div>
@@ -670,6 +687,16 @@ export default function BancoConectadoCard() {
                   próprio nome.
                 </p>
               </div>
+              {avaliacaoColagem.avisos.map((aviso) => (
+                <p key={aviso} className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200" role="alert">
+                  {aviso}
+                </p>
+              ))}
+              {avaliacaoColagem.prontoParaConectar && (
+                <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400" role="status">
+                  ✓ Colagem conferida: os três códigos parecem certos. Falta só o consentimento acima.
+                </p>
+              )}
               <Button onClick={conectar} disabled={acaoEmCurso !== null || !online}>
                 {acaoEmCurso === 'conectar'
                   ? 'Testando e sincronizando…'
@@ -683,6 +710,7 @@ export default function BancoConectadoCard() {
                 com o saldo batendo com o banco — depois você pode vincular a outra conta acima.
               </p>
               <Button variant="secondary" onClick={() => irPasso(3)}>Voltar aos passos</Button>
+              <AlternativasSemConectar />
               </>
               )}
             </div>

@@ -1,4 +1,5 @@
 import { Card, PageHeader } from '../components/ui'
+import { ConfiancaCard } from '../components/ConfiancaCard'
 import { CONTATO_DADOS, DATA_JURIDICO, VERSAO_TERMOS } from '../domain/juridico'
 
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
@@ -32,16 +33,36 @@ export default function Termos() {
 
         <Secao titulo="Uso gratuito hoje; planos pagos ainda não existem para contratar">
           <p>
-            Hoje o uso é <strong>gratuito</strong>. Não há checkout, assinatura nem cobrança dentro do app, e nenhum
-            cartão é pedido. Os planos pagos mostrados na página de Planos são uma previsão para o futuro e{' '}
-            <strong>ainda não podem ser contratados</strong>; preços e recursos previstos podem mudar.
+            Hoje o uso é <strong>gratuito</strong> e a <strong>cobrança está desligada</strong>: não há checkout,
+            assinatura nem pedido de cartão dentro do app, e ninguém perde acesso ao que já usa. A página de Planos é
+            uma vitrine com lista de espera por e-mail — entrar nela não é contratação, não reserva preço e não pede
+            pagamento. Antes de qualquer cobrança existir, faltam CNPJ, emissão de nota, política de reembolso e
+            cancelamento publicada e revisão jurídica.
           </p>
           <p>
-            O limite real do uso gratuito com conta na nuvem (plano Básico) é de{' '}
-            <strong>sem limite de plano</strong> no uso gratuito atual, só tetos de segurança contra abuso aplicados pelo servidor. No modo local, sem conta,
-            os dados ficam só neste aparelho e não sincronizam. Se um dia houver cobrança, ela só existirá com
-            contratação expressa sua — nada será cobrado de surpresa — e mudanças que afetem o uso gratuito serão
-            avisadas antes no app.
+            O desenho aprovado para o futuro é: <strong>Essencial grátis</strong> (1 pessoa, lançamentos ilimitados,
+            manual, orçamento, vencimentos, metas, importar OFX/CSV, demonstração e Academia básica);{' '}
+            <strong>Família</strong> a R$ 24,90/mês ou R$ 199,90/ano, até 5 pessoas, com família/casal, conta privada
+            e permissões, Pluggy Passport próprio, notificações no Android, voz/foto/widgets,
+            assinaturas/contas esperadas/cartões/pareamento/caça-vazamentos, ponto/freelance/prestador,
+            investimentos/dívidas/relatórios/fôlego, Academia completa, IA conectada (MCP) com aprovação,
+            backup e alertas; <strong>Família Conectada</strong>, futura e marcada como “em breve”, a R$ 39,90/mês ou
+            R$ 359,90/ano — a conexão bancária comercial dela <strong>ainda não existe e não é vendida</strong>; e{' '}
+            <strong>Consultor</strong> Inicial a R$ 79,90/mês até 10 famílias, Profissional a R$ 149,90/mês até 30 e
+            Escritório a R$ 299,90/mês até 100, com R$ 2,90 por família ativa acima disso. Família vinculada a um
+            consultor pagante ganhará o plano Família sem pagar duas vezes, quando a cobrança existir. Estão previstos
+            ainda beta fundador para as primeiras 100 famílias (R$ 99,90 no primeiro ano, preço travado enquanto
+            mantiverem a assinatura) e teste de 14 dias sem cartão. Preços e recursos previstos podem mudar antes do
+            lançamento; o que valerá é o que estiver publicado no ato da contratação.
+          </p>
+          <p>
+            <strong>Segurança, MFA, exportar os dados, excluir a conta e privacidade são sempre grátis</strong>, em
+            qualquer plano, inclusive no Essencial. No uso gratuito atual com conta na nuvem não há limite de plano,
+            só tetos de segurança contra abuso aplicados pelo servidor; no modo local, sem conta, os dados ficam só
+            neste aparelho e não sincronizam. Se um dia houver cobrança, ela só existirá com contratação expressa
+            sua — nada será cobrado de surpresa — e mudanças que afetem o uso gratuito ou o acesso de quem já usa
+            serão avisadas antes no app. Durante o período gratuito, recursos previstos para planos pagos podem
+            aparecer liberados; isso não é garantia de que continuarão gratuitos para sempre.
           </p>
         </Secao>
 
@@ -94,7 +115,8 @@ export default function Termos() {
             <strong>suas próprias contas, do seu próprio CPF</strong>, e não faz pagamentos nem transferências.
           </p>
           <p>
-            Não conecte conta de outra pessoa, não use para clientes ou para fins comerciais e{' '}
+            Isso não é uma conexão bancária comercial do app: um plano futuro chamado Família Conectada está marcado
+            como “em breve” na página de Planos e ainda não existe para contratar. Não conecte conta de outra pessoa, não use para clientes ou para fins comerciais e{' '}
             <strong>não compartilhe sua credencial do Passport</strong> (Client ID e Client Secret) com ninguém — ela
             é como uma chave de leitura das suas contas. O app nunca pede a senha do seu banco: a autorização é feita
             no app ou site do próprio banco, pelo Open Finance, e você pode revogá-la quando quiser (no app, no
@@ -167,6 +189,7 @@ export default function Termos() {
           </p>
         </Secao>
       </Card>
+      <ConfiancaCard compacto />
     </>
   )
 }

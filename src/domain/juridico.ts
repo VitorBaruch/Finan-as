@@ -1,7 +1,7 @@
-export const VERSAO_TERMOS = '2026-12-27'
-export const VERSAO_PRIVACIDADE = '2026-12-27'
+export const VERSAO_TERMOS = '2026-12-29'
+export const VERSAO_PRIVACIDADE = '2026-12-29'
 export const VERSAO_CONSENTIMENTO_BANCO = '2026-12-27'
-export const DATA_JURIDICO = '27 de dezembro de 2026'
+export const DATA_JURIDICO = '29 de dezembro de 2026'
 export const CONTATO_DADOS = 'baruchvitorr@gmail.com'
 
 export type TipoAceite = 'termos-privacidade' | 'banco-conectado'
@@ -68,6 +68,22 @@ export function erroFormatoPluggy(campo: 'Client ID' | 'Client Secret' | 'itemId
     return `O ${campo} não parece completo. No Passport ele é um código longo, geralmente com hífens.`
   }
   return null
+}
+
+/** ItemIds colados: um por linha, separados por vírgula/espaço, sem repetir. */
+export function analisarItemIdsTexto(texto: string): string[] {
+  // Colagem com rótulo ("itemId: <código>") ou texto em volta: se há
+  // UUID(s) no texto, eles são os códigos — o resto é sujeira da cópia.
+  const uuids = texto.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)
+  if (uuids && uuids.length > 0) return [...new Set(uuids)]
+  return [
+    ...new Set(
+      texto
+        .split(/[\s,;]+/)
+        .map((v) => limparValorPluggy('itemId', v))
+        .filter(Boolean),
+    ),
+  ]
 }
 
 export const AVISO_ESTIMATIVA =

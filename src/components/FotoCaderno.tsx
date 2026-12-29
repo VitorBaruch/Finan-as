@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import {
@@ -50,7 +50,14 @@ function textoParaValor(texto: string): number {
   return Number.isFinite(numero) ? numero : 0
 }
 
-export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
+export function FotoCaderno({
+  onSucesso,
+  arquivoInicial,
+}: {
+  onSucesso?: () => void
+  /** Foto vinda do compartilhamento: entra na leitura/ prévia, sem gravar. */
+  arquivoInicial?: File | null
+}) {
   const contas = useLiveQuery(() => db.contas.toArray(), [])
   const categorias = useLiveQuery(() => db.categorias.toArray(), [])
   const regras = useLiveQuery(() => db.regrasCategorizacao.toArray(), [])
@@ -144,6 +151,16 @@ export function FotoCaderno({ onSucesso }: { onSucesso?: () => void }) {
       setLendo(false)
     }
   }
+
+  // Foto compartilhada de outro app: lê uma vez e cai na mesma prévia.
+  const arquivoInicialLido = useRef<File | null>(null)
+  useEffect(() => {
+    if (arquivoInicial && arquivoInicialLido.current !== arquivoInicial && !demonstracaoAtiva()) {
+      arquivoInicialLido.current = arquivoInicial
+      void aoEscolherFoto(arquivoInicial)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arquivoInicial])
 
   function reprocessar() {
     const linhas = textoBruto

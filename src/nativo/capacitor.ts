@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { rotaDeDeepLink } from './deepLink'
 import { iniciarListenersPushNativo } from './pushNativo'
+import { iniciarCompartilhamentoNativo } from './compartilhamento'
 import { hidratarSessaoSegura } from './sessaoSegura'
 
 /**
@@ -155,6 +156,9 @@ export async function iniciarNativo(): Promise<void> {
 
     // Listeners de clique em notificações FCM e lembretes locais.
     await iniciarListenersPushNativo()
+
+    // Compartilhamento recebido (ACTION_SEND): cai na prévia.
+    await iniciarCompartilhamentoNativo()
 
     // Botão voltar do Android: volta na navegação interna; na raiz,
     // minimiza em vez de fechar e perder o estado.
