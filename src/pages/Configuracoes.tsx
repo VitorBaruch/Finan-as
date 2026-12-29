@@ -21,6 +21,7 @@ import UsoSemInternetCard from '../components/UsoSemInternetCard'
 import NotificacoesBancoCard from '../components/NotificacoesBancoCard'
 import ConectarIaCard from '../components/ConectarIaCard'
 import RevisaoDadosCard from '../components/RevisaoDadosCard'
+import { WidgetsCard } from '../components/WidgetsCard'
 import ComecarDoZeroCard from '../components/ComecarDoZeroCard'
 import MeusDadosCard from '../components/MeusDadosCard'
 import { AlertasVencimento } from '../components/AlertasVencimento'
@@ -669,6 +670,10 @@ export default function Configuracoes() {
           aberto={!!gruposAbertos['aparencia-ajuda']}
           aoAlternar={() => alternarGrupo('aparencia-ajuda')}
         >
+          <ItemConfig id="widgets" destacado={destacado === 'widgets'}>
+            <WidgetsCard />
+          </ItemConfig>
+
           <ItemConfig id="modo-simples" destacado={destacado === 'modo-simples'}>
             <ModoSimplesCard />
           </ItemConfig>

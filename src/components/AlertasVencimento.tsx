@@ -71,7 +71,7 @@ export function AlertasVencimento() {
   // Reserva local só quando o aviso do servidor não está ativo aqui.
   useEffect(() => {
     if (demonstracao || estado === 'ativo' || estado === 'verificando' || estado === 'ativando') return
-    const parar = iniciarVigiaVencimentos(() => db.lancamentos.toArray())
+    const parar = iniciarVigiaVencimentos(() => db.lancamentos.toArray(), async () => ({ contas: await db.contas.toArray(), categorias: await db.categorias.toArray() }))
     return parar
   }, [estado, demonstracao])
 

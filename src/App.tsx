@@ -18,6 +18,8 @@ const Lancamentos = lazy(() => import('./pages/Lancamentos'))
 const PlanoDeContas = lazy(() => import('./pages/PlanoDeContas'))
 const Contas = lazy(() => import('./pages/Contas'))
 const Cartoes = lazy(() => import('./pages/Cartoes'))
+const Assinaturas = lazy(() => import('./pages/Assinaturas'))
+const CacaVazamentos = lazy(() => import('./pages/CacaVazamentos'))
 const DRE = lazy(() => import('./pages/DRE'))
 const FluxoDeCaixa = lazy(() => import('./pages/FluxoDeCaixa'))
 const Metas = lazy(() => import('./pages/Metas'))
@@ -117,6 +119,8 @@ export default function App() {
               <Route path="plano-de-contas" element={<PlanoDeContas />} />
               <Route path="contas" element={<Contas />} />
               <Route path="cartoes" element={<Cartoes />} />
+              <Route path="assinaturas" element={<Assinaturas />} />
+              <Route path="caca-vazamentos" element={<CacaVazamentos />} />
               <Route path="orcamento-detalhado" element={<Orcamento />} />
               <Route path="recorrencias" element={<Recorrencias />} />
               <Route path="dre" element={<DRE />} />

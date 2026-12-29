@@ -71,7 +71,7 @@ describe('MCP Finanças da Família', () => {
       'livre_por_dia', 'vencimentos', 'orcamento', 'folego', 'dividas',
       'casal_acerto', 'meu_trabalho_resumo', 'investimentos_resumo',
       'lancar_texto', 'marcar_pago',
-      'listar_lancamentos', 'saldos_contas', 'revisar_dados', 'editar_lancamento', 'bater_ponto',
+      'listar_lancamentos', 'saldos_contas', 'revisar_dados', 'assinaturas', 'caca_vazamentos', 'editar_lancamento', 'bater_ponto',
     ])
     for (const escrita of ['lancar_texto', 'marcar_pago', 'bater_ponto', 'editar_lancamento']) {
       const f = FERRAMENTAS.find((x) => x.name === escrita)!

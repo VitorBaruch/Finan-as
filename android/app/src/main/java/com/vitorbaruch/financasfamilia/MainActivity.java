@@ -4,6 +4,7 @@ import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
+import com.vitorbaruch.financasfamilia.widgets.WidgetsPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -11,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SecureStoragePlugin.class);
         registerPlugin(BankNotificationPlugin.class);
+        registerPlugin(WidgetsPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Privacidade na tela de recentes (Android 13+): a miniatura do

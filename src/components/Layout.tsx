@@ -20,6 +20,7 @@ import { PedidoAceite } from './PedidoAceite'
 import { useModoSimples } from './useModoSimples'
 import { FaixaOffline } from './EstadoOffline'
 import { FaixaDemonstracao } from './Demonstracao'
+import { SincronizadorWidgets } from './WidgetsCard'
 import { classificarTecla, ehCampoDeDigitacao } from '../interacao/atalhos'
 import { decidirGesto, ehHorizontal, podeIniciarGesto, progressoArrasto, velocidadeX, type PontoToque } from '../interacao/gesto'
 
@@ -48,7 +49,9 @@ const GRUPOS_NAV: { titulo: string | null; links: LinkNav[] }[] = [
     titulo: 'Dia a dia',
     links: [
       { to: '/recorrencias', label: 'Recorrências e parcelas' },
-      { to: '/cartoes', label: 'Faturas de cartão' },
+      { to: '/assinaturas', label: 'Assinaturas e cobranças esquecidas' },
+      { to: '/caca-vazamentos', label: 'Caça-vazamentos do mês' },
+      { to: '/cartoes', label: 'Central de cartões' },
       { to: '/importar', label: 'Importar extrato' },
       { to: '/regras', label: 'Regras de categorização' },
       { to: '/calculadora-salario', label: 'Calculadora CLT' },
@@ -326,8 +329,9 @@ function MarcaApp({ comSubtitulo = true, soSimbolo = false }: { comSubtitulo?: b
   )
 }
 
-function ModalLancamento({ aberto, fechar, tipoInicial }: { aberto: boolean; fechar: () => void; tipoInicial?: 'despesa' | 'receita' }) {
-  const [aba, setAba] = useState<'voz' | 'texto' | 'boleto' | 'foto'>('voz')
+function ModalLancamento({ aberto, fechar, tipoInicial, abaInicial = 'voz' }: { aberto: boolean; fechar: () => void; tipoInicial?: 'despesa' | 'receita'; abaInicial?: 'voz' | 'texto' | 'boleto' | 'foto' }) {
+  const [aba, setAba] = useState<'voz' | 'texto' | 'boleto' | 'foto'>(abaInicial)
+  useEffect(() => { if (aberto) setAba(abaInicial) }, [aberto, abaInicial])
   if (!aberto) return null
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8 sm:items-center" role="dialog" aria-modal="true" aria-label="Novo lançamento">
@@ -434,6 +438,7 @@ export function Layout() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [lancamentoAberto, setLancamentoAberto] = useState(false)
   const [tipoLancamento, setTipoLancamento] = useState<'despesa' | 'receita'>('despesa')
+  const [abaLancamento, setAbaLancamento] = useState<'voz' | 'texto' | 'boleto' | 'foto'>('voz')
   const [buscaAberta, setBuscaAberta] = useState(false)
   const [ajudaAberta, setAjudaAberta] = useState(false)
   /** Progresso do arrasto da gaveta (0..1); null = sem dedo na tela. */
@@ -486,11 +491,23 @@ export function Layout() {
     if (el && typeof el.focus === 'function' && !ehCampoDeDigitacao(el)) el.focus()
     focoAnterior.current = null
   }
-  function abrirLancamento(tipo: 'despesa' | 'receita' = 'despesa') {
+  function abrirLancamento(tipo: 'despesa' | 'receita' = 'despesa', aba: 'voz' | 'texto' | 'boleto' | 'foto' = 'voz') {
     guardarFoco()
     setTipoLancamento(tipo)
+    setAbaLancamento(aba)
     setLancamentoAberto(true)
   }
+
+  // Deep links de widget/atalho: ?acao=voz|foto|boleto abre a folha certa;
+  // acao=ponto já cai em Meu trabalho pela rota. Limpa a query ao consumir.
+  useEffect(() => {
+    const acao = new URLSearchParams(location.search).get('acao')
+    if (acao === 'voz' || acao === 'foto' || acao === 'boleto') {
+      abrirLancamento('despesa', acao)
+      navegar({ pathname: location.pathname, search: '' }, { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search])
   function alternarMenu() {
     if (window.matchMedia('(min-width: 1024px)').matches) setRecolhido((v) => !v)
     else setMenuAberto((v) => !v)
@@ -766,6 +783,7 @@ export function Layout() {
       <main className="min-w-0 flex-1 px-4 py-6 pb-32 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
         <div className="mx-auto max-w-6xl min-w-0">
           <FaixaDemonstracao />
+          <SincronizadorWidgets />
           <FaixaOffline />
           <PedidoAceite />
           <Outlet />
@@ -777,6 +795,7 @@ export function Layout() {
       <ModalLancamento
         aberto={lancamentoAberto}
         tipoInicial={tipoLancamento}
+        abaInicial={abaLancamento}
         fechar={() => { setLancamentoAberto(false); devolverFoco() }}
       />
       {buscaAberta && (

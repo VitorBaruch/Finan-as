@@ -8,6 +8,7 @@ import { contasAPagar, type VencimentoProximo } from '../../domain/projecao'
 import { formatBRL, formatDataCurta, hojeISO } from '../../domain/format'
 import type { Lancamento } from '../../domain/types'
 import { EstadoVazio, Selo, TituloPergunta, useDados } from './comum'
+import { ContasEsperadasCard } from '../../components/ContasEsperadasCard'
 import { Link } from 'react-router-dom'
 import { useReceitasTrabalho } from '../../components/useReceitasTrabalho'
 
@@ -100,6 +101,8 @@ export default function Vencimentos() {
         pergunta="O que vence e ainda não paguei?"
         apoio="Linha do tempo honesta: vencida não some, e pagar aqui recalcula o livre por dia na hora."
       />
+
+      <div className="mb-4"><ContasEsperadasCard detalhado /></div>
 
       {aviso && (
         <p className="mb-4 rounded-2xl bg-[var(--c-good-soft)] px-4 py-3 text-sm font-medium text-[var(--c-good)]" aria-live="polite">

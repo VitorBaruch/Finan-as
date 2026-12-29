@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_livreHoje_nome">Livre hoje</string>
+    <string name="widget_livreHoje_descricao">Quanto dá para usar hoje sem apertar o mês.</string>
+    <string name="widget_contasMes_nome">Contas do mês</string>
+    <string name="widget_contasMes_descricao">Progresso das contas do mês e a próxima a vencer.</string>
+    <string name="widget_proximaFatura_nome">Próxima fatura</string>
+    <string name="widget_proximaFatura_descricao">Valor e vencimento da fatura de cartão mais próxima.</string>
+    <string name="widget_assinaturas_nome">Assinaturas</string>
+    <string name="widget_assinaturas_descricao">Total mensal e próxima cobrança de assinaturas.</string>
+    <string name="widget_acoesRapidas_nome">Ações rápidas</string>
+    <string name="widget_acoesRapidas_descricao">Lançar por voz, foto ou boleto e bater o ponto.</string>
+    <string name="widget_casalFamilia_nome">Casal e família</string>
+    <string name="widget_casalFamilia_descricao">Acerto do casal e pendências da casa.</string>
+    <string name="widget_folego_nome">Fôlego</string>
+    <string name="widget_folego_descricao">Dias de custo essencial guardados.</string>
+    <string name="widget_meta_nome">Meta</string>
+    <string name="widget_meta_descricao">Progresso da meta escolhida.</string>
+    <string name="widget_meuTrabalho_nome">Meu trabalho</string>
+    <string name="widget_meuTrabalho_descricao">Ponto, horas e estimativa do trabalho.</string>
+    <string name="widget_orcamento_nome">Orçamento escolhido</string>
+    <string name="widget_orcamento_descricao">Gasto do mês na categoria escolhida.</string>
+    <string name="widget_movimentoHoje_nome">Movimento de hoje</string>
+    <string name="widget_movimentoHoje_descricao">Entradas e saídas de hoje.</string>
+    <string name="widget_possoComprar_nome">Posso comprar?</string>
+    <string name="widget_possoComprar_descricao">Limite de hoje para uma compra sem apertar.</string>
+    <string name="widget_tile_rotulo">Livre hoje</string>
+    <string name="widget_tile_subtitulo">Toque para abrir</string>
+    <string name="atalho_voz_curto">Lançar por voz</string>
+    <string name="atalho_voz_longo">Lançar gasto por voz</string>
+    <string name="atalho_foto_curto">Foto do caderno</string>
+    <string name="atalho_foto_longo">Lançar por foto do caderno</string>
+    <string name="atalho_boleto_curto">Ler boleto</string>
+    <string name="atalho_boleto_longo">Lançar boleto para vencer</string>
+    <string name="atalho_ponto_curto">Bater ponto</string>
+    <string name="atalho_ponto_longo">Abrir meu trabalho e bater o ponto</string>
+</resources>

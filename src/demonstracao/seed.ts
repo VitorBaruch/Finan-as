@@ -638,6 +638,34 @@ export function montarDadosDemonstracao(hoje = new Date()): DadosDemonstracao {
     },
   )
 
+
+  // Frente 1.4.0 na demonstração: assinatura esquecida (tag do carro
+  // antigo), duplicidade parecida, trial que virou cobrança, conta
+  // esperada que ainda não chegou e Pix entre contas próprias para parear.
+  for (let deslocamento = -5; deslocamento <= 0; deslocamento++) {
+    const data = dataMes(hoje, deslocamento, 11)
+    if (data <= hojeStr) {
+      adicionar({ data, descricao: 'Tag de pedágio do carro antigo', valor: 34.9, tipo: 'despesa', categoriaId: CAT.transporte, contaId: CONTA.cartao, status: 'realizado', titular: 'Rafael', tags: ['demonstracao'] })
+      adicionar({ data: dataMes(hoje, deslocamento, 13), descricao: 'Streaming de filmes', valor: deslocamento === 0 ? 44.9 : 39.9, tipo: 'despesa', categoriaId: CAT.assinaturas, contaId: CONTA.cartao, status: dataMes(hoje, deslocamento, 13) <= hojeStr ? 'realizado' : 'previsto', titular: 'Casal', tags: ['demonstracao'] })
+    }
+  }
+  for (let deslocamento = -3; deslocamento <= 0; deslocamento++) {
+    const data = dataMes(hoje, deslocamento, 16)
+    if (data <= hojeStr) {
+      adicionar({ data, descricao: 'Aplicativo de música', valor: 21.9, tipo: 'despesa', categoriaId: CAT.assinaturas, contaId: CONTA.cartao, status: 'realizado', titular: 'Marina', tags: ['demonstracao'] })
+      adicionar({ data, descricao: 'App de música premium', valor: 21.9, tipo: 'despesa', categoriaId: CAT.assinaturas, contaId: CONTA.marina, status: 'realizado', titular: 'Marina', tags: ['demonstracao'] })
+    }
+  }
+  // Conta de água do mês corrente some de propósito quando o dia já passou:
+  // vira "ainda não chegou" nas contas esperadas. O previsto futuro fica.
+  for (let i = lancamentos.length - 1; i >= 0; i--) {
+    const l = lancamentos[i]
+    if (l.recorrenteId === 4 && l.data.startsWith(hojeStr.slice(0, 7)) && l.data <= hojeStr) lancamentos.splice(i, 1)
+  }
+  // Pix entre contas próprias (sai da Marina, entra na casa) sem parear.
+  adicionar({ data: somarDias(hoje, -2), descricao: 'Pix enviado Marina', valor: 500, tipo: 'despesa', categoriaId: CAT.outrasDespesas, contaId: CONTA.marina, status: 'realizado', titular: 'Marina', tags: ['demonstracao'] })
+  adicionar({ data: somarDias(hoje, -2), descricao: 'Pix recebido Marina', valor: 500, tipo: 'receita', categoriaId: CAT.outrasReceitas, contaId: CONTA.casa, status: 'realizado', titular: 'Casal', tags: ['demonstracao'] })
+
   lancamentos.sort((a, b) => a.data.localeCompare(b.data) || a.descricao.localeCompare(b.descricao))
   lancamentos.forEach((lancamento, indice) => {
     lancamento.id = indice + 1

@@ -13,6 +13,7 @@ import { PrimeirosPassosCard } from '../../components/PrimeirosPassosCard'
 import { BancoConectadoHojeCard, BotaoSincronizarBancoHoje } from '../../components/BancoConectadoCard'
 import { MovimentoDoDiaCard } from '../../components/MovimentoDoDiaCard'
 import { LancamentosRecentesCard } from '../../components/LancamentosRecentesCard'
+import { ContasEsperadasCard } from '../../components/ContasEsperadasCard'
 import { AlertasVencimento } from '../../components/AlertasVencimento'
 import { calcularLivrePorDia, limitesCartoes, simularAtraso, simularCompra } from '../../domain/livrePorDia'
 import { contasAPagar, projetarSaldoDiario } from '../../domain/projecao'
@@ -224,6 +225,8 @@ export default function Hoje() {
               </Card>
             </Link>
           </nav>
+
+          <ContasEsperadasCard />
 
           <MovimentoDoDiaCard contas={contas} categorias={categorias} lancamentos={lancamentos} />
 

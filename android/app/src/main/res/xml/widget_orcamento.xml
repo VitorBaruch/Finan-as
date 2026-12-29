@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Orçamento escolhido: redimensionável; atualização periódica só redesenha o
+     snapshot gravado (carimbo/fonte), sem rede e sem permissão nova. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:maxResizeWidth="390dp"
+    android:maxResizeHeight="320dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_orcamento_descricao"
+    android:initialLayout="@layout/widget_medio"
+    android:previewLayout="@layout/widget_medio"
+    android:updatePeriodMillis="1800000" />

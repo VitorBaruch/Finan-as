@@ -676,9 +676,16 @@ export function naturezaEntrePessoas(l: Lancamento): NaturezaEntrePessoas | null
   return null
 }
 
-/** Acerto/empréstimo/devolução entre pessoas: fora de receita/despesa nova. */
+export const TAG_PAREAMENTO_CONTAS_PROPRIAS = 'pareamento-contas'
+
+/**
+ * Acerto/empréstimo/devolução entre pessoas e transferência pareada entre
+ * contas próprias: fora de receita/despesa nova e do acerto. O nome antigo
+ * fica por compatibilidade dos consumidores; o pareamento entra aqui para
+ * DRE, orçamento, fôlego e relatórios não contarem o mesmo dinheiro.
+ */
 export function ehMovimentoEntrePessoas(l: Lancamento): boolean {
-  return naturezaEntrePessoas(l) != null
+  return naturezaEntrePessoas(l) != null || (l.tags ?? []).includes(TAG_PAREAMENTO_CONTAS_PROPRIAS)
 }
 
 function slugPessoa(pessoa: string): string {

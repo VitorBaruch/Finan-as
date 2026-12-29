@@ -1,5 +1,7 @@
 import { adicionarDias, formatBRL, hojeISO } from '../domain/format'
 import type { Lancamento } from '../domain/types'
+import { detectarAssinaturas, reaisDe } from '../domain/assinaturas'
+import type { ContaFinanceira, Categoria } from '../domain/types'
 
 /**
  * Avisos locais de vencimento (reserva, sem servidor).
@@ -195,13 +197,14 @@ const SEIS_HORAS_MS = 6 * 60 * 60 * 1000
  */
 export function iniciarVigiaVencimentos(
   obterLancamentos: () => Promise<Lancamento[]>,
+  obterContexto?: () => Promise<{ contas: ContaFinanceira[]; categorias: Categoria[] }>,
 ): () => void {
   let ativo = true
 
   const verificar = () => {
     if (!ativo || estadoPermissaoNotificacao() !== 'granted') return
-    obterLancamentos()
-      .then((lancamentos) => mostrarAvisos(avisosDeVencimento(lancamentos)))
+    Promise.all([obterLancamentos(), obterContexto?.() ?? Promise.resolve({ contas: [], categorias: [] })])
+      .then(([lancamentos, contexto]) => mostrarAvisos([...avisosDeVencimento(lancamentos), ...avisosDeAssinaturas(lancamentos, contexto.contas, contexto.categorias)]))
       .catch(() => {
         // Falha ao ler o banco local não pode derrubar a vigia.
       })
@@ -219,4 +222,48 @@ export function iniciarVigiaVencimentos(
     window.clearInterval(timer)
     document.removeEventListener('visibilitychange', aoMudarVisibilidade)
   }
+}
+
+/**
+ * Avisos significativos de assinaturas (frente 1.4.0), só locais e
+ * opt-in pela mesma permissão dos vencimentos: renovação anual próxima,
+ * cobrança depois de marcar cancelar e revisão mensal no dia 1º.
+ * Sem prometer push com app fechado (Firebase pendente).
+ */
+export function avisosDeAssinaturas(
+  lancamentos: Lancamento[],
+  contas: ContaFinanceira[] = [],
+  categorias: Categoria[] = [],
+  hoje: Date = new Date(),
+): AvisoVencimento[] {
+  const hojeIso = hojeISO(hoje)
+  const limite = adicionarDias(hojeIso, 7)
+  const assinaturas = detectarAssinaturas(lancamentos, { hoje: hojeIso, contas, categorias })
+  const avisos: AvisoVencimento[] = []
+  const aposCancelamento = assinaturas.filter((a) => a.sinais.some((sinal) => sinal.tipo === 'cobranca_apos_cancelamento'))
+  if (aposCancelamento.length > 0) {
+    avisos.push({
+      tag: 'assinatura-apos-cancelamento',
+      titulo: 'Cobrança depois do cancelamento',
+      corpo: `${aposCancelamento.map((a) => a.nome).slice(0, 3).join(', ')} cobrou de novo depois de você marcar cancelar. Confira em Assinaturas.`,
+    })
+  }
+  const renovacoes = assinaturas.filter(
+    (a) => a.ativaProvavel && a.proximaCobrancaProvavelISO && a.proximaCobrancaProvavelISO >= hojeIso && a.proximaCobrancaProvavelISO <= limite && a.cadencia === 'anual',
+  )
+  if (renovacoes.length > 0) {
+    avisos.push({
+      tag: 'assinatura-renovacao-anual',
+      titulo: 'Renovação anual chegando',
+      corpo: renovacoes.slice(0, 3).map((a) => `${a.nome} (${formatBRL(reaisDe(a.ultimoValorCentavos))})`).join(', ') + '. Decida antes de renovar em Assinaturas.',
+    })
+  }
+  if (hoje.getDate() === 1) {
+    avisos.push({
+      tag: 'revisao-caca-vazamentos-mensal',
+      titulo: 'Revisão do mês: caça-vazamentos',
+      corpo: 'Dia 1º é um bom momento para olhar assinaturas, aumentos e contas que não chegaram.',
+    })
+  }
+  return avisos
 }

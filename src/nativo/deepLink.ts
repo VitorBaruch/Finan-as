@@ -1,3 +1,5 @@
+import { rotaDeDeepLinkWidget } from './widgets'
+
 /**
  * Deep links do app instalável.
  *
@@ -11,6 +13,8 @@
  * em https, para um link qualquer não sequestrar a navegação.
  */
 export function rotaDeDeepLink(urlBruta: string): string | null {
+  const rotaWidget = rotaDeDeepLinkWidget(urlBruta)
+  if (rotaWidget) return rotaWidget
   let url: URL
   try {
     url = new URL(urlBruta)

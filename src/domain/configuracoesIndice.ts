@@ -165,6 +165,14 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     resumo: 'Família fictícia isolada para ver o aplicativo cheio, sem misturar com seus dados reais.',
   },
   {
+    id: 'widgets',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Widgets na tela inicial',
+    palavrasChave: 'widget widgets tela inicial android atalho privacidade discreto completo oculto livre hoje fatura assinaturas ponto',
+    recolhivel: true,
+    resumo: 'Instalar widgets no Android e escolher quanto eles mostram: discreto, completo ou oculto.',
+  },
+  {
     id: 'modo-simples',
     grupoId: 'aparencia-ajuda',
     titulo: 'Modo simples',

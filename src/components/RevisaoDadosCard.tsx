@@ -12,6 +12,7 @@ import {
   type NaturezaEntrePessoas,
 } from '../domain/revisaoDados'
 import { mesclarContas } from '../cloud/contasMescla'
+import { PareamentoContasCard } from './PareamentoContasCard'
 
 /**
  * Revisão assistida (auditoria Gemini 27/12/2026): o app detecta provável
@@ -124,6 +125,7 @@ export default function RevisaoDadosCard() {
   }
 
   return (
+    <>
     <CardRecolhivel id="revisao-dados">
       <p className="mb-3 text-sm text-ink-secondary">
         Prováveis duplicidades e Pix entre pessoas que distorcem saldo, orçamento e acerto do casal.
@@ -275,5 +277,7 @@ export default function RevisaoDadosCard() {
         </div>
       )}
     </CardRecolhivel>
+    <div className="mt-4"><PareamentoContasCard compacto /></div>
+    </>
   )
 }

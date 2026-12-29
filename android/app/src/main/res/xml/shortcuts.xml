@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atalhos do ícone do app (pressionar e segurar): mesmas ações do widget. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="acao_voz"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_voz"
+        android:shortcutShortLabel="@string/atalho_voz_curto"
+        android:shortcutLongLabel="@string/atalho_voz_longo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="financasfamilia://abrir/acao/voz"
+            android:targetPackage="com.vitorbaruch.financasfamilia"
+            android:targetClass="com.vitorbaruch.financasfamilia.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="acao_foto"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_foto"
+        android:shortcutShortLabel="@string/atalho_foto_curto"
+        android:shortcutLongLabel="@string/atalho_foto_longo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="financasfamilia://abrir/acao/foto"
+            android:targetPackage="com.vitorbaruch.financasfamilia"
+            android:targetClass="com.vitorbaruch.financasfamilia.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="acao_boleto"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_boleto"
+        android:shortcutShortLabel="@string/atalho_boleto_curto"
+        android:shortcutLongLabel="@string/atalho_boleto_longo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="financasfamilia://abrir/acao/boleto"
+            android:targetPackage="com.vitorbaruch.financasfamilia"
+            android:targetClass="com.vitorbaruch.financasfamilia.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="acao_ponto"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_ponto"
+        android:shortcutShortLabel="@string/atalho_ponto_curto"
+        android:shortcutLongLabel="@string/atalho_ponto_longo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="financasfamilia://abrir/acao/ponto"
+            android:targetPackage="com.vitorbaruch.financasfamilia"
+            android:targetClass="com.vitorbaruch.financasfamilia.MainActivity" />
+    </shortcut>
+</shortcuts>

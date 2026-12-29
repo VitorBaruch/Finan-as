@@ -34,6 +34,15 @@
                 <data android:scheme="financasfamilia" android:host="convite-consultor" />
             </intent-filter>
 
+            <!-- Widgets, atalhos do icone e tile: financasfamilia://abrir/...
+                 Sem BROWSABLE de proposito: site nenhum dispara acao do app;
+                 so o proprio aparelho (widget/atalho/tile) abre estes links. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="financasfamilia" android:host="abrir" />
+            </intent-filter>
+
             <!-- Deep link HTTPS do app em producao (autoVerify fica para quando assetlinks.json estiver publicado) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -45,6 +54,10 @@
                     android:pathPrefix="/convite" />
             </intent-filter>
 
+            <!-- Atalhos ao pressionar e segurar o icone do app -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Leitura opcional (opt-in) de notificacoes somente de bancos escolhidos pelo usuario -->
@@ -55,6 +68,163 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+
+        <!-- Widgets da tela inicial: leem so o snapshot minimo ja filtrado
+             por privacidade (padrao discreto). Sem permissao nova. -->
+        <receiver
+            android:name=".widgets.LivreHojeWidgetProvider"
+            android:label="@string/widget_livreHoje_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_livreHoje" />
+        </receiver>
+        <receiver
+            android:name=".widgets.ContasMesWidgetProvider"
+            android:label="@string/widget_contasMes_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_contasMes" />
+        </receiver>
+        <receiver
+            android:name=".widgets.ProximaFaturaWidgetProvider"
+            android:label="@string/widget_proximaFatura_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_proximaFatura" />
+        </receiver>
+        <receiver
+            android:name=".widgets.AssinaturasWidgetProvider"
+            android:label="@string/widget_assinaturas_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_assinaturas" />
+        </receiver>
+        <receiver
+            android:name=".widgets.AcoesRapidasWidgetProvider"
+            android:label="@string/widget_acoesRapidas_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_acoesRapidas" />
+        </receiver>
+        <receiver
+            android:name=".widgets.CasalFamiliaWidgetProvider"
+            android:label="@string/widget_casalFamilia_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_casalFamilia" />
+        </receiver>
+        <receiver
+            android:name=".widgets.FolegoWidgetProvider"
+            android:label="@string/widget_folego_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_folego" />
+        </receiver>
+        <receiver
+            android:name=".widgets.MetaWidgetProvider"
+            android:label="@string/widget_meta_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_meta" />
+        </receiver>
+        <receiver
+            android:name=".widgets.MeuTrabalhoWidgetProvider"
+            android:label="@string/widget_meuTrabalho_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_meuTrabalho" />
+        </receiver>
+        <receiver
+            android:name=".widgets.OrcamentoWidgetProvider"
+            android:label="@string/widget_orcamento_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_orcamento" />
+        </receiver>
+        <receiver
+            android:name=".widgets.MovimentoHojeWidgetProvider"
+            android:label="@string/widget_movimentoHoje_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_movimentoHoje" />
+        </receiver>
+        <receiver
+            android:name=".widgets.PossoComprarWidgetProvider"
+            android:label="@string/widget_possoComprar_nome"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_possoComprar" />
+        </receiver>
+
+        <!-- Broadcast interno para redesenhar widgets (exported=false) -->
+        <receiver
+            android:name=".widgets.WidgetsAtualizacaoReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.vitorbaruch.financasfamilia.widgets.ATUALIZAR" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Tile de Configuracoes Rapidas "Livre hoje" (discreto por padrao) -->
+        <service
+            android:name=".widgets.WidgetsTileService"
+            android:label="@string/widget_tile_rotulo"
+            android:icon="@drawable/ic_widget_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
 

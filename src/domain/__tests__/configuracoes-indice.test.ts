@@ -43,6 +43,7 @@ describe('índice das Configurações', () => {
       'notificacoes-banco',
       'avisos-vencimento',
       'demonstracao',
+      'widgets',
       'modo-simples',
       'aparencia',
       'apresentacao',

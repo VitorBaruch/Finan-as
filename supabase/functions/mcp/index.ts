@@ -21,6 +21,8 @@ import { agruparCategoriasSemLimite, detectarContasDuplicadas, ehMovimentoEntreP
 import { titularPrincipal } from '../../../src/domain/titulares.ts'
 import { interpretarTextoLancamento } from '../../../src/domain/parseTexto.ts'
 import { saldoConta } from '../../../src/domain/reports.ts'
+import { cacarVazamentos } from '../../../src/domain/cacaVazamentos.ts'
+import { reaisDe, resumirAssinaturas } from '../../../src/domain/assinaturas.ts'
 import { paraLocal, paraRemoto } from '../../../src/cloud/mapping.ts'
 
 type Json = Record<string, unknown>
@@ -41,6 +43,8 @@ export const FERRAMENTAS = [
   { name: 'listar_lancamentos', description: 'Lista lançamentos do mês com filtros (inclui busca por trecho da descrição), somas realizadas e previstas separadas, para auditar duplicidade e composição de totais.', inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'yyyy-MM (padrão mês atual)' }, categoria: { type: 'string' }, titular: { type: 'string' }, busca: { type: 'string', description: 'Trecho da descrição, sem acento/caixa' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, tipo: { type: 'string', enum: ['despesa', 'receita', 'transferencia'] }, limite: { type: 'number', description: 'Máx 200, padrão 100' } } } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'saldos_contas', description: 'Saldo realizado de cada conta até hoje e total em reais das contas comuns.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'revisar_dados', description: 'Detecta provável duplicidade (categoria, conta de seed, lançamento) e Pix vai-e-vem entre pessoas para a pessoa confirmar no app. Só leitura: não apaga nem altera nada.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'assinaturas', description: 'Assinaturas e cobranças esquecidas detectadas do extrato: custo mensal/anual, próxima cobrança provável, sinais (aumento, duplicidade, trial, cobrança após cancelamento) e decisão registrada. Só leitura: não cancela nada externamente nem afirma uso.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: 'caca_vazamentos', description: 'Revisão caça-vazamentos: contas esperadas do mês, central de cartões, frescor da fonte e economia potencial sem dupla contagem. Só leitura.', inputSchema: { type: 'object', properties: {} } , annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   { name: 'editar_lancamento', description: 'Edita descrição, valor, data, categoria, conta, titular, status, tipo ou natureza entre pessoas (acerto/emprestimo/devolucao/nenhuma) de um lançamento. Sem confirmar=true, devolve só prévia antes/depois completa. Não apaga lançamento.', inputSchema: { type: 'object', required: ['lancamento_id'], properties: { lancamento_id: { type: 'number' }, descricao: { type: 'string' }, valor: { type: 'number' }, data: { type: 'string', description: 'yyyy-MM-dd' }, categoria_nome: { type: 'string' }, conta_nome: { type: 'string' }, conta_destino_nome: { type: 'string', description: 'Obrigatória ao virar transferencia sem destino' }, titular: { type: 'string' }, status: { type: 'string', enum: ['realizado', 'previsto'] }, tipo: { type: 'string', enum: ['despesa', 'receita', 'transferencia'] }, natureza: { type: 'string', enum: ['acerto', 'emprestimo', 'devolucao', 'nenhuma'] }, pessoa: { type: 'string', description: 'Pessoa do acerto/empréstimo (padrão: nome lido da descrição)' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: 'bater_ponto', description: 'Registra batida de ponto de hoje (entrada, almoco, retorno, saida). Sem confirmar=true, devolve prévia com as batidas já registradas no dia e aviso de domingo/feriado/folga.', inputSchema: { type: 'object', required: ['batida'], properties: { batida: { type: 'string', enum: ['entrada', 'almoco', 'retorno', 'saida'] }, hora: { type: 'string', description: 'HH:MM (padrão agora, São Paulo)' }, data: { type: 'string', description: 'yyyy-MM-dd' }, confirmar: { type: 'boolean' } } } , annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
 ] as const
@@ -466,6 +470,48 @@ async function executar(ctx: Contexto, nome: string, args: Json): Promise<unknow
           ? 'Vazio porque nenhum Pix foi classificado ainda: o saldo por pessoa só aparece depois de confirmar acerto/empréstimo em Configurações → Revisão de dados. Não é falha da ferramenta.'
           : null,
         instrucao: 'Mostre os achados e peça para a pessoa confirmar a limpeza em Configurações → Revisão de dados. Não apague nem edite por conta própria.',
+      }
+    }
+    case 'assinaturas':
+    case 'caca_vazamentos': {
+      const analise = cacarVazamentos({ contas, categorias, lancamentos, recorrentes: d.recorrentes, orcamentos: d.orcamentos, hoje })
+      if (nome === 'assinaturas') {
+        const resumo = resumirAssinaturas(analise.assinaturas)
+        return {
+          total_mensal: reaisDe(resumo.totalMensalCentavos),
+          total_anual: reaisDe(resumo.totalAnualCentavos),
+          ativas_provaveis: resumo.ativasProvaveis,
+          com_sinais: resumo.comSinais,
+          proxima_cobranca: resumo.proximaCobranca,
+          assinaturas: analise.assinaturas.map((a) => ({
+            nome: a.nome, tipo: a.tipo, cadencia: a.cadencia, conta: a.contaNome ?? null,
+            custo_mensal: a.custoMensal, custo_anual: a.custoAnual,
+            ultima_cobranca: a.ultimaCobrancaISO, proxima_provavel: a.proximaCobrancaProvavelISO,
+            ativa_provavel: a.ativaProvavel, decisao: a.decisao?.decisao ?? null,
+            sinais: a.sinais.map((sinal) => sinal.descricao),
+          })),
+          nota: 'Detecção é sugestão: o app não sabe se a pessoa usa. Decidir continuar/revisar/cancelar é no app, em Assinaturas; nada é cancelado externamente.',
+        }
+      }
+      return {
+        economia_potencial_mensal: reaisDe(analise.economiaPotencialMensalCentavos),
+        economia_potencial_anual: reaisDe(analise.economiaPotencialAnualCentavos),
+        resumo: analise.resumoTexto,
+        itens: analise.itens.map((i) => ({ tipo: i.tipo, titulo: i.titulo, descricao: i.descricao, severidade: i.severidade, economia_mensal: reaisDe(i.economiaMensalCentavos), contada_na_economia: i.contadaNaEconomia, acao_sugerida: i.acaoSugerida })),
+        contas_esperadas: {
+          resolvidas: analise.contasEsperadas.resolvidas, total: analise.contasEsperadas.total,
+          faltantes: analise.contasEsperadas.faltantes, vencidas: analise.contasEsperadas.vencidas,
+          comprometido_ate_proxima_receita: analise.contasEsperadas.comprometidoAteProximaReceita.total,
+          pendentes: analise.contasEsperadas.itens.filter((i) => !i.resolvida).map((i) => ({ descricao: i.descricao, esperada: i.dataEsperadaISO, estado: i.estado, valor: reaisDe(i.valorEsperadoCentavos), debito_automatico: i.debitoAutomatico, valor_anormal: i.valorAnormal })),
+        },
+        cartoes: analise.centralCartoes.cartoes.filter((c) => !c.arquivada).map((c) => ({
+          nome: c.nome, fatura_atual: c.faturaAtual ? reaisDe(c.faturaAtual.totalCentavos) : null,
+          proximo_vencimento: c.proximoVencimentoISO, comprometido: reaisDe(c.comprometidoCentavos),
+          limite: c.limiteCentavos != null ? reaisDe(c.limiteCentavos) : null,
+          assinaturas_mensal: reaisDe(c.assinaturasMensalCentavos),
+        })),
+        frescor: { mensagem: analise.frescor.mensagem, banco_atrasado: analise.frescor.bancoAtrasado, provisorios: analise.frescor.provisorios.quantidade, pendencias_categorizacao: analise.frescor.pendenciasCategorizacao.quantidadeLancamentos },
+        nota: 'Economia é teto potencial sem dupla contagem, não promessa. Resolver é no app, em Caça-vazamentos.',
       }
     }
     case 'editar_lancamento': {
