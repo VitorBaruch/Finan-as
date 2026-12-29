@@ -6,6 +6,9 @@ import { Button, Input, Label } from './ui'
 import { CampoSenha } from './CampoSenha'
 import { Logo } from './Logo'
 import { AceiteTermos } from './AceiteTermos'
+import { Captcha } from './Captcha'
+import { captchaExigeToken, MENSAGEM_CAPTCHA } from '../cloud/captcha'
+import { entrarComPasskey, passkeyDisponivel } from '../cloud/passkeys'
 import { useRede } from './estadoOfflineUtil'
 
 export const CHAVE_MODO_LOCAL = 'financas-familiares:modo-local'
@@ -55,6 +58,8 @@ export function TelaLogin({
   const [espera, setEspera] = useState(0)
   const [armadilha, setArmadilha] = useState('')
   const [aceitouTermos, setAceitouTermos] = useState(false)
+  const [tokenCaptcha, setTokenCaptcha] = useState<string | null>(null)
+  const [reiniciarCaptcha, setReiniciarCaptcha] = useState(0)
   useEffect(() => {
     if (espera <= 0) return
     const t = setInterval(() => setEspera((v) => Math.max(0, v - 1)), 1000)
@@ -71,6 +76,10 @@ export function TelaLogin({
       setErro('Para criar a conta, confirme o aceite dos Termos de Uso e da Política de Privacidade.')
       return
     }
+    if (captchaExigeToken(tokenCaptcha)) {
+      setErro(MENSAGEM_CAPTCHA)
+      return
+    }
     if (modo !== 'entrar' && espera > 0) {
       setErro(`Aguarde ${espera}s para pedir outro e-mail. Isso protege as contas de abuso.`)
       return
@@ -78,9 +87,9 @@ export function TelaLogin({
     setEnviando(true)
     try {
       if (modo === 'entrar') {
-        await entrar(email.trim(), senha)
+        await entrar(email.trim(), senha, tokenCaptcha)
       } else if (modo === 'cadastrar') {
-        const resultado = await cadastrar(email.trim(), senha, embutida ? 'convite' : 'cadastro')
+        const resultado = await cadastrar(email.trim(), senha, embutida ? 'convite' : 'cadastro', tokenCaptcha)
         setEspera(60)
         if (resultado === 'confirmar-email') {
           setAviso(
@@ -91,7 +100,7 @@ export function TelaLogin({
           setModo('entrar')
         }
       } else {
-        await recuperarSenha(email.trim())
+        await recuperarSenha(email.trim(), tokenCaptcha)
         setEspera(60)
         setAviso('Se esse e-mail tiver conta, o link de redefinição chega em instantes. Confira também o spam.')
         setModo('entrar')
@@ -101,6 +110,25 @@ export function TelaLogin({
       if (err instanceof ErroAuth && err.acao === 'reenviar-confirmacao') setMostrarReenvio(true)
     } finally {
       setEnviando(false)
+      // Token de captcha é de uso único: reinicia o widget (se ligado).
+      setReiniciarCaptcha((n) => n + 1)
+    }
+  }
+
+  async function entrarComPasskeyClick() {
+    if (captchaExigeToken(tokenCaptcha)) {
+      setErro(MENSAGEM_CAPTCHA)
+      return
+    }
+    setErro(null)
+    setEnviando(true)
+    try {
+      await entrarComPasskey(tokenCaptcha)
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível entrar com a passkey.')
+    } finally {
+      setEnviando(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
@@ -116,16 +144,21 @@ export function TelaLogin({
       setErro('Informe seu e-mail acima para reenviar a confirmação.')
       return
     }
+    if (captchaExigeToken(tokenCaptcha)) {
+      setErro(MENSAGEM_CAPTCHA)
+      return
+    }
     setReenviando(true)
     setErro(null)
     try {
-      await reenviarConfirmacao(email.trim())
+      await reenviarConfirmacao(email.trim(), tokenCaptcha)
       setEspera(60)
       setAviso('Se houver uma conta aguardando confirmação neste e-mail, um novo link foi enviado. Confira a caixa de entrada e o spam; entre um pedido e outro é preciso aguardar pelo menos 1 minuto.')
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível reenviar agora.')
     } finally {
       setReenviando(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
@@ -185,6 +218,7 @@ export function TelaLogin({
           )}
           {modo === 'cadastrar' && <p className="text-xs text-ink-muted">{REGRA_SENHA}</p>}
           {modo === 'cadastrar' && <AceiteTermos aceito={aceitouTermos} onChange={setAceitouTermos} />}
+          <Captcha aoMudarToken={setTokenCaptcha} reiniciar={reiniciarCaptcha} />
           {erro && (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-600 dark:bg-red-950/50 dark:text-red-300">
               {erro}
@@ -207,6 +241,11 @@ export function TelaLogin({
                   ? 'Criar conta'
                   : 'Enviar link de recuperação'}
           </Button>
+          {modo === 'entrar' && passkeyDisponivel() && (
+            <Button type="button" variant="secondary" className="w-full py-2.5" disabled={enviando || !online} onClick={() => void entrarComPasskeyClick()}>
+              Entrar com passkey (digital/rosto)
+            </Button>
+          )}
 
           <div className="space-y-1.5 text-center text-sm">
             {modo === 'entrar' && (

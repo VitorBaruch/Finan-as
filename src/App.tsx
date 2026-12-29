@@ -38,6 +38,7 @@ const Comparativo = lazy(() => import('./pages/Comparativo'))
 const Auditoria = lazy(() => import('./pages/Auditoria'))
 const Simulador = lazy(() => import('./pages/Simulador'))
 const PlanejadorDividas = lazy(() => import('./pages/PlanejadorDividas'))
+const CreditoOficial = lazy(() => import('./pages/CreditoOficial'))
 const Diagnostico = lazy(() => import('./pages/Diagnostico'))
 const Academia = lazy(() => import('./pages/Academia'))
 const Consultor = lazy(() => import('./pages/Consultor'))
@@ -46,6 +47,7 @@ const SimuladorCfo = lazy(() => import('./pages/SimuladorCfo'))
 const Planos = lazy(() => import('./pages/Planos'))
 const Termos = lazy(() => import('./pages/Termos'))
 const Privacidade = lazy(() => import('./pages/Privacidade'))
+const Suporte = lazy(() => import('./pages/Suporte'))
 
 // Experiência principal nova (quatro perguntas) — também sob demanda.
 const Hoje = lazy(() => import('./pages/nova/Hoje'))
@@ -142,6 +144,7 @@ export default function App() {
               <Route path="divisao-despesas" element={<DivisaoDespesas />} />
               <Route path="simulador" element={<Simulador />} />
               <Route path="planejador-dividas" element={<PlanejadorDividas />} />
+              <Route path="credito-oficial" element={<CreditoOficial />} />
               <Route path="investimentos" element={<Investimentos />} />
               {/* Rota antiga (grupo Avançado) segue valendo. */}
               <Route path="avancado/investimentos" element={<Investimentos />} />
@@ -160,6 +163,7 @@ export default function App() {
               <Route path="planos" element={<Planos />} />
               <Route path="termos" element={<Termos />} />
               <Route path="privacidade" element={<Privacidade />} />
+              <Route path="suporte" element={<Suporte />} />
             </Route>
           </Routes>
           </Suspense>

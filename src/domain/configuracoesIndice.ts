@@ -192,6 +192,14 @@ export const ITENS_CONFIGURACOES: ItemConfiguracoes[] = [
     recolhivel: true,
     resumo: 'Passeio de boas-vindas, primeiros passos e tour pelas telas.',
   },
+  {
+    id: 'suporte-beta',
+    grupoId: 'aparencia-ajuda',
+    titulo: 'Suporte e beta',
+    palavrasChave: 'suporte ajuda faq perguntas feedback erro dúvida duvida beta teste guiado convite canal contato privacidade',
+    recolhivel: true,
+    resumo: 'Canal provisório, perguntas frequentes, feedback sem envio automático e teste guiado do beta.',
+  },
   // Seus dados e backup
   {
     id: 'onde-ficam',

@@ -47,6 +47,7 @@ describe('índice das Configurações', () => {
       'modo-simples',
       'aparencia',
       'apresentacao',
+      'suporte-beta',
       'onde-ficam',
       'backup',
       'planilha',
@@ -78,6 +79,8 @@ describe('índice das Configurações', () => {
     expect(primeiro('demo')).toBe('demonstracao')
     expect(primeiro('família fictícia')).toBe('demonstracao')
     expect(primeiro('testar o app')).toBe('demonstracao')
+    expect(primeiro('suporte')).toBe('suporte-beta')
+    expect(primeiro('feedback')).toBe('suporte-beta')
   })
 
   it('termo vazio devolve tudo na ordem da tela; termo sem match devolve vazio', () => {

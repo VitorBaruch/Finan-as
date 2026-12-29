@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button, Card, Input, Label } from './ui'
 import { CampoSenha } from './CampoSenha'
+import { Captcha } from './Captcha'
+import { captchaExigeToken, MENSAGEM_CAPTCHA } from '../cloud/captcha'
 import { useAuthNuvem } from '../cloud/AuthContext'
 import { baixarBackup, limparTodosOsDados, montarBackup } from '../db/backup'
 import { exportarPlanilhaCompleta } from '../domain/exportarPlanilha'
@@ -32,6 +34,8 @@ export default function MeusDadosCard() {
   const [excluindo, setExcluindo] = useState(false)
   const [pluggyPendente, setPluggyPendente] = useState(false)
   const [seguirSemPluggy, setSeguirSemPluggy] = useState(false)
+  const [tokenCaptcha, setTokenCaptcha] = useState<string | null>(null)
+  const [reiniciarCaptcha, setReiniciarCaptcha] = useState(0)
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -60,6 +64,7 @@ export default function MeusDadosCard() {
 
   async function excluir() {
     if (!usuario?.email) return
+    if (captchaExigeToken(tokenCaptcha)) { setErro(MENSAGEM_CAPTCHA); return }
     try { await exigirOnline('excluir sua conta') } catch (e) { setErro(e instanceof Error ? e.message : 'Sem internet.'); return }
     setExcluindo(true); setErro(null); setMsg(null)
     try {
@@ -69,6 +74,7 @@ export default function MeusDadosCard() {
         confirmacao,
         entendi,
         seguirSemPluggy: pluggyPendente && seguirSemPluggy,
+        captchaToken: tokenCaptcha,
       })
       setSenhaAtual('')
       await limparTodosOsDados().catch(() => undefined)
@@ -86,6 +92,7 @@ export default function MeusDadosCard() {
       }
       setErro(e instanceof Error ? e.message : 'Não foi possível excluir agora.')
       setExcluindo(false)
+      setReiniciarCaptcha((n) => n + 1)
     }
   }
 
@@ -155,6 +162,9 @@ export default function MeusDadosCard() {
               revogar a conexão no Passport e no meu banco, e quero excluir a conta mesmo assim.
             </label>
           )}
+          <div className="mt-3">
+            <Captcha aoMudarToken={setTokenCaptcha} reiniciar={reiniciarCaptcha} />
+          </div>
           {erro && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{erro}</p>}
           <Button variant="danger" className="mt-3" disabled={!podeExcluir} onClick={() => void excluir()}>
             {excluindo ? 'Excluindo…' : pluggyPendente ? 'Tentar excluir de novo' : 'Excluir minha conta e meus dados'}

@@ -35,3 +35,6 @@ android/local.properties
 keystore.properties
 *.jks
 *.keystore
+
+# OCR local gerado no build (scripts/preparar-ocr.mjs)
+public/ocr/

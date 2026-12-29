@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { baixarBackup, limparTodosOsDados, montarBackup, restaurarBackup } from '../db/backup'
 import { registrarBackupBaixado } from '../cloud/preferenciasSeguranca'
+import { registrarBackupExternoFeito } from '../db/backupAgendado'
 import { exportarPlanilhaCompleta } from '../domain/exportarPlanilha'
 import { definirOperadorAtual, obterOperadorAtual } from '../domain/operador'
 import { buscarCotacaoOnline, cotacaoAtual, MOEDAS_ESTRANGEIRAS, NOME_MOEDA } from '../domain/moeda'
@@ -10,6 +12,7 @@ import type { Moeda } from '../domain/types'
 import { Button, Card, Input, Label, PageHeader } from '../components/ui'
 import { ThemeToggle } from '../components/ThemeToggle'
 import BackupAutomaticoCard from '../components/BackupAutomaticoCard'
+import { BackupAgendadoCard } from '../components/BackupAgendadoCard'
 import BancoConectadoCard from '../components/BancoConectadoCard'
 import FamiliaCard from '../components/FamiliaCard'
 import TitularesCard from '../components/TitularesCard'
@@ -530,6 +533,7 @@ export default function Configuracoes() {
     }
     const backup = await montarBackup()
     baixarBackup(backup)
+    registrarBackupExternoFeito()
     void registrarBackupBaixado()
     setMensagem({ tipo: 'ok', texto: 'Backup baixado com sucesso.' })
   }
@@ -690,6 +694,21 @@ export default function Configuracoes() {
           <ItemConfig id="apresentacao" destacado={destacado === 'apresentacao'}>
             <ApresentacaoCard />
           </ItemConfig>
+          <ItemConfig id="suporte-beta" destacado={destacado === 'suporte-beta'}>
+            <CardRecolhivel id="suporte-beta">
+              <p className="mb-3 text-sm text-ink-secondary">
+                Canal provisório de suporte e privacidade, perguntas frequentes, feedback que você revisa e
+                envia (nada sai automaticamente) e o teste guiado do beta, com convite para outras pessoas
+                testarem começando pela demonstração.
+              </p>
+              <Link
+                to="/suporte"
+                className="inline-block rounded-xl bg-gradient-to-b from-accent to-accent-hover px-3 py-2 text-sm font-medium text-accent-ink shadow-md shadow-blue-500/20 transition hover:opacity-90"
+              >
+                Abrir Suporte e beta
+              </Link>
+            </CardRecolhivel>
+          </ItemConfig>
         </SecaoGrupo>
 
         <SecaoGrupo
@@ -762,6 +781,7 @@ export default function Configuracoes() {
                   : 'Baixa um arquivo .json com todos os seus dados. Guarde-o em um lugar seguro.'}
               </p>
               <Button onClick={exportar}>Baixar backup</Button>
+              <BackupAgendadoCard />
             </Card>
           </ItemConfig>
 

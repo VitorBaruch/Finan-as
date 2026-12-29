@@ -45,6 +45,12 @@ const CACHE = `financas-familia-${VERSAO}`
 // Compartilhamento pendente (share target): sobrevive à troca de
 // versão do SW para não perder o que a pessoa acabou de compartilhar.
 const CACHE_COMPARTILHADO = 'financas-familia-compartilhado-v1'
+// OCR local (/ocr/v7/): worker + núcleo WASM + idioma, baixados só na
+// primeira foto e guardados aqui para as próximas funcionarem offline.
+// Cache próprio e versionado: sobrevive à troca de versão do app e só
+// muda quando a pasta do OCR muda (scripts/preparar-ocr.mjs). Nunca
+// entra no precache — quem nunca usa a foto não baixa esses MB.
+const CACHE_OCR = 'financas-familia-ocr-v7'
 const TAMANHO_MAXIMO_COMPARTILHADO = 10 * 1024 * 1024
 
 // App shell: o mínimo para abrir offline. Os JS/CSS com hash do build
@@ -96,7 +102,7 @@ self.addEventListener('activate', (event) => {
         // Mantém o cache atual e o anterior (chunks da aba ainda
         // aberta na versão velha); apaga os mais antigos.
         const nossos = nomes.filter((nome) => nome.startsWith('financas-familia-'))
-        const manter = new Set([CACHE, CACHE_COMPARTILHADO, nossos[nossos.length - 1], nossos[nossos.length - 2]])
+        const manter = new Set([CACHE, CACHE_COMPARTILHADO, CACHE_OCR, nossos[nossos.length - 1], nossos[nossos.length - 2]])
         return Promise.all(
           nomes.filter((nome) => !manter.has(nome)).map((nome) => caches.delete(nome)),
         )
@@ -226,6 +232,25 @@ self.addEventListener('fetch', (event) => {
           },
         )
       }),
+    )
+    return
+  }
+
+  // OCR local: cache primeiro, para sempre (pasta versionada; arquivo
+  // novo só com pasta nova). Primeira foto baixa da rede e guarda;
+  // depois lê offline. Falha de rede sem cache propaga: a tela da foto
+  // explica e oferece escrever o texto à mão.
+  if (url.pathname.startsWith('/ocr/')) {
+    event.respondWith(
+      caches.open(CACHE_OCR).then((cache) =>
+        cache.match(request).then((emCache) => {
+          if (emCache) return emCache
+          return fetch(request).then((resposta) => {
+            if (resposta.ok) cache.put(request, resposta.clone())
+            return resposta
+          })
+        }),
+      ),
     )
     return
   }

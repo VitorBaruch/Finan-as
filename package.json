@@ -1,10 +1,12 @@
 {
   "name": "financas-familiares",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.6.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/preparar-ocr.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/preparar-ocr.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
@@ -24,6 +26,7 @@
     "@capacitor/status-bar": "^9.0.3",
     "@capgo/capacitor-native-biometric": "^9.0.2",
     "@supabase/supabase-js": "^2.121.0",
+    "@tesseract.js-data/por": "^1.0.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "dexie": "^4.4.6",
@@ -35,6 +38,7 @@
     "react-router-dom": "^7.18.4",
     "recharts": "^3.10.1",
     "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-latest/xlsx-latest.tgz"
   },
   "devDependencies": {

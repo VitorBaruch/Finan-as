@@ -1235,6 +1235,118 @@ export function montarDadosDemonstracao(hoje = new Date()): DadosDemonstracao {
         chave: 'demonstracao',
         valor: { versao: VERSAO_SEED_DEMONSTRACAO, criadaEm: agoraIso, familia: 'Marina, Rafael, Theo e Luna' },
       },
+      {
+        // Serasa/Registrato fictícios da demonstração (banco isolado):
+        // score com histórico e uma dívida de exemplo, sem documento.
+        id: 5,
+        chave: 'credito-oficial-v1',
+        valor: {
+          versao: 1,
+          retratos: [
+            {
+              id: 'demo-serasa-anterior',
+              fonte: 'serasa',
+              titular: 'Marina',
+              visibilidade: 'privado',
+              dataReferencia: dataMes(hoje, -1, 15),
+              importadoEm: agoraIso,
+              metodo: 'manual',
+              score: { valor: 618, data: dataMes(hoje, -1, 15) },
+              itens: [
+                {
+                  id: 'demo-item-loja',
+                  credor: 'Loja Exemplo (demonstração)',
+                  valor: 349.9,
+                  vencimento: dataMes(hoje, -2, 10),
+                  situacao: 'negativada',
+                },
+              ],
+            },
+            {
+              id: 'demo-serasa-atual',
+              fonte: 'serasa',
+              titular: 'Marina',
+              visibilidade: 'privado',
+              dataReferencia: hojeStr,
+              importadoEm: agoraIso,
+              metodo: 'manual',
+              score: { valor: 642, data: hojeStr },
+              itens: [
+                {
+                  id: 'demo-item-loja-atual',
+                  credor: 'Loja Exemplo (demonstração)',
+                  valor: 349.9,
+                  vencimento: dataMes(hoje, -2, 10),
+                  situacao: 'negativada',
+                },
+              ],
+            },
+            {
+              id: 'demo-registrato',
+              fonte: 'registrato',
+              titular: 'Marina',
+              visibilidade: 'privado',
+              dataReferencia: hojeStr,
+              importadoEm: agoraIso,
+              metodo: 'manual',
+              itens: [],
+              resumo: { totalDividas: 349.9, vencidas: 349.9, limiteCredito: 5000 },
+            },
+          ],
+        },
+      },
+      {
+        // Fechamento PJ/MEI fictício da demonstração.
+        id: 6,
+        chave: 'pj-mei-manual-v1',
+        valor: {
+          versao: 1,
+          perfil: {
+            nomeEmpresa: 'Empresa da Marina (demonstração)',
+            regime: 'mei',
+            atividade: 'Serviços (demonstração)',
+            dasMensalPadrao: 80,
+            diaVencimentoDas: 20,
+            limiteAnualInformado: 0,
+            proLaborePadrao: 0,
+          },
+          meses: [
+            {
+              competencia: competencia(hoje, 0),
+              linhas: [
+                {
+                  id: 'demo-pj-receita',
+                  tipo: 'receita',
+                  descricao: 'Serviços já registrados no app (demonstração)',
+                  valor: 1800,
+                  jaContadaNaCasa: true,
+                },
+                {
+                  id: 'demo-pj-custo',
+                  tipo: 'custo',
+                  descricao: 'Material (demonstração)',
+                  valor: 300,
+                  jaContadaNaCasa: false,
+                },
+                {
+                  id: 'demo-pj-das',
+                  tipo: 'das',
+                  descricao: 'DAS do mês (demonstração)',
+                  valor: 80,
+                  jaContadaNaCasa: false,
+                },
+                {
+                  id: 'demo-pj-retirada',
+                  tipo: 'prolabore',
+                  descricao: 'Retirada (demonstração)',
+                  valor: 1200,
+                  jaContadaNaCasa: false,
+                },
+              ],
+            },
+          ],
+        },
+      },
     ],
     planoDividas: [{ id: 1, dados: planoDividas }],
     casalProsperar: [{ id: 1, dados: estadoCasal }],
