@@ -43,7 +43,7 @@ import { demonstracaoAtiva, NOME_BANCO_DEMONSTRACAO } from './modo'
  * Dexie separado da demonstração e recusa rodar fora dele.
  */
 
-export const VERSAO_SEED_DEMONSTRACAO = 1
+export const VERSAO_SEED_DEMONSTRACAO = 2
 export const TITULARES_DEMONSTRACAO = ['Marina', 'Rafael', 'Theo', 'Luna'] as const
 export const PARTICIPANTES_ACERTO_DEMONSTRACAO = ['Marina', 'Rafael'] as const
 

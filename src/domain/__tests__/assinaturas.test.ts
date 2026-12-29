@@ -167,6 +167,8 @@ describe('detectarAssinaturas', () => {
         ...meses('Geladeira (1/10)', 300, ['2026-11-10', '2026-12-10']),
         lanc({ descricao: 'TV', valor: 200, data: '2026-12-10', numeroParcela: 3 }),
         ...meses('Pagamento fatura cartão', 1500, ['2026-11-05', '2026-12-05']),
+        ...meses('Fatura do Cartão família', 3291, ['2026-11-05', '2026-12-05']),
+        ...meses('Fatura Cartão mercado', 842, ['2026-11-28', '2026-12-28']),
         lanc({ descricao: 'Mercado Livre', valor: 80, data: '2026-12-01' }),
         lanc({ descricao: 'Mercado Livre', valor: 240, data: '2026-12-20' }),
         lanc({ descricao: 'Padaria', valor: 25, data: '2026-12-22' }),

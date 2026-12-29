@@ -357,7 +357,7 @@ function ehNaoAssinatura(l: Lancamento): boolean {
   const texto = normalizarNome(l.descricao)
   return (
     ehParcelada(l) ||
-    /pagamento (de |da )?fatura|fatura (cartao|paga)|estorno|reembolso|devolucao/.test(texto)
+    /pagamento (de |da )?fatura|^fatura\b|fatura (do |da )?(cartao|paga)|estorno|reembolso|devolucao/.test(texto)
   )
 }
 

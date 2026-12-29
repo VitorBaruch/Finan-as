@@ -47,11 +47,20 @@ Supabase Auth estava desligado (`OAuth server is disabled`). Resultado:
 
 Leitura: `livre_por_dia`, `vencimentos`, `orcamento`, `folego`,
 `dividas`, `casal_acerto`, `meu_trabalho_resumo`,
-`investimentos_resumo`.
+`investimentos_resumo`, `listar_lancamentos`, `saldos_contas`,
+`revisar_dados`, `assinaturas`, `caca_vazamentos`.
 
 Escrita com confirmação explícita: `lancar_texto`, `marcar_pago`,
-`bater_ponto`. Sem `confirmar=true`, só prévia. Nunca apagar, mover
-dinheiro, pagar boleto ou recomendar investimento.
+`editar_lancamento`, `bater_ponto`. Sem `confirmar=true`, só prévia.
+Nunca apagar, mover dinheiro, pagar boleto, cancelar assinatura
+externamente ou recomendar investimento.
+
+Em 29/12/2026 a função foi republicada na versão 11, ativa e com
+`verify_jwt` desligado, incluindo `assinaturas` e
+`caca_vazamentos`. Sem autenticação, `tools/list` e as chamadas às
+ferramentas novas respondem 401 sem expor ferramentas ou dados; o
+PRM OAuth responde 200. Teste autenticado com dados reais não foi
+executado nessa republicação.
 
 ## Como conectar
 
