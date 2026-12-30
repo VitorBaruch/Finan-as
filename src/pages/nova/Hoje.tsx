@@ -8,6 +8,7 @@ import clsx from 'clsx'
 import { Card, Input, Label } from '../../components/ui'
 import { EntradaRapida } from '../../components/EntradaRapida'
 import { CardDadosVelhos } from '../../components/CardDadosVelhos'
+import { LembreteBackupExterno } from '../../components/LembreteBackupExterno'
 import { DicaSegurancaCard } from '../../components/DicaSegurancaCard'
 import { PrimeirosPassosCard } from '../../components/PrimeirosPassosCard'
 import { BancoConectadoHojeCard, BotaoSincronizarBancoHoje } from '../../components/BancoConectadoCard'
@@ -237,6 +238,8 @@ export default function Hoje() {
           <LancamentosRecentesCard contas={contas} categorias={categorias} lancamentos={lancamentos} />
 
           <CardDadosVelhos lancamentos={lancamentos} />
+
+          <LembreteBackupExterno />
 
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">

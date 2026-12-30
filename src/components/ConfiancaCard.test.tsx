@@ -31,23 +31,19 @@ describe('ConfiancaCard', () => {
 })
 
 describe('página de Planos', () => {
-  it('vitrine honesta: preços aprovados, sem checkout, Conectada em breve', () => {
+  it('uso atual gratuito, sem preço, sem fila de aviso e sem promessa comercial', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <Planos />
       </MemoryRouter>,
     )
-    expect(html).toContain('Cobrança desligada')
-    expect(html).toContain('Essencial')
-    expect(html).toContain('Família Conectada')
-    expect(html).toContain('Em breve — ainda não existe para contratar')
-    expect(html).toContain('Consultor Escritório')
-    expect(html).toContain('Beta fundador')
-    expect(html).toContain('lista de espera')
-    expect(html).toContain('24,90')
-    expect(html).toContain('199,90')
-    expect(html).toContain('299,90')
-    // Nada de botão de compra/checkout enquanto a cobrança não existe.
-    expect(html).not.toMatch(/assinar agora|comprar|checkout ativo|pagar agora/i)
+    expect(html).toContain('Cobrança desligada, sem previsão de ligar')
+    expect(html).toContain('O que está incluído hoje, sem pagar')
+    expect(html).toContain('não há aplicativo para iPhone')
+    expect(html).toContain('não há canal oficial de WhatsApp')
+    expect(html).toContain('Não oferecemos conexão bancária comercial')
+    // Nada de preço, beta, fila ou botão de compra/aviso.
+    expect(html).not.toMatch(/24,90|39,90|199,90|299,90|beta fundador|lista de espera|ser avisado|em breve/i)
+    expect(html).not.toMatch(/assinar agora|comprar|checkout ativo|pagar agora|mailto:/i)
   })
 })

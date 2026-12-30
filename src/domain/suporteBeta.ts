@@ -54,7 +54,7 @@ export const STATUS_SERVICO: readonly { id: string; titulo: string; texto: strin
     id: 'gratuito',
     titulo: 'Gratuito hoje, cobrança desligada',
     texto:
-      'O uso atual é gratuito e a cobrança está desligada: não há checkout, assinatura nem pedido de cartão. Planos pagos são vitrine e lista de espera até existirem CNPJ, nota, política de reembolso e revisão jurídica.',
+      'O uso atual é gratuito e a cobrança está desligada, sem previsão de ligar: não há checkout, assinatura, pedido de cartão nem fila de aviso, e nenhum plano pago está à venda.',
   },
   {
     id: 'sem-rastreamento',
@@ -132,9 +132,39 @@ export const FAQ_SUPORTE: readonly ItemFaq[] = [
     id: 'planos-pagos',
     pergunta: 'O app é pago? Preciso cadastrar cartão?',
     resposta:
-      'Hoje o uso é gratuito e a cobrança está desligada: não há checkout nem pedido de cartão, e nenhum plano pago pode ser contratado. A página de Planos é vitrine com lista de espera por e-mail. Segurança, MFA, exportar, excluir e privacidade são sempre grátis.',
+      'Hoje o uso é gratuito e a cobrança está desligada, sem previsão de ligar: não há checkout, pedido de cartão nem fila de aviso, e nenhum plano pago pode ser contratado. A página de Planos só descreve o uso atual. Segurança, MFA, exportar, excluir e privacidade são sempre grátis.',
     rota: '/planos',
-    rotuloLink: 'Ver os planos',
+    rotuloLink: 'Ver o uso atual',
+  },
+  {
+    id: 'iphone-loja',
+    pergunta: 'Tem aplicativo para iPhone ou na loja de aplicativos?',
+    resposta:
+      'Não. O app instalado é Android; a versão web pode servir como acesso eventual pelo navegador, mas não há aplicativo para iPhone nem widgets de iPhone, e isso não está prometido. Widgets, leitura de notificações do banco e avisos com o app fechado são do Android instalado.',
+    rota: '/planos',
+    rotuloLink: 'Ver o uso atual',
+  },
+  {
+    id: 'whatsapp-oficial',
+    pergunta: 'O suporte é pelo WhatsApp?',
+    resposta:
+      'Não há canal oficial de WhatsApp do app e nunca pedimos senha ou dados por lá. Suporte e privacidade são pelo e-mail do responsável. Compartilhar um acerto pelo seu próprio WhatsApp é só compartilhar um texto que você revisa — o app não lê suas conversas.',
+  },
+  {
+    id: 'backup-externo',
+    pergunta: 'Como guardo uma cópia dos meus dados fora do app?',
+    resposta:
+      'Em Configurações → Backup você baixa o arquivo JSON e guarda onde quiser (por exemplo, no seu Drive), e pode ligar um lembrete semanal ou mensal da cópia externa — quando vencer, o app avisa na tela Hoje. Com o app fechado nada é exportado sozinho: a cópia sai com um toque seu. A planilha serve para olhar; quem restaura é o JSON.',
+    rota: '/configuracoes',
+    rotuloLink: 'Abrir Configurações',
+  },
+  {
+    id: 'serasa-pj-manual',
+    pergunta: 'Serasa, Registrato e PJ pedem senha ou CNPJ?',
+    resposta:
+      'Não. Serasa e Registrato funcionam pelo relatório oficial que você mesmo baixa no canal oficial e traz para o app (PDF, foto, texto ou à mão), com prévia para conferir — o app nunca pede a senha dessas contas, e CPF/CNPJ são removidos antes da leitura e não são guardados. O fechamento PJ/MEI é manual, separado da casa, e não pede CNPJ nem conecta conta comercial.',
+    rota: '/credito-oficial',
+    rotuloLink: 'Abrir Serasa e Registrato',
   },
   {
     id: 'tempo-resposta',

@@ -6,7 +6,6 @@ import {
   RECURSOS_SEMPRE_GRATIS,
   TESTE_GRATIS,
   economiaAnualPct,
-  linkListaDeEspera,
   planoConsultorPara,
   planoMinimoPara,
   planoPorId,
@@ -16,11 +15,15 @@ import {
 } from '../planos'
 
 describe('catálogo aprovado', () => {
-  it('cobrança desligada: vitrine e lista de espera, sem checkout', () => {
+  it('cobrança desligada e sem promessa: catálogo interno não-contratável', () => {
     expect(COBRANCA_ATIVA).toBe(false)
     expect(planoPorId('essencial').situacao).toBe('gratis')
-    expect(planoPorId('familia').situacao).toBe('lista-de-espera')
-    expect(planoPorId('familia-conectada').situacao).toBe('em-breve')
+    for (const plano of PLANOS.filter((p) => p.id !== 'essencial')) {
+      expect(plano.situacao, plano.id).toBe('nao-contratavel')
+    }
+    // Decisão 29/12/2026: sem plano de conexão comercial no catálogo.
+    expect(PLANOS.map((p) => p.id)).not.toContain('familia-conectada')
+    expect(PLANOS.map((p) => p.nome).join(' ')).not.toMatch(/conectada/i)
   })
 
   it('preços e limites aprovados, em centavos', () => {
@@ -29,10 +32,6 @@ describe('catálogo aprovado', () => {
       precoMensalCentavos: 2490,
       precoAnualCentavos: 19990,
       limitePessoas: 5,
-    })
-    expect(planoPorId('familia-conectada')).toMatchObject({
-      precoMensalCentavos: 3990,
-      precoAnualCentavos: 35990,
     })
     expect(planoPorId('consultor-inicial')).toMatchObject({ precoMensalCentavos: 7990, limiteFamilias: 10 })
     expect(planoPorId('consultor-profissional')).toMatchObject({ precoMensalCentavos: 14990, limiteFamilias: 30 })
@@ -87,7 +86,7 @@ describe('travas preparadas, sem bloquear o uso atual', () => {
   it('conexão comercial inexistente nunca é liberada nem vendida como existente', () => {
     expect(podeUsar('conexao-bancaria-comercial')).toBe(false)
     expect(podeUsar('conexao-bancaria-comercial', { cobrancaAtiva: true, fundador: true })).toBe(false)
-    expect(podeUsar('conexao-bancaria-comercial', { cobrancaAtiva: true, planoAtual: 'familia-conectada' })).toBe(false)
+    expect(podeUsar('conexao-bancaria-comercial', { cobrancaAtiva: true, planoAtual: 'familia' })).toBe(false)
     expect(planoMinimoPara('conexao-bancaria-comercial')).toBeNull()
   })
 
@@ -128,17 +127,5 @@ describe('travas preparadas, sem bloquear o uso atual', () => {
     expect(planoMinimoPara('orcamento')).toBe('essencial')
     expect(planoMinimoPara('familia-compartilhada')).toBe('familia')
     expect(planoMinimoPara('painel-consultor')).toBe('consultor-inicial')
-  })
-})
-
-describe('lista de espera honesta', () => {
-  it('é um mailto sem compromisso, sem checkout e sem prometer preço', () => {
-    const link = linkListaDeEspera('familia', 'contato@exemplo.com')
-    expect(link.startsWith('mailto:contato@exemplo.com?')).toBe(true)
-    const texto = decodeURIComponent(link)
-    expect(texto).toContain('Lista de espera — plano Família')
-    expect(texto).toContain('não é uma contratação')
-    expect(texto).toContain('não reserva preço')
-    expect(texto).not.toMatch(/checkout|cartão de crédito|pague/i)
   })
 })

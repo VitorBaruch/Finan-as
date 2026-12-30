@@ -59,10 +59,12 @@ vezes.
 - **Precisa ativar em cada aparelho**, logado, e aceitar a permissão.
   Negou uma vez, o navegador não pergunta de novo: libera nas
   configurações do site/navegador e volta ao card (estado "bloqueado").
-- **iPhone/iPad: só com o app na tela inicial (iOS 16.4+).** Na aba do
-  Safari não existe aviso web. O caminho é Safari → Compartilhar →
-  **Adicionar à Tela de Início**, abrir pelo ícone e ativar lá. O card
-  mostra essa instrução quando detecta iOS fora da tela inicial.
+- **iPhone/iPad: sem aplicativo — acesso eventual pela web.** Nesse
+  acesso, aviso com a página fechada só funciona com o atalho na tela
+  inicial (iOS 16.4+): Safari → Compartilhar → **Adicionar à Tela de
+  Início**, abrir pelo ícone e ativar lá. Na aba do Safari não existe
+  aviso web. Widgets e leitura de notificações do banco são só do
+  Android instalado.
 - **Depende dos dados na nuvem.** O aviso da manhã lê os lançamentos
   sincronizados; conta lançada só no aparelho, sem sincronizar, não
   entra no aviso até sincronizar.

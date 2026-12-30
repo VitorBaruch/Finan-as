@@ -1343,7 +1343,7 @@ export default function MeuTrabalho() {
           )}
         </div>
         {estadoPermissaoNotificacao() === 'unsupported' && (
-          <p className="mt-2 text-xs text-ink-muted">Neste navegador não há notificação; no iPhone, adicione o app à tela inicial.</p>
+          <p className="mt-2 text-xs text-ink-muted">Neste navegador não há notificação. Não há aplicativo para iPhone: pela web, o aviso só funciona com o atalho na tela inicial.</p>
         )}
       </Card>
 

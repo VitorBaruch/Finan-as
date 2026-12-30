@@ -65,9 +65,9 @@ export const ITENS_CONFIANCA: readonly ItemConfianca[] = [
     id: 'status',
     titulo: 'Status de hoje, sem maquiagem',
     texto:
-      'Projeto pessoal, ainda sem empresa ou CNPJ por trás. Cobrança desligada: não há checkout, assinatura nem pedido de cartão, e o uso atual é gratuito. Planos pagos são vitrine e lista de espera até existirem CNPJ, nota, política de reembolso e revisão jurídica.',
+      'Projeto pessoal, ainda sem empresa ou CNPJ por trás. Cobrança desligada, sem previsão de ligar: não há checkout, assinatura, pedido de cartão nem fila de aviso, nenhum plano pago está à venda e o uso atual é gratuito, com tudo que existe liberado.',
     rota: '/planos',
-    rotuloLink: 'Ver os planos',
+    rotuloLink: 'Ver o uso atual',
   },
   {
     id: 'suporte',

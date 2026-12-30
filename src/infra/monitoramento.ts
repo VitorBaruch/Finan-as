@@ -44,7 +44,7 @@ let enviadosNestaAbertura = 0
 
 /**
  * Tira da mensagem tudo que pode identificar pessoa ou dinheiro:
- * e-mail, CPF/telefone, UUID, JWT/token, URL com query, valores e
+ * e-mail, CPF/CNPJ/telefone, UUID, JWT/token, URL com query, valores e
  * sequências longas de dígitos. O que sobra é o formato do erro.
  */
 export function sanitizarMensagem(bruta: string): string {
@@ -52,7 +52,9 @@ export function sanitizarMensagem(bruta: string): string {
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, '[token]')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g, '[documento]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento]')
+    .replace(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[-\s]\d{4}\b/g, '[telefone]')
     .replace(/https?:\/\/[^\s'")]+/g, (url) => {
       try {
         const u = new URL(url)

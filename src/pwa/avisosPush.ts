@@ -308,7 +308,7 @@ export async function ativarAvisosNesteAparelho(): Promise<void> {
   const suporte = suporteAvisos(ambienteAtual())
   if (suporte === 'precisa-tela-inicial') {
     throw new Error(
-      'No iPhone/iPad, primeiro adicione o app à tela inicial (Compartilhar → Adicionar à Tela de Início), abra por lá e tente de novo.',
+      'Não há aplicativo para iPhone/iPad: pela web, primeiro adicione o atalho à tela inicial (Compartilhar → Adicionar à Tela de Início), abra por lá e tente de novo.',
     )
   }
   if (suporte === 'sem-suporte') {

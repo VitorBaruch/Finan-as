@@ -41,6 +41,10 @@ describe('suporte e beta — status e canal honestos', () => {
         'exportar-excluir',
         'privacidade-direitos',
         'planos-pagos',
+        'iphone-loja',
+        'whatsapp-oficial',
+        'backup-externo',
+        'serasa-pj-manual',
         'feedback-privacidade',
         'beta-expectativa',
       ]),
@@ -53,6 +57,10 @@ describe('suporte e beta — status e canal honestos', () => {
     expect(buscarFaq('demonstracao')[0]?.id).toBe('comecar')
     expect(buscarFaq('')).toHaveLength(FAQ_SUPORTE.length)
     expect(buscarFaq('xyzzy-inexistente')).toEqual([])
+    expect(buscarFaq('iphone')[0]?.id).toBe('iphone-loja')
+    expect(buscarFaq('whatsapp')[0]?.id).toBe('whatsapp-oficial')
+    const tudoFaq = FAQ_SUPORTE.map((f) => `${f.pergunta} ${f.resposta}`).join(' ')
+    expect(tudoFaq).not.toMatch(/lista de espera|em breve|app store|google play/i)
   })
 })
 

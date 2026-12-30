@@ -6,6 +6,10 @@
 ajustada — medição, limites e o teste que falta (foto real no
 navegador/APK) em `docs/escala-seguranca-prontidao.md`, seção 1.
 O texto abaixo é a avaliação original, mantida como registro.
+Fixtures sintéticas de ruído de OCR (O por 0, S por 5, "RS" por
+"R$", confiança baixa — nenhum dado real) cobrem o parser em
+`src/domain/__tests__/ocr-fixtures-sinteticas.test.ts`; foto real no
+aparelho continua sendo o teste que falta.
 
 ## Como está hoje
 

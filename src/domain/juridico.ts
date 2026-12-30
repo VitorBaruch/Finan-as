@@ -1,5 +1,5 @@
-export const VERSAO_TERMOS = '2026-12-29'
-export const VERSAO_PRIVACIDADE = '2026-12-29'
+export const VERSAO_TERMOS = '2026-12-29.2'
+export const VERSAO_PRIVACIDADE = '2026-12-29.2'
 export const VERSAO_CONSENTIMENTO_BANCO = '2026-12-27'
 export const DATA_JURIDICO = '29 de dezembro de 2026'
 export const CONTATO_DADOS = 'baruchvitorr@gmail.com'

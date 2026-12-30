@@ -1,5 +1,9 @@
 # Android Nativo — Arquitetura, Push FCM, Notificações Bancárias e Riscos Play Store
 
+> **Decisão do dono (29/12/2026): loja fica para depois, sem previsão.**
+> Os riscos de revisão abaixo são registro para uma decisão futura,
+> não promessa de envio próximo. Sem aplicativo para iPhone.
+
 Documentação técnica da camada nativa Android (`com.vitorbaruch.financasfamilia`) gerada com Capacitor 9, sem alterar regras de cálculo, categorização, textos jurídicos ou esquema do Supabase.
 
 ## 1. Permissões declaradas em `AndroidManifest.xml`

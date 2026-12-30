@@ -1,18 +1,26 @@
 /**
- * Planos e travas de acesso (frente A — planos + confiança visível).
+ * Planos e travas de acesso — catálogo INTERNO, sem promessa pública.
  *
- * Regra de ouro desta fase: **a cobrança está desligada**
+ * Decisão do dono (29/12/2026): cobrança, CNPJ/nota e loja ficam para
+ * depois, sem previsão; conexão bancária comercial está fora do
+ * produto (o banco conectado de hoje é o Pluggy Passport pessoal de
+ * cada um). Por isso não há plano disso no catálogo, não há fila de
+ * aviso e a página de Planos não mostra preço nem botão de aviso —
+ * ela só conta o uso atual: gratuito, tudo que existe liberado.
+ *
+ * Regra de ouro: **a cobrança está desligada**
  * (`COBRANCA_ATIVA = false`). Não existe checkout, não se pede cartão e
- * ninguém perde acesso ao que já usa hoje. Este módulo é o domínio
- * preparado para o futuro: catálogo aprovado, preços em centavos e a
- * função pura que decide o que cada plano libera *quando* a cobrança
- * existir. Nenhuma tela deve bloquear recurso com base nisto enquanto
+ * ninguém perde acesso ao que já usa hoje. Os preços abaixo são só
+ * referência interna guardada para uma decisão futura; não são oferta,
+ * não reservam preço e nenhuma tela deve exibi-los como promessa.
+ * Nenhuma tela deve bloquear recurso com base nisto enquanto
  * `COBRANCA_ATIVA` for `false` — `resolverAcesso` devolve tudo liberado
  * nesse estado, de propósito.
  *
- * Antes de ligar a cobrança faltam, fora do código: CNPJ, emissão de
- * nota, política de reembolso/cancelamento publicada e revisão
- * jurídica. Ver `docs/planos-e-confianca.md`.
+ * Antes de qualquer cobrança um dia existir faltam, fora do código:
+ * CNPJ, emissão de nota, política de reembolso/cancelamento publicada
+ * e revisão jurídica — e uma decisão nova do dono. Ver
+ * `docs/planos-e-confianca.md`.
  */
 
 /** Interruptor mestre. Só vira `true` com cobrança real publicada. */
@@ -21,7 +29,6 @@ export const COBRANCA_ATIVA = false
 export type PlanoId =
   | 'essencial'
   | 'familia'
-  | 'familia-conectada'
   | 'consultor-inicial'
   | 'consultor-profissional'
   | 'consultor-escritorio'
@@ -68,7 +75,9 @@ export type RecursoId =
   | 'mcp-com-aprovacao'
   | 'backup'
   | 'alertas'
-  // Família Conectada (futura — ainda não existe para vender).
+  // Fora do produto por decisão do dono (29/12/2026): conexão bancária
+  // comercial não é plano, não tem preço e não está à venda. O id fica
+  // só como trava — `podeUsar` devolve sempre `false` para ele.
   | 'conexao-bancaria-comercial'
   // Consultor.
   | 'painel-consultor'
@@ -126,14 +135,15 @@ const RECURSOS_FAMILIA: readonly RecursoId[] = [
 const RECURSOS_CONSULTOR: readonly RecursoId[] = [...RECURSOS_FAMILIA, 'painel-consultor']
 
 /**
- * Recursos que ainda não existem como produto. Mesmo com cobrança
- * ligada, fundador ou admin, `podeUsar` devolve `false`: não se vende
- * (nem se libera como se existisse) conexão bancária comercial que o
- * app não tem. O Pluggy de hoje é o Passport pessoal de cada um.
+ * Recursos fora do produto. Mesmo com cobrança ligada, fundador ou
+ * admin, `podeUsar` devolve `false`: conexão bancária comercial não
+ * existe aqui e não é prometida. O Pluggy de hoje é o Passport
+ * pessoal de cada um, somente leitura, das próprias contas.
  */
 export const RECURSOS_INDISPONIVEIS: readonly RecursoId[] = ['conexao-bancaria-comercial']
 
-export type SituacaoPlano = 'gratis' | 'lista-de-espera' | 'em-breve'
+/** 'nao-contratavel': referência interna, sem oferta, preço público nem previsão. */
+export type SituacaoPlano = 'gratis' | 'nao-contratavel'
 
 export interface Plano {
   id: PlanoId
@@ -149,7 +159,7 @@ export interface Plano {
   /** Famílias vinculadas (planos de consultor). */
   limiteFamilias: number | null
   destaque: boolean
-  /** Itens de vitrine, em linguagem simples. */
+  /** Itens de referência interna, em linguagem simples. */
   itens: readonly string[]
   recursos: readonly RecursoId[]
 }
@@ -179,7 +189,7 @@ export const PLANOS: readonly Plano[] = [
     id: 'familia',
     nome: 'Família',
     resumo: 'O plano principal da casa: todo mundo junto, cada um com seu login.',
-    situacao: 'lista-de-espera',
+    situacao: 'nao-contratavel',
     precoMensalCentavos: 2490,
     precoAnualCentavos: 19990,
     limitePessoas: 5,
@@ -199,28 +209,10 @@ export const PLANOS: readonly Plano[] = [
     recursos: RECURSOS_FAMILIA,
   },
   {
-    id: 'familia-conectada',
-    nome: 'Família Conectada',
-    resumo: 'Futuro: conexão bancária comercial, sem cada um precisar do próprio Passport.',
-    situacao: 'em-breve',
-    precoMensalCentavos: 3990,
-    precoAnualCentavos: 35990,
-    limitePessoas: 5,
-    limiteFamilias: null,
-    destaque: false,
-    itens: [
-      'Em breve — ainda não existe para contratar, e não vendemos o que não existe',
-      'Previsto: tudo do Família',
-      'Previsto: conexão bancária comercial integrada ao plano',
-      'Hoje, conectar o banco continua pelo Pluggy Passport pessoal de cada um, no plano Família',
-    ],
-    recursos: [...RECURSOS_FAMILIA, 'conexao-bancaria-comercial'],
-  },
-  {
     id: 'consultor-inicial',
     nome: 'Consultor Inicial',
     resumo: 'Para quem acompanha as primeiras famílias.',
-    situacao: 'lista-de-espera',
+    situacao: 'nao-contratavel',
     precoMensalCentavos: 7990,
     precoAnualCentavos: null,
     limitePessoas: null,
@@ -237,7 +229,7 @@ export const PLANOS: readonly Plano[] = [
     id: 'consultor-profissional',
     nome: 'Consultor Profissional',
     resumo: 'Para consultor com carteira em crescimento.',
-    situacao: 'lista-de-espera',
+    situacao: 'nao-contratavel',
     precoMensalCentavos: 14990,
     precoAnualCentavos: null,
     limitePessoas: null,
@@ -254,7 +246,7 @@ export const PLANOS: readonly Plano[] = [
     id: 'consultor-escritorio',
     nome: 'Consultor Escritório',
     resumo: 'Para escritório ou equipe de consultoria.',
-    situacao: 'lista-de-espera',
+    situacao: 'nao-contratavel',
     precoMensalCentavos: 29990,
     precoAnualCentavos: null,
     limitePessoas: null,
@@ -276,7 +268,7 @@ export function planoPorId(id: PlanoId): Plano {
   return plano
 }
 
-/** Beta fundador: primeiros 100, primeiro ano mais barato e preço travado. */
+/** Referência interna antiga de preço de lançamento — não é oferta nem promessa pública. */
 export const BETA_FUNDADOR = {
   vagas: 100,
   precoPrimeiroAnoCentavos: 9990,
@@ -284,7 +276,7 @@ export const BETA_FUNDADOR = {
   precoTravadoEnquantoMantiver: true,
 } as const
 
-/** Teste do plano Família quando a cobrança existir: sem cartão. */
+/** Referência interna de teste sem cartão — não é promessa pública. */
 export const TESTE_GRATIS = { dias: 14, pedeCartao: false } as const
 
 /** Acima do limite do Escritório, por família ativa a mais no mês. */
@@ -390,9 +382,6 @@ export function resolverAcesso(ctx: ContextoAcesso = {}): AcessoResolvido {
   if (ctx.fundador) return { planoEfetivo: 'familia', origem: 'fundador', recursos: tudoLiberado() }
   if (ctx.admin) return { planoEfetivo: 'familia', origem: 'admin', recursos: tudoLiberado() }
   if (ctx.acessoLegado) return { planoEfetivo: 'familia', origem: 'legado', recursos: recursosDe('familia') }
-  // 'familia-conectada' entra aqui também: `recursosDe` filtra o recurso
-  // ainda indisponível, então uma assinatura futura dela libera ao
-  // menos tudo do Família — nunca menos do que a pessoa pagou.
   if (ctx.planoAtual && ctx.planoAtual !== 'essencial') {
     return { planoEfetivo: ctx.planoAtual, origem: 'assinatura', recursos: recursosDe(ctx.planoAtual) }
   }
@@ -418,21 +407,4 @@ export function planoMinimoPara(recurso: RecursoId): PlanoId | null {
   if (RECURSOS_INDISPONIVEIS.includes(recurso)) return null
   const ordem: PlanoId[] = ['essencial', 'familia', 'consultor-inicial']
   return ordem.find((id) => planoPorId(id).recursos.includes(recurso)) ?? null
-}
-
-/**
- * Lista de espera honesta: um e-mail que a própria pessoa manda.
- * Sem checkout, sem cartão, sem compromisso e sem prometer data ou
- * preço travado — o texto diz isso antes de a pessoa enviar.
- */
-export function linkListaDeEspera(planoId: PlanoId, contato: string): string {
-  const plano = planoPorId(planoId)
-  const assunto = `Lista de espera — plano ${plano.nome} (Finanças da Família)`
-  const corpo = [
-    `Oi! Quero ser avisado(a) quando o plano ${plano.nome} puder ser contratado.`,
-    '',
-    'Sei que hoje a cobrança está desligada, que isto não é uma contratação,',
-    'não reserva preço e não pede nenhum pagamento agora.',
-  ].join('\n')
-  return `mailto:${contato}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`
 }

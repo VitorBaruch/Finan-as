@@ -89,11 +89,10 @@ não fecha). Projeto Firebase é gratuito para este uso.
       marcar só o seu banco, fazer uma compra/Pix pequeno e conferir
       que o provisório aparece para confirmar; desligar e conferir que
       os pendentes somem. WhatsApp nunca pode aparecer ali.
-- [ ] Decidir o destino da leitura de notificações na Play Store
+- [ ] (Depois, sem previsão — decisão 29/12/2026) Se um dia houver
+      envio à loja, decidir o destino da leitura de notificações
       (manter, vídeo de demonstração para a revisão, ou flavor sem o
-      serviço) antes de qualquer envio à loja. Conta de desenvolvedor
-      Play é custo único do dono (US$ 25 conhecidos; conferir no
-      cadastro) — nada foi comprado.
+      serviço). Nada foi comprado e não há aplicativo para iPhone.
 
 ## 6. Nicole (família e banco dela)
 

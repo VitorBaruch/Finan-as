@@ -15,9 +15,11 @@ Lógica pura em `src/domain/suporteBeta.ts`, tela em `src/pages/Suporte.tsx`.
   Privacidade), para suporte e direitos da LGPD. Sem central de
   atendimento, telefone ou prazo garantido de resposta — isso é dito na
   tela, no FAQ e no card de confiança.
-- **FAQ** pesquisável (12 perguntas): demonstração isolada, local x nuvem,
+- **FAQ** pesquisável (16 perguntas): demonstração isolada, local x nuvem,
   convite de família, banco conectado opcional/só leitura, offline,
-  exportar/excluir, privacidade/LGPD, planos gratuitos, tempo de
+  exportar/excluir, privacidade/LGPD, planos gratuitos sem fila de
+  aviso, sem aplicativo para iPhone/loja, sem WhatsApp oficial, cópia
+  externa de backup, Serasa/Registrato/PJ sem senha nem CNPJ, tempo de
   resposta, privacidade do feedback, o que é beta e modo simples.
 
 ## Feedback sem envio automático

@@ -68,7 +68,7 @@ recuperação com conta descartável depois de ligar.
 
 `src/infra/monitoramento.ts` + tela de erro (`LimiteErro`): erros de
 janela, promessas rejeitadas e quebra de tela são **sanitizados**
-(e-mail, CPF, UUID, JWT/token, URL com query, valores em R$ e
+(e-mail, CPF/CNPJ/telefone, UUID, JWT/token, URL com query, valores em R$ e
 sequências longas viram marcadores; rota sem query/ids; mensagem
 truncada) e guardados só neste aparelho (últimos 50, com
 deduplicação). Em Configurações → Backup → Diagnóstico de erros a
@@ -87,8 +87,9 @@ Sentry, que tem camada gratuita — conferir limites atuais):
 ## 4. Backup externo agendado local
 
 Configurações → Backup → "Cópia fora do app, com lembrete"
-(`src/db/backupAgendado.ts`): frequência semanal/mensal, aviso
-quando vence, **salvar em pasta** (File System Access, Chrome/Edge
+(`src/db/backupAgendado.ts`): frequência semanal/mensal, aviso na
+tela Hoje quando vence (só para quem ligou o lembrete;
+`src/components/LembreteBackupExterno.tsx`), **salvar em pasta** (File System Access, Chrome/Edge
 no computador) ou **compartilhar cópia** (menu do celular: Drive,
 e-mail para si). Baixar backup pelo botão de sempre também conta
 como cópia feita. Limite honesto, dito na tela: com o app fechado

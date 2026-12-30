@@ -204,15 +204,18 @@ export default function Privacidade() {
             Limpar os dados do navegador apaga essas informações deste aparelho.
           </p>
         </Secao>
-        <Secao titulo="Planos, lista de espera e suporte">
+        <Secao titulo="Planos, suporte e canais">
           <p>
-            Hoje o uso é gratuito e a <strong>cobrança está desligada</strong>: não coletamos dados de pagamento,
-            não pedimos cartão e nenhum plano pago pode ser contratado. A página de Planos é vitrine com lista de
-            espera por e-mail — se você escrever pedindo aviso, guardamos só esse e-mail e a mensagem para avisar
-            quando a cobrança existir; isso não é contratação nem reserva de preço, e você pode pedir a exclusão
-            dessa mensagem pelo mesmo canal. Segurança, MFA, exportar, excluir e privacidade são sempre grátis, em
-            qualquer plano. O suporte é o e-mail do responsável (acima), sem central de atendimento nem prazo
-            garantido de resposta. E, como dito no resumo: <strong>não vendemos seus dados</strong>.
+            Hoje o uso é gratuito e a <strong>cobrança está desligada, sem previsão de ligar</strong>: não
+            coletamos dados de pagamento, não pedimos cartão, nenhum plano pago pode ser contratado e não
+            guardamos contato de interessados em plano futuro. Segurança, MFA, exportar, excluir e privacidade
+            são sempre grátis. O suporte é o e-mail do responsável (acima), sem central de atendimento nem
+            prazo garantido de resposta; se você escrever, guardamos a mensagem só para responder e cuidar do
+            pedido, e você pode pedir a exclusão dela pelo mesmo canal. Não há canal oficial de WhatsApp do
+            app e não pedimos dados por lá; compartilhar um texto pelo seu próprio WhatsApp é ação sua, e o
+            app não lê suas conversas. O registro de erros do aparelho (diagnóstico sanitizado, sem e-mail,
+            valores nem descrições) fica só neste aparelho e só sai daqui se você baixar e mandar para quem
+            for ajudar. E, como dito no resumo: <strong>não vendemos seus dados</strong>.
           </p>
         </Secao>
         <Secao titulo="Mudanças e contato">

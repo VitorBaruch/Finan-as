@@ -216,7 +216,7 @@ export function WidgetsCard() {
       </ul>
       <p className="mt-3 text-xs text-ink-muted">
         O widget mostra a última foto dos números gerada pelo app, com carimbo de atualização; ele não acessa o banco sozinho.
-        Na demonstração e ao sair da conta, o conteúdo é limpo. iPhone ainda não tem widgets deste app.
+        Na demonstração e ao sair da conta, o conteúdo é limpo. Widgets são só do Android instalado: não há aplicativo nem widgets para iPhone.
       </p>
     </Card>
   )

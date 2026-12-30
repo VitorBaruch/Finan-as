@@ -3,6 +3,10 @@
 Estado em 27/12/2026: projeto Android empacotado com Capacitor a partir do
 mesmo código web, para o Vitor usar como aplicativo real no celular dele.
 **Nada foi publicado em loja e nada foi comprado.**
+**Decisão do dono (29/12/2026): Play Store/CNPJ/cobrança ficam para
+depois, sem previsão, e não há aplicativo para iPhone.** Este doc é
+registro técnico guardado, não promessa de publicação próxima. A web
+pode servir como acesso eventual pelo navegador.
 
 ## Como está montado
 
@@ -123,8 +127,8 @@ distribuído como versão oficial.
 
 - **Google Play:** conta de desenvolvedor **US$ 25, uma vez** (valor conhecido
   da taxa de registro; conferir no cadastro, pode variar por país/imposto).
-- **Apple:** **US$ 99 por ano** se um dia quiser iPhone; exige também Mac ou
-  serviço de build iOS. Não é necessário para usar no Android dele.
+- **iPhone:** fora do produto por decisão do dono (29/12/2026) — sem
+  aplicativo nem widgets de iPhone. Acesso eventual é pela web.
 - No PC: instalar Android Studio (JDK+SDK), gerar o APK debug, instalar no
   celular e usar uma semana como app real.
 - Antes de divulgar/publicar: Brevo/SMTP funcionando, senha única trocada,

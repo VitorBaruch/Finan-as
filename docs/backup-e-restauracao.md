@@ -21,7 +21,7 @@ simples para a mais completa.
 
 | Quando | O quê | Leva |
 | --- | --- | --- |
-| Toda semana (ex.: domingo) | Baixar o backup JSON pelo app (forma 1) | 1 minuto |
+| Toda semana (ex.: domingo) | Baixar o backup JSON pelo app (forma 1) — ou ligar o lembrete em Configurações → Backup, que avisa na tela Hoje quando vencer | 1 minuto |
 | Todo mês | Exportar o banco pelo painel ou `pg_dump` (formas 2 ou 3) | 5 minutos |
 | Antes de qualquer mudança grande (migração, importar extrato em massa, apagar dados) | Backup JSON + export do banco, na hora | — |
 

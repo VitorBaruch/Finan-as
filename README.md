@@ -6,6 +6,13 @@ orçamento por categoria, fluxo de caixa, DRE pessoal, projeção, divisão de
 despesas do casal, metas, patrimônio e importação de extrato (OFX/CSV) com
 categorização automática por regras.
 
+Uso atual gratuito, com tudo que existe liberado. Decisão do dono
+(29/12/2026): cobrança/CNPJ/loja para depois, sem previsão; sem
+aplicativo para iPhone (web é acesso eventual); conexão bancária
+comercial fora do produto (banco conectado é o Pluggy Passport
+pessoal de cada um); WhatsApp oficial só ideia futura separada.
+Detalhe em [`docs/planos-e-confianca.md`](docs/planos-e-confianca.md).
+
 ## Como roda
 
 - **Local-first:** os dados vivem no navegador (Dexie/IndexedDB). Sem conta,

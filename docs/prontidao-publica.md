@@ -56,5 +56,8 @@ papel `postgres` (42501) — tabela criada pelo painel exige revoke manual.
 Continuam dependendo do dono/custo/decisão: Brevo/SMTP, senha única,
 authenticator, Firebase/push com app fechado, conta da Nicole, APK novo,
 OCR local empacotado, captcha, staging/PITR/backup offsite,
-monitoramento, jurídico e pentest antes de beta aberto/lojas. Cobrança
-só com decisão, conta/preços live e termos de reembolso publicados.
+monitoramento, jurídico e pentest antes de beta aberto. Decisão do
+dono (29/12/2026): cobrança/CNPJ/loja para depois, sem previsão; sem
+aplicativo para iPhone; conexão bancária comercial fora do produto;
+WhatsApp oficial só ideia futura separada. Ver
+`docs/planos-e-confianca.md`.

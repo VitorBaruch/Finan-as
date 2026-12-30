@@ -15,6 +15,15 @@ describe('monitoramento sem dado pessoal', () => {
     expect(s).toContain('[valor]')
   })
 
+  it('tira CNPJ e telefone da mensagem', () => {
+    const s = sanitizarMensagem('Erro na empresa 12.345.678/0001-90, ligar (11) 98765-4321 ou +55 12 3456-7890')
+    expect(s).not.toContain('12.345.678')
+    expect(s).not.toContain('98765')
+    expect(s).not.toContain('3456-7890')
+    expect(s).toContain('[documento]')
+    expect(s).toContain('[telefone]')
+  })
+
   it('URL perde query e ids do caminho', () => {
     const s = sanitizarMensagem('GET https://exemplo.supabase.co/rest/v1/lancamentos?id=eq.42&select=* falhou')
     expect(s).not.toContain('eq.42')

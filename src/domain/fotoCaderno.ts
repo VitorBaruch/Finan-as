@@ -86,7 +86,9 @@ function dataValida(ano: number, mes: number, dia: number): boolean {
  * passou há mais de uma semana, assume o ano seguinte (conta a pagar
  * é para frente). Sem data no texto, vence hoje.
  */
-export function interpretarDataTitulo(texto: string, hoje: Date): string | null {
+export function interpretarDataTitulo(textoBruto: string, hoje: Date): string | null {
+  // Confusão comum do OCR: letra O colada em dígito é zero ("3O/12").
+  const texto = textoBruto.replace(/(?<=\d)[Oo]|[Oo](?=\d)/g, '0')
   const completo = texto.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/)
   if (completo) {
     const dia = Number(completo[1])
@@ -129,7 +131,16 @@ export function interpretarDataTitulo(texto: string, hoje: Date): string | null 
  * Corrige confusões comuns do OCR dentro do número (O→0, l/I→1).
  */
 export function interpretarValor(texto: string): { valor: number; ambiguo: boolean } | null {
-  const limpo = texto.replace(/[Oo]/g, '0').replace(/[lI|]/g, '1').replace(/\s/g, '')
+  // Só o trecho final que parece número: corrigir confusão do OCR no
+  // texto inteiro comia letra do nome ("Sol 100" viraria 1100).
+  // Dentro do trecho: O→0, l/I/|→1 e S→5 ("1.2S0", "18O", "149,9O").
+  const trecho = texto.trim().match(/[0-9][0-9OoSs.,lI| ]*$/)
+  if (!trecho) return null
+  const limpo = trecho[0]
+    .replace(/[Oo]/g, '0')
+    .replace(/[lI|]/g, '1')
+    .replace(/[Ss]/g, '5')
+    .replace(/\s/g, '')
   const match = limpo.match(/(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?|\d+\.\d{1,2})$/)
   if (!match) return null
   const bruto = match[1]
@@ -191,6 +202,7 @@ function sugerirCategoria(
 function limparDescricao(texto: string): string {
   return texto
     .replace(/^[+\-•·*]+\s*/, '')
+    .replace(/\bR[S$]$/i, '')
     .replace(/[:\-–—=]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -224,22 +236,22 @@ export function interpretarFotoLista(
     const dataTitulo = interpretarDataTitulo(texto, hoje)
     const ehTitulo =
       dataTitulo != null &&
-      (/pagamento|vencimento|contas|pagar/i.test(texto) || !interpretarValor(texto.replace(/R\$\s*/gi, '')))
+      (/pagamento|vencimento|contas|pagar/i.test(texto) || !interpretarValor(texto.replace(/R[S$](?=\s*[0-9Oo])/gi, '')))
     if (ehTitulo && itens.length === 0) {
       titulo = texto
       dataVencimento = dataTitulo
       continue
     }
 
-    const receita = /^\s*\+/.test(texto) || /\+\s*R\$/i.test(texto)
-    const semSimbolos = texto.replace(/R\$\s*/gi, ' ').trim()
+    const receita = /^\s*\+/.test(texto) || /\+\s*R[S$]/i.test(texto)
+    const semSimbolos = texto.replace(/R[S$](?=\s*[0-9Oo])/gi, ' ').trim()
     const valorInfo = interpretarValor(semSimbolos)
     if (!valorInfo) {
       linhasIgnoradas.push(texto)
       continue
     }
     // Descrição é o que vem antes do valor.
-    const posValor = semSimbolos.search(/[\dOo][\dOo.,lI|]*\s*$/)
+    const posValor = semSimbolos.search(/[0-9][0-9OoSs.,lI| ]*$/)
     let descricao = limparDescricao(posValor > 0 ? semSimbolos.slice(0, posValor) : '')
     if (!descricao) descricao = receita ? 'Receita' : 'Conta a pagar'
 
@@ -278,11 +290,12 @@ export function interpretarFotoLista(
 /** Horários da linha: "9:00", "13:17", "7h58", "13h11–14h11". */
 export function extrairHorarios(texto: string): string[] {
   const horarios: string[] = []
-  const regex = /(\d{1,2})[:hH](\d{2})/g
+  // O colado em horário é zero do OCR: "9hOO", "13:1O".
+  const regex = /([0-9Oo]{1,2})[:hH]([0-9Oo]{2})/g
   let match: RegExpExecArray | null
   while ((match = regex.exec(texto)) !== null) {
-    const hora = Number(match[1])
-    const minuto = Number(match[2])
+    const hora = Number(match[1].replace(/[Oo]/g, '0'))
+    const minuto = Number(match[2].replace(/[Oo]/g, '0'))
     if (hora > 23 || minuto > 59) continue
     horarios.push(`${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}`)
   }
@@ -313,9 +326,11 @@ export function interpretarFotoPonto(
     }
 
     // Data: completa, dia/mês ou só o dia no começo da linha.
+    // O colado em dígito é zero do OCR ("2l" não; "3O/12" sim).
     let data: string | null = null
-    const dataCompleta = texto.match(/(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?/)
-    const soDia = texto.match(/^\s*(?:dia\s+)?(\d{1,2})\b/i)
+    const textoData = texto.replace(/(?<=\d)[Oo]|[Oo](?=\d)/g, '0')
+    const dataCompleta = textoData.match(/(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?/)
+    const soDia = textoData.match(/^\s*(?:dia\s+)?(\d{1,2})\b/i)
     if (dataCompleta && Number(dataCompleta[2]) >= 1 && Number(dataCompleta[2]) <= 12) {
       const dia = Number(dataCompleta[1])
       const mes = Number(dataCompleta[2])

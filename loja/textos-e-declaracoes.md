@@ -2,6 +2,9 @@
 
 Preparado em 27/12/2026 a partir do que o app realmente faz.
 Nada foi publicado e nenhuma conta de loja foi criada.
+**Decisão do dono (29/12/2026): loja fica para depois, sem previsão.**
+Este pacote é material guardado, não promessa de publicação próxima;
+não há aplicativo para iPhone.
 
 ## Identidade
 
@@ -165,13 +168,12 @@ Não usar a conta pessoal do dono. Antes de enviar para revisão:
 
 ## Planos na descrição da loja (29/12/2026)
 
-Hoje o app é gratuito e a cobrança está desligada: a descrição da loja não
-deve anunciar preço, assinatura nem compra dentro do app. A página interna
-de Planos é vitrine com lista de espera por e-mail (Essencial grátis;
-Família R$ 24,90/mês ou R$ 199,90/ano; Família Conectada futura, marcada
-"em breve", sem vender conexão comercial inexistente; Consultor
-R$ 79,90/R$ 149,90/R$ 299,90 por mês conforme famílias vinculadas).
-Segurança, MFA, exportar, excluir e privacidade são sempre grátis. Só
-anunciar plano pago na loja depois de CNPJ, nota, política de
-reembolso/cancelamento, revisão jurídica e decisão de cobrança
-dentro/fora da loja — ver `docs/planos-e-confianca.md`.
+Hoje o app é gratuito e a cobrança está desligada, sem previsão de
+ligar: a descrição da loja não deve anunciar preço, assinatura nem
+compra dentro do app. A página interna de Planos só descreve o uso
+atual gratuito, sem preço e sem fila de aviso; conexão bancária
+comercial está fora do produto (banco conectado é o Pluggy Passport
+pessoal de cada um). Segurança, MFA, exportar, excluir e privacidade
+são sempre grátis. Só anunciar plano pago um dia, com decisão nova,
+depois de CNPJ, nota, política de reembolso/cancelamento e revisão
+jurídica — ver `docs/planos-e-confianca.md`.

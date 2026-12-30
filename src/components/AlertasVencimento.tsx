@@ -21,7 +21,7 @@ const TEXTO_ESTADO: Record<EstadoAvisos, string> = {
   bloqueado:
     'Avisos bloqueados neste aparelho. Para reativar, libere as notificações deste site nas configurações do navegador e volte aqui.',
   'precisa-tela-inicial':
-    'No iPhone/iPad, aviso com o app fechado só funciona com o app na tela inicial: Compartilhar → Adicionar à Tela de Início, abra pelo ícone e ative aqui.',
+    'Não há aplicativo para iPhone/iPad: o acesso é eventual, pela web. Nesse acesso, aviso com a página fechada só funciona com o atalho na tela inicial: Compartilhar → Adicionar à Tela de Início, abra pelo ícone e ative aqui.',
   'precisa-login':
     'Entre na sua conta para ativar: é nela que este aparelho fica guardado para receber o aviso da manhã.',
   'sem-suporte': 'Este navegador não consegue receber avisos com o app fechado.',
